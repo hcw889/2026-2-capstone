@@ -165,6 +165,11 @@ class ProgramConfig:
     package_detail: PackageDetail | None = None
     #: 2차 모집이 있는 사업의 2차 신청 기간. 1차는 `apply_period`다.
     apply_period_2: tuple[date, date] | None = None
+    #: 보완 기한이 시작되는 때(묶음 B1). submission은 접수 때 자동(취업패키지 추진체계),
+    #: officer는 담당자가 보완을 요청할 때(두배적금, 기준 버전이 보완을 허용할 때만).
+    supplement_trigger: Literal["submission", "officer"] = "submission"
+    #: 도청 결정 전 보완 일수의 표시(예: '데모 추정치'). 결정되면 None으로 바꾼다.
+    supplement_days_note: str | None = None
 
     @property
     def allows_supplement(self) -> bool:
@@ -370,6 +375,10 @@ PROGRAMS: dict[str, ProgramConfig] = {
         selection="scored",
         # 공고문: "서류 미비가 있는 경우 별도 추가(보충)서류를 요청하지 않고 선발에서 제외"
         supplement_days=None,
+        # 묶음 B1(12-15): 새 기준 버전이 보완을 허용하면 담당자 요청 때만 기한이 시작된다.
+        # 일수는 도청 결정 전 가정값이라 화면에 '데모 추정치'를 붙인다.
+        supplement_trigger="officer",
+        supplement_days_note="데모 추정치",
         has_income_requirement=True,
         apply_period=(date(2026, 3, 3), date(2026, 3, 16)),
         quota_by_region=DOUBLE_SAVINGS_QUOTA,
