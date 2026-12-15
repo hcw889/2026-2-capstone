@@ -58,6 +58,9 @@ def default_criteria(program_code: str) -> dict[str, Any]:
         "supplement": {
             "allowed": program.allows_supplement,
             "days": program.supplement_days,
+            # 묶음 B1: 기한이 시작되는 때와 일수 표시는 사업 구조라 기준 버전으로 바꾸지 않는다.
+            "trigger": program.supplement_trigger,
+            "days_note": program.supplement_days_note,
         },
         # 취업패키지 지원 항목의 금액·지급 방식·횟수·필요 서류·날짜 종류는
         # 신규 기준 버전에 스냅샷으로 저장한다. 기본값은 기존 룰팩에서 만든다.
@@ -92,6 +95,9 @@ def read_criteria(row: ProgramCriteriaVersion) -> dict[str, Any]:
     merged["supplement"] = {
         **defaults["supplement"],
         **(stored.get("supplement") or {}),
+        # 허용 여부·일수만 기준 버전 값이다. 시작 시점과 표시는 늘 현재 사업 설정을 따른다(묶음 B1).
+        "trigger": defaults["supplement"]["trigger"],
+        "days_note": defaults["supplement"]["days_note"],
     }
     merged["subsidy_catalog"] = stored.get("subsidy_catalog") or defaults["subsidy_catalog"]
     merged["paper_forms"] = {

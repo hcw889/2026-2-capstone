@@ -252,9 +252,21 @@ class Review(SQLModel, table=True):
     review_payload_json: dict[str, Any] = Field(
         default_factory=dict, sa_column=Column(JSON)
     )
-    #: 서류 보완 기한. 보완이 허용되는 사업(취업패키지 7일)에서만 채워진다.
-    #: 두배적금은 보완 자체가 없으므로 항상 None이다.
+    #: 서류 보완 기한. 기준 버전이 보완을 허용할 때만 채워진다. 취업패키지(7일)는 접수 때 자동으로,
+    #: 두배적금은 담당자가 보완을 요청할 때만 붙는다(묶음 B1, rules/supplement.py). 기본 기준 버전의
+    #: 두배적금은 보완이 없어 None이다.
     supplement_deadline: Optional[datetime] = None
+    #: 두배적금 담당자 보완 요청(묶음 B1, 12-15). 상태는 저장하지 않고 rules/supplement.py가 아래 칸과
+    #: 기한으로 계산한다. 계약: .trellis/tasks/12-15-officer-bundle-b/보완_계약.md
+    #: 대상 서류 [{slot_key, label, reason, document_id}] — 담당자 쪽이 쓴다.
+    supplement_targets_json: Optional[list[Any]] = Field(default=None, sa_column=Column(JSON))
+    supplement_requested_at: Optional[datetime] = None
+    #: 요청한 역할(town·city·province). 화면 범위일 뿐 계정별 권한이 아니다.
+    supplement_requested_role: Optional[str] = None
+    #: 신청자가 보완을 제출한 시각 — 신청자 쪽(묶음 A)이 쓴다.
+    supplement_submitted_at: Optional[datetime] = None
+    #: 다시 요청할 때 앞 요청을 옮겨 두는 감사 기록.
+    supplement_history_json: Optional[list[Any]] = Field(default=None, sa_column=Column(JSON))
     #: 담당자 판단 — 여기부터는 officer 태스크가 채운다.
     officer_role: Optional[str] = None
     officer_decision: Optional[str] = None
