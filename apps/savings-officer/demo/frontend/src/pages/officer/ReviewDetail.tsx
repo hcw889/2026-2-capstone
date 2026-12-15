@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { fetchReviewDetail, postDecision, type BBox, type DecisionKey, type DocStatus, type OfficerDocument, type RoleKey, type ScoreItemRow } from '../../api.ts'
 import StatusBadge from '../../components/StatusBadge.tsx'
 import AiSummaryCard from './AiSummaryCard.tsx'
+import ApplicationFormPanel from './ApplicationFormPanel.tsx'
 import DocumentViewer from './DocumentViewer.tsx'
 import ScoreSheet6 from './ScoreSheet6.tsx'
 import { fieldLabel, formatField, plainText, type FieldView } from './field-format.ts'
@@ -13,6 +14,7 @@ import { ocrFieldCaution, sourceReviewStatus } from './ocr-field-caution.ts'
 import './ocr-field-caution.css'
 import { tiebreakParts } from './tiebreak.ts'
 import { primaryReason, reasonView, type ReasonLike } from './reason-view.ts'
+import { readingSourceLine } from './reading-source.ts'
 
 interface Props {
   role: RoleKey
@@ -94,6 +96,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
     selectOriginal(doc.document_id, doc.slot_key)
   }
   const fieldCaution = activeDoc ? ocrFieldCaution(activeDoc.ocr_fallback_reason, activeDoc.ocr_confidence) : null
+  const readingLine = activeDoc ? readingSourceLine(activeDoc) : null
   const tiebreak = detail ? tiebreakParts(detail.score_sheet) : null
   // 담당자가 먼저 볼 사유와 그 서류. 사유 순서·우선순위는 백엔드(review_reasons)가 정한다.
   const primary = detail ? primaryReason(detail.ai.reasons) : null
@@ -178,8 +181,10 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
             </details>
           </section>
 
+          <ApplicationFormPanel groups={detail.application_form} />
+
           {detail.score_sheet.items.length > 0 && <section className="panel" aria-labelledby="panel-score">
-            <div className="panel__head"><h2 id="panel-score"><span className="panel__step">2</span>심사표<small>서식6 · 100점</small></h2></div>
+            <div className="panel__head"><h2 id="panel-score"><span className="panel__step">3</span>심사표<small>서식6 · 100점</small></h2></div>
             <p className="score-summary"><strong>{detail.score_sheet.total}</strong><span>/ {detail.score_sheet.max_total}점</span></p>
             {tiebreak && <>
               <p className="tiebreak__label">동점자 비교 값 (우선순위 순)</p>
@@ -190,10 +195,11 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
 
           <section className="panel" aria-labelledby="panel-ocr">
             <div className="panel__head">
-              <h2 id="panel-ocr"><span className="panel__step">3</span>판독 결과{activeDoc && <small>{activeDoc.label}</small>}</h2>
+              <h2 id="panel-ocr"><span className="panel__step">4</span>판독 결과{activeDoc && <small>{activeDoc.label}</small>}</h2>
               {activeDoc?.status && <StatusBadge status={sourceReviewStatus(activeDoc.status, activeDoc.ocr_fallback_reason, activeDoc.ocr_confidence)!} />}
             </div>
             {activeDoc ? <>
+              {readingLine && <p className="ocr-note reading-source" data-reading-source>{readingLine}</p>}
               {activeDoc.findings.length ? <ul className="reasons">{(activeDoc.finding_views ?? activeDoc.findings).map((finding, index) => <li key={index}>
                 <ReasonItem reason={finding} />
                 {finding.how_to_fix && <p>{plainText(finding.how_to_fix)}</p>}
@@ -215,7 +221,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
 
           <section className="panel decision" aria-labelledby="panel-decision">
             <div className="panel__head">
-              <h2 id="panel-decision"><span className="panel__step">4</span>담당자 처리</h2>
+              <h2 id="panel-decision"><span className="panel__step">5</span>담당자 처리</h2>
               <span className="muted">현재 상태: {detail.decision.label}</span>
             </div>
             <label>검토 메모<textarea value={memo} onChange={(event) => editor.edit(event.target.value)} /></label>

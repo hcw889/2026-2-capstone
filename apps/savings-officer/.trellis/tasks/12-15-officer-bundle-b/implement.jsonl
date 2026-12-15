@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/frontend/index.md", "reason": "담당자 화면 spec 목록"}
+{"file": ".trellis/spec/frontend/officer-documents.md", "reason": "담당자 목록·상세 계약: 칸 순서(B2로 바뀜), 목록 분류, 세션"}
+{"file": ".trellis/spec/backend/index.md", "reason": "백엔드 spec 목록"}
+{"file": ".trellis/spec/backend/access-control.md", "reason": "새 /api/officer 경로의 로그인 보호와 경로 시험"}
+{"file": ".trellis/spec/backend/review-integrity.md", "reason": "Review 트리거·CAS: 보완 요청 칸 추가와 쓰기"}
+{"file": "docs/review-revision.md", "reason": "revision 계약(428·409·422): 보완 요청 저장"}
+{"file": ".trellis/spec/backend/unified-backend.md", "reason": "신청자 응답 투영 경계: 담당자 전용 값이 신청자에게 새지 않게"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "B1은 모델·API·화면·A 계약을 가로지른다"}
+{"file": ".trellis/tasks/12-15-officer-bundle-b/research/b5-cause.md", "reason": "B5 원인·회신 문안과 판독 방식 표시 근거"}

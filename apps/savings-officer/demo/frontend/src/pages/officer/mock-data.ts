@@ -1,6 +1,6 @@
 /** 두배적금 화면을 위한 명시적 합성 미리보기. 실제 인물·기관 서류가 아니다. */
 import type {
-  DecisionKey, DocStatus, OfficerDocument, OfficerList, OfficerListQuery, OfficerRole, OfficerRow,
+  ApplicationFormGroup, DecisionKey, DocStatus, OfficerDocument, OfficerList, OfficerListQuery, OfficerRole, OfficerRow,
   OfficerSummary, ReviewDetailData, RoleKey, ScoreItemRow, ScoreSheetData,
 } from '../../api.ts'
 
@@ -74,6 +74,24 @@ function paper(id: number, label: string, name: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
+/** 신청서 입력 내용(B2) 미리보기. 모든 값은 합성이며 백엔드 officer_form_view와 같은 묶음·칸 순서다. */
+function applicationForm(name: string, region: string): ApplicationFormGroup[] {
+  const group = (key: string, label: string, rows: [string, string, string | null][]): ApplicationFormGroup =>
+    ({ key, label, rows: rows.map(([rowKey, rowLabel, value]) => ({ key: rowKey, label: rowLabel, value })) })
+  return [
+    group('applicant', '신청인', [['name', '성명', name], ['birth', '생년월일', '1999-01-02'], ['gender', '성별', '여'],
+      ['address', '주소', `전북특별자치도 ${region} 합성로 1`], ['mobile', '휴대전화', '010-0000-0000'], ['email', '이메일', null]]),
+    group('emergency', '비상연락', [['ecName', '성명', '합성가족'], ['ecRelation', '관계', '부'], ['ecContact', '연락처', '010-0000-0001']]),
+    group('household', '가구', [['transferIn', '전입일', '2020-03-04'], ['householdType', '가구 유형', '그 외 일반 가구'], ['householdSize', '가구원 수', '2인']]),
+    group('work', '근로', [['workType', '근로 형태', '직장가입자'], ['employedAt', '취업일', '2021-07-01'], ['workplaceRegion', '사업장 소재 시군', region],
+      ['workplaceName', '사업장명', '합성회사'], ['adminWorkForm', '행정기관 근무 형태', null], ['workplaceAddress', '사업장 주소', `전북특별자치도 ${region} 합성로 2`],
+      ['workplaceContact', '사업장 연락처', '063-000-0000']]),
+    group('account', '계좌', [['bankName', '은행', '합성은행'], ['accountNo', '계좌번호', '000-0000-0000-00'], ['accountHolder', '예금주', name], ['bankbookFileName', '통장 사본 파일명', null]]),
+    group('other', '기타', [['savingPurpose', '적금 목적', '주거자금'], ['priorJoined', '유사 사업 참여', '미참여'], ['priorName', '참여 사업명', null],
+      ['priorPeriod', '참여 기간', null], ['priorAmount', '지원 금액', null], ['referralPaths', '알게 된 경로', 'SNS']]),
+  ]
+}
+
 function scoreSheet(scores: Seed['scores'], docId: number, seed: number): ScoreSheetData {
   const keys = ['income', 'residence', 'work', 'age'] as const
   const labels = ['중위소득', '도 거주기간', '근로기간', '연령']
@@ -136,7 +154,8 @@ const entries = new Map<number, MockEntry>(SEEDS.map((seed, index) => {
       recommended_action: ai === 'PASS' ? '서류 적합' : ai === 'FAIL' ? '선발 제외 검토' : '담당자 원본 확인',
       reasons: missing ? [{ code: 'MISSING_REQUIRED', message: '필수 서류(건강보험료 납부확인서)가 제출되지 않았습니다.', doc_type: null }] : [],
     },
-    score_sheet: sheet, documents, forms: [], decision: { decision: null, label: '미처리', memo: null }, role: ROLES.province,
+    score_sheet: sheet, documents, forms: [], application_form: applicationForm(seed.name, seed.region),
+    decision: { decision: null, label: '미처리', memo: null }, role: ROLES.province,
   }
   return [id, { row, detail }]
 }))

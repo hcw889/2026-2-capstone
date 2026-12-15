@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/review-integrity.md", "reason": "Review 트리거·CAS"}
+{"file": "docs/review-revision.md", "reason": "428·409·422 계약"}
+{"file": ".trellis/spec/backend/access-control.md", "reason": "새 담당자 경로 보호"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "모델·API·A 계약을 가로지름"}

@@ -1,0 +1,30 @@
+{
+  "id": "officer-bundle-b",
+  "name": "officer-bundle-b",
+  "title": "두배적금 담당자 화면 묶음 B",
+  "description": "12-18 도청 보고회 전후 담당자 화면 추가 개발 계획: B1 보완 요청, B2 신청서 입력 내용 표시, B3 엑셀 저장, B5 판정 차이 원인",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "hcw889",
+  "assignee": "hcw889",
+  "createdAt": "2026-12-15",
+  "completedAt": null,
+  "branch": "feat/officer-input-view",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-15-officer-input-view",
+    "12-15-officer-supplement-api",
+    "12-15-officer-supplement-ui"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

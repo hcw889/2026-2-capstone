@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/frontend/officer-documents.md", "reason": "칸 순서·목록 분류·오류 표 확인"}
+{"file": ".trellis/spec/backend/access-control.md", "reason": "새 경로가 담당자 보호 범위인지 확인"}
+{"file": ".trellis/spec/backend/review-integrity.md", "reason": "Review 쓰기가 CAS·트리거를 지키는지 확인"}
+{"file": ".trellis/spec/backend/applicant-submission.md", "reason": "신청자 상태·재업로드 사유 공개 범위가 그대로인지 확인"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "중복 투영·상수 확인"}

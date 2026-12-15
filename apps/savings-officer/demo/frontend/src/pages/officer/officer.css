@@ -262,6 +262,9 @@
 .verdict__primary { margin-top: var(--ui-space-3); padding: var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-color-warning-border); border-radius: var(--ui-radius-6); background: var(--ui-color-warning-bg); font-size: var(--ui-fs-15); overflow-wrap: anywhere; }
 .verdict__primary-tag { display: block; margin-bottom: var(--ui-space-1); font-size: var(--ui-fs-13); font-weight: var(--ui-font-weight-bold); color: var(--ui-color-warning-text); }
 .ocr-note { margin: var(--ui-space-2) 0 0; font-size: var(--ui-fs-13); color: var(--ui-color-text-muted); }
+/* 2 신청서 입력 내용(B2): 묶음마다 접을 수 있는 표. 칸 모양은 판독 결과의 .fields를 그대로 쓴다. */
+.form-inputs { margin-top: var(--ui-space-3); }
+.form-inputs .fields { margin-top: var(--ui-space-2); }
 .fields { margin: var(--ui-space-4) 0 0; font-size: var(--ui-fs-15); border-top: 1px solid var(--ui-color-border); }
 .fields > div { display: grid; grid-template-columns: minmax(96px, 32%) 1fr; gap: var(--ui-space-3); padding: var(--ui-space-2) 0; border-bottom: 1px solid var(--ui-color-border); }
 .fields > div > dt { color: var(--ui-color-text-muted); font-size: var(--ui-fs-13); padding-top: 2px; }
