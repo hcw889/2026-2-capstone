@@ -20,6 +20,7 @@
 | D2 | youth 정책표 P1–P19 중 사업 판정 정책 행 | 미결, 현재 youth 판정 유지 | [03 §5](03-program-policies.md) | ☐ |
 | D3 | 글자층 초본의 이력 순번·끝 표시 검사 | 적용 안 함 | [08 §3](08-limitations-and-decisions.md) | ☐ |
 | D5 | 옅은 색·작은 글자의 '보이지 않음' 기준 | 화소 변화 0만 | [08 §2](08-limitations-and-decisions.md) | ☐ |
+| D17 | 두배적금 서류 보완(12-15 추가, 묶음 B): 보완을 허용할지와 공고문 문구("서류 미비 시 보완 요청 없이 선발 제외")를 어떻게 맞출지, 기한 일수, 요청 주체(읍·면·동/시군), 접수 기간 안에 신청자가 스스로 고치는 것까지 열지 | 담당자 보완 요청 장치만 있고 기본은 꺼짐(공고문 그대로). 도 역할이 새 기준 버전을 만들어 켜며, 켠 뒤의 새 신청에만 적용. 시연용 체험 링크는 12-15에 시군 역할·7일 '(데모 추정치)'로 켬. 스스로 고치기는 만들지 않음 | spec [officer-supplement](../apps/savings-officer/.trellis/spec/backend/officer-supplement.md) | ☐ |
 
 ## B. 운영·보안 (정보화·개인정보 담당)
 
@@ -30,6 +31,7 @@
 | D8 | 외부 OCR/LLM(전북AI) 사용 승인, onnxruntime 원격 측정 처리 | 기본 꺼짐 / 네트워크 연결 관찰 안 됨(14초 측정) | [10 §2](10-rights-and-licences.md) | ☐ |
 | D11 | 운영 서버 OS와 그 OS용 의존성 잠금(R11), 담당자별 계정·권한(RBAC)·감사 추적 | macOS arm64 잠금만, 공유 비밀번호 하나 | [08 §1](08-limitations-and-decisions.md) | ☐ |
 | D12 | 실서류 정확도·오탐 검증 표본 확보 절차(R12, D1·D10의 근거) | 없음 | [09](09-delivery-and-receipt.md) | ☐ |
+| D18 | 담당자 신청 목록 엑셀 저장(12-15 추가, 묶음 B): 넣을 열(성명·계좌번호·연락처 포함 여부), 저장할 수 있는 역할·범위, 담당자 PC에 남는 파일의 보관·파기. 열은 사업 담당 부서와 함께 정함 | 결정 전 기본값: 시군·도 역할이 자기 범위 목록을 xlsx로 저장. 열은 신청번호·시군·읍면동·접수일시·AI 판정·점수·미비 서류 수·처리 상태·보완 상태. 성명·계좌·연락처·원본 서류·파일 주소는 넣지 않음 | spec [officer-sheet-export](../apps/savings-officer/.trellis/spec/backend/officer-sheet-export.md), [05 §6](05-api-auth-and-integrity.md) | ☐ |
 
 ## C. 권리·라이선스 (법무, 팀원·학교)
 

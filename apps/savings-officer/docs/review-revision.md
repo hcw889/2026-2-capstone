@@ -31,6 +31,14 @@ Client transports also fail closed when detail/list tokens are missing or invali
 List UIs use the versions already displayed, never fresh versions fetched silently
 at click time. Refresh and review a changed selection before requesting it again.
 
+The savings supplement request POST `/api/officer/applications/{id}/supplement-request`
+(bundle B, 2026-12-15) is a third Review writer. It uses the same `expected_revision`
+contract (428/422/409 as above) and the same conditional update. Success increments
+the revision once and returns the new `revision`; the detail editor adopts only that
+own write. Role (`SUPPLEMENT_REQUEST_ROLES`, default city only, otherwise 403),
+criteria-version policy and final-decision guards (409 `SUPPLEMENT_*`) run before the
+conditional update. Contract and error matrix: `.trellis/spec/backend/officer-supplement.md`.
+
 Youth generic detail/decision carries the same revision and uses the same writer,
 including the legacy individual/bulk entry points. `GenericReviewChecks` is a
 separate row protected by its existing evidence fingerprint and transaction;
