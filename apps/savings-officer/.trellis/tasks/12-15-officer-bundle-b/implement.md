@@ -1,6 +1,6 @@
 # 실행 계획 — 두배적금 담당자 화면 묶음 B
 
-> 12-15 밤: PR-1·PR-2·PR-3 로컬 커밋 완료(체크 표시). push·PR·반영·B3는 남았다.
+> 12-15 밤: PR-1·PR-2·PR-3을 PR #67·#68·#69로 열어 main에 병합했고(`e501f72`, CI 모두 통과), 23:20에 체험 링크에 반영했다(`rollback/20261215-232053`). 23:30에 사용자 요청으로 보완을 켰다(기준 버전 2). 남은 것은 B3(PR-4)이고, 반영 순서는 5절과 같았다. 계약 전달은 사용자가 한다.
 
 - 기호
   - `<wt>` = `~/capstone/worktrees/26-2-capstone-officer-b`
@@ -11,8 +11,8 @@
 ## 0. 먼저 할 것
 - [x] 사용자 승인(이 계획) 뒤 `python ./.trellis/scripts/task.py start .trellis/tasks/12-15-officer-bundle-b`(`<app>`에서)
 - [x] PR마다 자식 태스크를 만든다(`task.py create ... --parent`): PR-1 B2·B5, PR-2 B1 백엔드, PR-3 B1 화면, PR-4 B3
-- [ ] **push 준비**: 이 VM에는 GitHub 인증이 없다. 사용자가 SSH 키를 등록하기 전에는 커밋까지만 하고, push·PR 링크는 사용자에게 넘긴다.
-- [ ] 개발 환경(`<wt>`)
+- [x] **push 준비**: 이 VM에는 GitHub 인증이 없다. 사용자가 SSH 키를 등록하기 전에는 커밋까지만 하고, push·PR 링크는 사용자에게 넘긴다.
+- [x] 개발 환경(`<wt>`)
   - 이미 있음(B5 조사 때 준비)
     - OCR 모델 `<app>/engine_v2/models/own`(고정 해시 일치)
     - `<app>/.env`(권한 600, 임의 값)
@@ -64,7 +64,7 @@
   - 신청자 응답에는 아무것도 새로 실리지 않는다.
   - 취업패키지 동작이 그대로다(P5).
   - 이 파일을 CI 필수 목록에 넣는다.
-- [ ] `보완_계약.md` 확정본을 사용자에게 전달한다.
+- [x] `보완_계약.md` 확정본을 사용자에게 전달한다.
 
 ### PR-3 (B1 화면)
 - [x] `ReviewDetail.tsx`: 정책이 꺼졌으면 기존 경고, 켜졌으면 보완 상태 줄. 담당자 처리 칸에 보완 요청(서류 체크·사유·기한 미리보기·보내기)
@@ -130,5 +130,5 @@ cd <wt> && python3 scripts/check_sources.py
 - 기준 버전은 지우지 않는다. 끄려면 새 버전을 만든다.
 
 ## 7. task.py start 전에 확인
-- [ ] `prd.md`·`design.md`·`implement.md`·`보완_계약.md`를 사용자가 승인했다.
-- [ ] `implement.jsonl`·`check.jsonl`에 실제 spec 항목이 들어 있다.
+- [x] `prd.md`·`design.md`·`implement.md`·`보완_계약.md`를 사용자가 승인했다.
+- [x] `implement.jsonl`·`check.jsonl`에 실제 spec 항목이 들어 있다.
