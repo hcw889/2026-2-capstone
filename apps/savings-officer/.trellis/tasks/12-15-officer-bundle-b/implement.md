@@ -1,6 +1,8 @@
 # 실행 계획 — 두배적금 담당자 화면 묶음 B
 
-> 12-15 밤: PR-1·PR-2·PR-3을 PR #67·#68·#69로 열어 main에 병합했고(`e501f72`, CI 모두 통과), 23:20에 체험 링크에 반영했다(`rollback/20261215-232053`). 23:30에 사용자 요청으로 보완을 켰다(기준 버전 2). 남은 것은 B3(PR-4)이고, 반영 순서는 5절과 같았다. 계약 전달은 사용자가 한다.
+> 12-15 밤: PR-1·PR-2·PR-3을 PR #67·#68·#69로 열어 main에 병합했고(`e501f72`, CI 모두 통과), 23:20에 체험 링크에 반영했다(`rollback/20261215-232053`). 23:30에 사용자 요청으로 보완을 켰다(기준 버전 2). 반영 순서는 5절과 같았다.
+>
+> 12-15~16: B3(PR-4)도 사용자 요청으로 도청 결정 전 기본값으로 만들어 #71로 병합했고(12-16 00:05, `a037e52`), 00:12에 같은 순서로 반영했다. Trellis 정리는 #70과 12-16 정리 PR에서 했다. 계약 전달과 공용 파일 변경 알림은 사용자가 한다.
 
 - 기호
   - `<wt>` = `~/capstone/worktrees/26-2-capstone-officer-b`
@@ -30,7 +32,7 @@
 | PR-2 | `feat/officer-supplement-api` | B1 백엔드: Review 칸 5개, `supplement_trigger`, 기준 버전 `{allowed, days, trigger, days_note}`, `POST .../supplement-request`, 상세·목록 투영, `_supplement_view` 기준 버전 사용, 시험, `보완_계약.md` 확정 | 12-16 병합 → A에게 알림 |
 | PR-3 | `feat/officer-supplement-ui` | B1 화면: 보완 상태 줄, 담당자 처리 칸의 보완 요청, 목록 칩, spec | 12-17 오전 병합 |
 | 반영 | — | 12-17 오후: `next.sh` → 사본 시험·리허설 → `apply.sh`(사용자 확인) → 공개 링크 점검 → D2 판단(보완 켤지, 사용자 확인) | 12-17 |
-| PR-4 | `feat/officer-sheet-export` | B3 xlsx: `xlsx_sheet.py`, `api/officer_export.py`, `SheetExportButton.tsx`, P4 허용 목록(`OFFICER_SHEET_ALLOWLIST`), 시험 | 도청이 열·범위를 정한 뒤 |
+| PR-4 | `feat/officer-sheet-export` | B3 xlsx: `xlsx_sheet.py`, `api/officer_export.py`, `SheetExportButton.tsx`, P4 허용 목록(`OFFICER_SHEET_ALLOWLIST`), 시험 | 도청이 열·범위를 정한 뒤(실제: 결정 전 기본값으로 12-16 병합, #71) |
 
 - 각 PR은 `origin/main`에서 새 브랜치를 만든다. 앞 PR이 아직 병합되지 않았다면 그 브랜치 위에 쌓는다.
 - PR 본문에는 무엇을 왜 바꿨는지, 확인 결과(환경 포함), 화면 확인 순서를 쓴다. 커밋 메시지와 PR에는 Claude 흔적을 남기지 않는다.
@@ -72,8 +74,8 @@
 - [x] `ApplicationList.tsx`·`list-model.ts` 보완 칩(+시험). 탭 분류는 그대로 둔다.
 - [x] spec `officer-documents.md`, `backend/access-control.md`(새 경로는 담당자 보호 범위)
 
-### PR-4 (B3, 도청 결정 뒤)
-- [x] 열·역할·범위를 `prd.md`에 확정한다.
+### PR-4 (B3, 12-15 사용자 요청으로 도청 결정 전 기본값)
+- [x] 열·역할·범위를 `prd.md`에 적는다('도청 결정 대기' 표의 기본값).
 - [x] `xlsx_sheet.py`(표준 라이브러리), `api/officer_export.py`(`GET /api/officer/application-sheet.xlsx`), `main.py` 라우터 등록
 - [x] `SheetExportButton.tsx`, `api.ts`의 `fetchOfficerSheet()`(금지 단어 없음)
 - [x] `run_p4_scenarios.py`: `OFFICER_SHEET_ALLOWLIST`(이유), `_scan`이 두 목록을 건너뜀, [6] inline 검사는 그대로

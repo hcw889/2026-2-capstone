@@ -52,6 +52,10 @@ API 목록은 서버를 띄운 뒤 `http://127.0.0.1:8000/docs`(youth 8010)에�
 - `POST /api/officer/applications/{id}/decision`은 `expected_revision`이 필수: 없으면 **428** `REVIEW_REVISION_REQUIRED`,
   형식 오류 **422**, 다른 담당자가 먼저 바꿨으면 **409** `REVIEW_REVISION_CONFLICT`(덮어쓰지 않음).
 - 일괄 `POST /api/officer/applications/decisions`는 선택한 모든 신청의 `expected_revisions`가 필요하고, 하나라도 충돌하면 전부 되돌립니다.
+- 두배적금 보완 요청 `POST /api/officer/applications/{id}/supplement-request`(12-15, 묶음 B)도 같은 규칙으로 Review를 씁니다.
+  `expected_revision`이 필수이고(428·422·409 같음), 성공하면 revision이 1 늘고 새 `revision`을 돌려줍니다.
+  역할(기본은 시군만, 아니면 403)·기준 버전의 보완 허용·최종 결정 여부는 쓰기 전에 확인합니다(409 `SUPPLEMENT_*`).
+  상세: [officer-supplement](../apps/savings-officer/.trellis/spec/backend/officer-supplement.md). 시험: `test_officer_supplement_request`.
 - 화면은 이미 보여 준 revision만 보냅니다(클릭 순간 몰래 새로 받지 않음).
 - 상세: [docs/review-revision.md](../apps/savings-officer/docs/review-revision.md),
   [review-integrity](../apps/savings-officer/.trellis/spec/backend/review-integrity.md).
