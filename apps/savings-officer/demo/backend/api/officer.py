@@ -30,6 +30,7 @@ from ..ocr.base import without_open_error_text, without_storage_paths
 from ..models import transactional_write
 from ..review_revision import update_review, require_revision, MAX_EXPECTED_REVISION
 from pydantic import StrictInt
+from ..officer_form_view import application_form_view
 from ..officer_summary import readable_reason, summarize
 from ..review_reasons import annotate_findings, project_reasons
 from ..models import (
@@ -994,6 +995,8 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
         # 작성 서식(P7, 선택). 업로드 서류와 같은 뷰어에서 나란히 본다 — 여기도
         # 인라인이라 다운로드 0회가 유지된다. 준비가 안 됐으면 빈 목록이다.
         "forms": form_links(application_id, officer=True),
+        # 신청서(서식1) 입력값을 묶음별 표로(B2). 작성 서식 PDF와 같은 값이며 담당자 응답에만 싣는다.
+        "application_form": application_form_view(app.form1_json),
         "eligibility": eligibility,
         "exclusions": _exclusions(entry),
         "revision": review.revision if review else None,

@@ -166,6 +166,20 @@ export interface OfficerForm {
   file_name: string
 }
 
+/** 신청서(서식1) 입력값 한 줄. 값이 없으면 null이고 화면은 '입력 없음'으로 그린다. 담당자 응답 전용. */
+export interface ApplicationFormRow {
+  key: string
+  label: string
+  value: string | null
+}
+
+/** 신청인·비상연락·가구·근로·계좌·기타 묶음 (backend officer_form_view). */
+export interface ApplicationFormGroup {
+  key: string
+  label: string
+  rows: ApplicationFormRow[]
+}
+
 export interface ReviewDetailData {
   revision: number | null
   application_id: number
@@ -185,6 +199,8 @@ export interface ReviewDetailData {
   score_sheet: ScoreSheetData
   documents: OfficerDocument[]
   forms: OfficerForm[]
+  /** 신청서 입력 내용(B2). 이 칸이 없는 옛 응답에서는 빠질 수 있다. */
+  application_form?: ApplicationFormGroup[]
   decision: { decision: DecisionKey | null; label: string; memo: string | null }
   role: OfficerRole
 }
