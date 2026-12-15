@@ -34,6 +34,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Upload journal and crash recovery](./upload-recovery.md) | 11-28 what a forced kill leaves in storage and DB, and the startup recovery that removes only verified leftovers (journal entry of a dead server process + no referencing row in the same DB); everything undecidable is kept and counted | Active |
 | [Stored paths never leave the server](./stored-path-exposure.md) | 11-28 response-time scrubbing of storage paths kept in legacy rows, applicant/officer projections, hidden SQL parameters, bounded stored file names | Active |
 | [Officer reason projection](./officer-reason-projection.md) | 11-27 response-time mapping of stored stage1 reasons to each document's actual review reason; scan completeness vs OCR confidence; audit origin | Active |
+| [Officer supplement requests](./officer-supplement.md) | 12-15 두배적금 officer supplement request (bundle B1): Review columns, criteria trigger, CAS endpoint, derived states, applicant-side contract | Active |
 | [Synthetic officer seeding](./officer-demo-seeding.md) | Fixed samples, demo-only ownership, idempotence and safe cleanup | Active |
 | [Demo stage-two seeding](./seed-application.md) | Guarded developer CLI, shared validation, ownership cleanup and same-tab upload restoration | Active |
 | [Private case verification](./verify-cases.md) | Shared upload assessments, ignored manifests, value-free snapshots and signed regression differences | Active |
