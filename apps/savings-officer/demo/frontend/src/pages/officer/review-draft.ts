@@ -109,6 +109,30 @@ export class ReviewDraft<T extends ReviewSnapshot> {
         message: acknowledged ? '서버가 저장 요청을 처리했으나 재조회하지 못했습니다. 입력한 메모는 유지됩니다. 서버 상태 확인으로 결과를 확인해 주세요.' : this.errorText(error) })
     } finally { if (this.live && request === this.generation) this.update({ busy: false }) }
   }
+  /**
+   * The officer's own non-decision write (보완 요청, B1) advanced the revision by exactly one.
+   * Adopt that state without a conflict only when decision and memo are unchanged; anything else
+   * is another writer and keeps the conflict gate. A memo draft is never replaced.
+   */
+  async adoptOwnWrite(previousRevision: number, notice: string) {
+    if (this.state.busy) return
+    const request = ++this.generation
+    this.update({ busy: true })
+    try {
+      const data = await this.load()
+      if (!this.live || request !== this.generation) return
+      const own = this.baseline !== null && data.revision === previousRevision + 1
+        && JSON.stringify(data.decision) === JSON.stringify(this.baseline.decision)
+      if (own) {
+        this.baseline = data; this.wanted = null
+        this.update({ data, needsCheck: false, conflict: false, phase: this.dirty ? 'DIRTY' : 'IDLE', message: notice })
+      } else {
+        this.update({ data, phase: 'CONFLICT', needsCheck: true, conflict: true, latestReady: true, message: '요청 뒤 서버의 심사 결과 또는 메모가 달라졌습니다. 입력은 유지됩니다. 최신 상태를 확인해 주세요.' })
+      }
+    } catch (error) {
+      if (this.live && request === this.generation) this.update({ phase: 'STALE', needsCheck: true, message: this.errorText(error) })
+    } finally { if (this.live && request === this.generation) this.update({ busy: false }) }
+  }
   /** Fingerprint/check updates share the lock but never replace a memo draft. */
   async run(work: () => Promise<T>) {
     if (this.state.busy || this.state.needsCheck) return

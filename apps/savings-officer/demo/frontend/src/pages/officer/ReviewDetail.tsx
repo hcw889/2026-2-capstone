@@ -15,6 +15,7 @@ import './ocr-field-caution.css'
 import { tiebreakParts } from './tiebreak.ts'
 import { primaryReason, reasonView, type ReasonLike } from './reason-view.ts'
 import { readingSourceLine } from './reading-source.ts'
+import { SupplementRequestForm, SupplementStatus } from './SupplementRequest.tsx'
 
 interface Props {
   role: RoleKey
@@ -162,10 +163,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
               <span className="verdict__value">{detail.decision.label}</span>
               <p>최종 판단은 담당자가 합니다.</p>
             </div>
-            <p className="notice notice--warning" role="note">
-              <span className="notice__icon" aria-hidden="true">!</span>
-              <span>보완 요청이 없는 사업입니다. 서류가 미비하면 보완 없이 선발에서 제외됩니다.</span>
-            </p>
+            <SupplementStatus supplement={detail.supplement} policy={detail.supplement_policy} />
             {primary && <div className="verdict__primary" role="note">
               <span className="verdict__primary-tag">우선 확인</span>
               <ReasonItem reason={primary} docType={primary.doc_type}
@@ -229,6 +227,10 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
               className={BUTTON_TONE[action.tone] ?? 'btn'} disabled={saving || draft.needsCheck}
               onClick={() => { void editor.save(action.key) }}>{action.label}</button>)}</div>
             <ReviewSaveStatus editor={editor} state={draft} />
+            {detail.supplement_policy?.can_request && <SupplementRequestForm key={`${applicationId}-${detail.revision}`}
+              applicationId={applicationId} role={role} revision={detail.revision} policy={detail.supplement_policy}
+              disabled={saving || draft.needsCheck}
+              onRequested={(previousRevision) => editor.adoptOwnWrite(previousRevision, '보완 요청을 보냈습니다. 신청자에게 대상 서류와 사유가 안내됩니다.')} />}
           </section>
         </section>
       </div>
