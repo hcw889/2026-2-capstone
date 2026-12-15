@@ -7,7 +7,7 @@
  */
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import type { DecisionKey, DocStatus, OfficerRole, OfficerRow, OfficerScope, ReviewDetailData } from '../../api.ts'
-import { EMPTY_FILTERS, QUEUES, SORTS, generalReasons, importanceOf, matchesFilters, queueCounts, queueOf, sortRows, type ListFilters, type Queue, type SortKey } from './list-model.ts'
+import { EMPTY_FILTERS, QUEUES, SORTS, generalReasons, importanceOf, matchesFilters, queueCounts, queueOf, sortRows, supplementChip, type ListFilters, type Queue, type SortKey } from './list-model.ts'
 
 interface Props {
   rows: OfficerRow[]
@@ -39,6 +39,12 @@ function formatDayTime(value: string | null | undefined): string {
   if (!value) return '–'
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value)
   return match ? `${match[1]}.${match[2]}.${match[3]} ${match[4]}:${match[5]}` : value
+}
+
+/** 처리 상태 칩 옆 보완 칩(B1). 탭 분류는 바꾸지 않는다. */
+function SupplementChip({ row }: { row: OfficerRow }) {
+  const chip = supplementChip(row)
+  return chip ? <span className={`alist__chip alist__chip--${chip.tone}`}>{chip.label}</span> : null
 }
 
 function StatusChip({ row }: { row: OfficerRow }) {
@@ -202,7 +208,7 @@ export default function ApplicationList({
                 <td className="alist__name">{row.name}</td>
                 <td className="alist__region">{row.region ?? '–'}{row.town && <small>{row.town}</small>}</td>
                 <td className="alist__time">{formatDayTime(row.submitted_at)}</td>
-                <td><StatusChip row={row} /></td>
+                <td><StatusChip row={row} /> <SupplementChip row={row} /></td>
                 <td className="alist__more" onClick={(event) => event.stopPropagation()}>
                   {hasReasons && loadReasons && <button type="button" className="alist__toggle" aria-expanded={open}
                     aria-controls={`${uid}-reasons-${id}`} aria-label={`${row.application_no} ${rejected ? '반려' : '확인 필요'} 사유 보기`}

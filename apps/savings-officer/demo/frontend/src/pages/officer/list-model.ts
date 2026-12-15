@@ -119,3 +119,15 @@ export function generalReasons<T extends { code?: string | null; document_id?: n
     return !doc || !doc.findings.some((finding) => finding.code === reason.code)
   })
 }
+
+/** 목록 처리 상태 옆 보완 칩(B1). 탭 분류와 무관하다. 요청이 없으면 null. D-n은 목록을 그린 시각 기준이다. */
+export function supplementChip(row: Pick<OfficerRow, 'supplement_state' | 'supplement_deadline'>, now: Date = new Date()): { label: string; tone: string } | null {
+  if (row.supplement_state === 'open') {
+    const deadline = row.supplement_deadline ? Date.parse(row.supplement_deadline) : Number.NaN
+    const days = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now.getTime()) / 86_400_000)) : null
+    return { label: days === null ? '보완 중' : `보완 D-${days}`, tone: 'needs_review' }
+  }
+  if (row.supplement_state === 'expired') return { label: '보완 기한 지남', tone: 'fail' }
+  if (row.supplement_state === 'submitted') return { label: '보완 제출', tone: 'hold' }
+  return null
+}

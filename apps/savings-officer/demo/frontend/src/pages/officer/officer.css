@@ -262,6 +262,15 @@
 .verdict__primary { margin-top: var(--ui-space-3); padding: var(--ui-space-2) var(--ui-space-3); border: 1px solid var(--ui-color-warning-border); border-radius: var(--ui-radius-6); background: var(--ui-color-warning-bg); font-size: var(--ui-fs-15); overflow-wrap: anywhere; }
 .verdict__primary-tag { display: block; margin-bottom: var(--ui-space-1); font-size: var(--ui-fs-13); font-weight: var(--ui-font-weight-bold); color: var(--ui-color-warning-text); }
 .ocr-note { margin: var(--ui-space-2) 0 0; font-size: var(--ui-fs-13); color: var(--ui-color-text-muted); }
+/* 보완 요청(B1): 최종 판정 칸의 상태 줄과 담당자 처리 칸의 요청 입력. */
+.supplement-status p { margin: var(--ui-space-1) 0 0; }
+.supplement-status__targets { margin: var(--ui-space-1) 0 0; padding-left: 1.1em; }
+.supplement-form { margin: var(--ui-space-4) 0 0; padding: var(--ui-space-3); border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-8); }
+.supplement-form legend { font-weight: var(--ui-font-weight-bold); padding: 0 var(--ui-space-1); }
+.supplement-form > p { margin: 0 0 var(--ui-space-2); font-size: var(--ui-fs-13); }
+.supplement-form__slots { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ui-space-2); }
+.supplement-form__slots input[type='text'] { display: block; width: 100%; margin-top: var(--ui-space-1); }
+.supplement-form__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); margin-top: var(--ui-space-3); }
 /* 2 신청서 입력 내용(B2): 묶음마다 접을 수 있는 표. 칸 모양은 판독 결과의 .fields를 그대로 쓴다. */
 .form-inputs { margin-top: var(--ui-space-3); }
 .form-inputs .fields { margin-top: var(--ui-space-2); }

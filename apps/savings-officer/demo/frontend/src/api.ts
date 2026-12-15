@@ -79,6 +79,9 @@ export interface OfficerRow {
   decision_label?: string
   rank?: number | null
   documents?: OfficerRowDoc[]
+  /** 보완 요청 상태(B1). 옛 응답에는 없을 수 있다. */
+  supplement_state?: SupplementState | null
+  supplement_deadline?: string | null
 }
 export interface OfficerScope {
   region: string
@@ -166,6 +169,45 @@ export interface OfficerForm {
   file_name: string
 }
 
+/** 보완 요청 상태(B1). 저장하지 않고 서버가 요청·제출 시각과 기한으로 계산한다(rules/supplement.py). */
+export type SupplementState = 'none' | 'open' | 'expired' | 'submitted'
+
+/** 보완 요청 대상으로 고를 수 있는 서류 칸. 올리지 않은 필수 서류는 document_id가 null이다. */
+export interface SupplementSlot {
+  slot_key: string
+  label: string
+  document_id: number | null
+  required: boolean
+}
+
+/** 상세의 보완 정책. allowed가 거짓이면 기존 '보완 요청이 없는 사업' 경고를 그대로 보인다. */
+export interface SupplementPolicy {
+  allowed: boolean
+  days: number | null
+  trigger: 'submission' | 'officer'
+  /** 도청 결정 전 가정값 표시(예: '데모 추정치'). */
+  days_note: string | null
+  can_request: boolean
+  request_roles: RoleKey[]
+  slots: SupplementSlot[]
+}
+
+/** 상세의 보완 기한 블록. 두배적금(trigger=officer)은 state·targets 등이 함께 온다. */
+export interface OfficerSupplement {
+  days: number | null
+  deadline: string | null
+  days_left: number
+  hours_left: number
+  expired: boolean
+  notice: string
+  state?: Exclude<SupplementState, 'none'>
+  targets?: { slot_key: string; label: string; reason: string; document_id: number | null }[]
+  requested_at?: string | null
+  requested_role?: string | null
+  submitted_at?: string | null
+  days_note?: string | null
+}
+
 /** 신청서(서식1) 입력값 한 줄. 값이 없으면 null이고 화면은 '입력 없음'으로 그린다. 담당자 응답 전용. */
 export interface ApplicationFormRow {
   key: string
@@ -201,6 +243,9 @@ export interface ReviewDetailData {
   forms: OfficerForm[]
   /** 신청서 입력 내용(B2). 이 칸이 없는 옛 응답에서는 빠질 수 있다. */
   application_form?: ApplicationFormGroup[]
+  /** 보완 기한·요청(B1). 옛 응답에는 supplement_policy가 없을 수 있다. */
+  supplement?: OfficerSupplement | null
+  supplement_policy?: SupplementPolicy
   decision: { decision: DecisionKey | null; label: string; memo: string | null }
   role: OfficerRole
 }
@@ -273,6 +318,14 @@ export const postDecision = (id: number, decision: DecisionKey, memo: string, ro
   requireReviewRevision(expectedRevision)
   return json(`/api/officer/applications/${id}/decision`, {
     method: 'POST', body: JSON.stringify({ role, decision, memo, expected_revision: expectedRevision }), signal: AbortSignal.timeout(15000),
+  })
+}
+/** 보완 요청(B1). 화면이 이미 보여 준 revision만 보낸다. 미리보기(mock=1)에서는 보내지 않는다. */
+export const postSupplementRequest = (id: number, targets: { slot_key: string; reason: string }[], role: RoleKey, expectedRevision: number): Promise<unknown> => {
+  if (isOfficerMockActive()) return Promise.reject(new Error('미리보기에서는 보완 요청을 보내지 않습니다.'))
+  requireReviewRevision(expectedRevision)
+  return json(`/api/officer/applications/${id}/supplement-request`, {
+    method: 'POST', body: JSON.stringify({ role, targets, expected_revision: expectedRevision }), signal: AbortSignal.timeout(15000),
   })
 }
 export const postBulkDecision = (ids: number[], decision: DecisionKey, memo: string, role: RoleKey, expectedRevisions: Record<number, number | null | undefined>): Promise<{ processed: number }> => {

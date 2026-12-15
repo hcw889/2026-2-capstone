@@ -3,7 +3,7 @@
   "name": "officer-supplement-api",
   "title": "B1 보완 요청 백엔드 (PR-2)",
   "description": "Review 보완 칸, 두배적금 보완 정책(기본 꺼짐), 담당자 보완 요청 API와 상세·목록 투영",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
