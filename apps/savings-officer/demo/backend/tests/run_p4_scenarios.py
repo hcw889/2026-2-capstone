@@ -644,6 +644,15 @@ APPLICANT_FORM_FILE_ALLOWLIST = {
     "frontend/src/pages/applicant/DocumentUpload.tsx": "신청자 면접확인서 양식 메뉴",
 }
 
+#: 담당자 신청 목록 표 저장(묶음 B3, 12-15 사용자 결정 D3). '담당자는 원본 서류를 화면에서만 본다' 원칙을
+#: 신청 목록 표에 한해서만 넓힌다. 원본 서류·파일 주소는 담지 않고 정한 열만 xlsx로 준다(시군·도 역할).
+#: 신청자 서식 목록(APPLICANT_FORM_FILE_ALLOWLIST)과 섞지 않는다 — 섞으면 _download_feature_imports가
+#: 담당자 목록 화면이 이 버튼을 불러오는 것까지 막는다.
+OFFICER_SHEET_ALLOWLIST = {
+    "backend/api/officer_export.py": "담당자 신청 목록 표(xlsx) 응답 — 원본 서류 없음, 정한 열만, 시군·도 역할",
+    "frontend/src/pages/officer/SheetExportButton.tsx": "담당자 목록 화면의 '엑셀로 저장' 버튼(위 응답을 파일로 저장)",
+}
+
 FORBIDDEN_TOKENS = ("attachment", "download")
 CODE_SUFFIXES = (".py", ".ts", ".tsx", ".css")
 DOWNLOAD_API_SYMBOLS = {
@@ -662,7 +671,7 @@ def _scan(root: Path) -> list[str]:
         if any(part in {"node_modules", "__pycache__", "tests", "dist"} for part in path.parts):
             continue
         relative = path.relative_to(DEMO_ROOT).as_posix()
-        if relative in APPLICANT_FORM_FILE_ALLOWLIST:
+        if relative in APPLICANT_FORM_FILE_ALLOWLIST or relative in OFFICER_SHEET_ALLOWLIST:
             continue
         text = path.read_text(encoding="utf-8").lower()
         for token in FORBIDDEN_TOKENS:

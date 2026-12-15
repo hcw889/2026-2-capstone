@@ -15,7 +15,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import applications, criteria, documents, files, forms, officer, review, subsidy
+from .api import applications, criteria, documents, files, forms, officer, officer_export, review, subsidy
 from .applicant_access import ApplicantAccess
 from . import ocr_gate, upload_journal
 from .api import common
@@ -93,6 +93,8 @@ app.include_router(forms.router)
 app.include_router(officer_auth_router)
 # 담당자 심사 화면(P4). 원본은 files 라우터가 inline으로만 흘린다 — 다운로드 경로는 없다.
 app.include_router(officer.router)
+# 담당자 신청 목록 표 저장(묶음 B3). P4 허용 목록의 이유와 범위는 api/officer_export.py 머리 주석에 있다.
+app.include_router(officer_export.router)
 app.include_router(files.router)
 
 

@@ -7,7 +7,9 @@ import {
 import { officerPageUrl, readOfficerPage, type OfficerPage } from '../../navigation-url.ts'
 import ApplicationList from './ApplicationList.tsx'
 import ReviewDetail from './ReviewDetail.tsx'
+import SheetExportButton from './SheetExportButton.tsx'
 import { collectOfficerList, firstDocument } from './list-model.ts'
+import { canSaveSheet } from './sheet-file.ts'
 import './officer.css'
 
 const PROGRAM_TITLE = '전북청년 함께 두배적금'
@@ -130,6 +132,7 @@ export default function OfficerConsole() {
           <strong>{activeRole.stage ?? activeRole.name}</strong>{activeRole.scope && <> · 보이는 범위: {activeRole.scope}</>}
           {list?.scope?.region && activeRole.requires_region && <> · {list.scope.region}{activeRole.requires_town && list.scope.town ? ` ${list.scope.town}` : ''}</>}
         </p>}
+        {!mock && canSaveSheet(roleKey) && <SheetExportButton query={{ role: roleKey, ...scope }} />}
       </div>
       <p className="officer__desc">{activeRole?.notes?.length ? activeRole.notes.join(' ') : '두배적금 신청 서류와 심사표 점수를 확인합니다.'}</p>
 

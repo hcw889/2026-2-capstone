@@ -21,6 +21,8 @@
 .officer__role:hover { background: var(--ui-color-surface); color: var(--ui-color-primary); }
 .officer__role--on, .officer__role--on:hover { background: var(--ui-color-primary); color: white; font-weight: var(--ui-font-weight-bold); box-shadow: 0 1px 2px rgb(0 0 0 / 12%); }
 .officer__scope { margin: 0; color: #58616a; font-size: 14px; }
+/* 신청 목록 표 저장(B3): 역할 줄 오른쪽 끝. 오류 문구는 버튼 옆에 붙인다. */
+.officer__sheet { margin-left: auto; display: inline-flex; align-items: center; gap: var(--ui-space-2); }
 .officer__scope strong { color: var(--ui-color-text); }
 .officer__desc { margin: var(--ui-space-4) 0 var(--ui-space-6); color: #6d7882; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

@@ -4,7 +4,8 @@
 > - PR-1(B2·B5, #67), PR-2(B1 백엔드, #68), PR-3(B1 화면, #69)를 main에 병합했다(`e501f72`). CI 8개는 모두 통과했다.
 > - 같은 날 23:20에 체험 링크에 반영했다. 23:30에 사용자 요청으로 보완을 켰다(아래 D2 변경).
 > - 자식 태스크 세 개(`12-15-officer-input-view`·`12-15-officer-supplement-api`·`12-15-officer-supplement-ui`)는 `archive/2026-12/`로 보관했다. 보완 API의 backend spec은 `.trellis/spec/backend/officer-supplement.md`다.
-> - 남은 것: B3(PR-4)는 도청 결정을 기다리고, 신청자 쪽 보완은 묶음 A가 맡는다.
+> - B3(PR-4): 12-15 밤 사용자 요청으로 도청 결정 전 기본값(아래 '도청 결정 대기' 표의 엑셀 열·역할)으로 구현했다. 자식 태스크 `12-15-officer-sheet-export`. 도청이 정하면 `api/officer_export.py`의 `SHEET_COLUMNS`·`SHEET_ROLES`만 바꾼다.
+> - 남은 것: 신청자 쪽 보완은 묶음 A가 맡는다.
 > - 설계는 `design.md`, 실행 순서는 `implement.md`, 묶음 A와의 계약은 `보완_계약.md`에 있다.
 >
 > 구현하며 바뀐 점(12-15)

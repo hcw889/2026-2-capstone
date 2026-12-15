@@ -21,7 +21,8 @@
   "children": [
     "12-15-officer-input-view",
     "12-15-officer-supplement-api",
-    "12-15-officer-supplement-ui"
+    "12-15-officer-supplement-ui",
+    "12-15-officer-sheet-export"
   ],
   "parent": null,
   "relatedFiles": [],
