@@ -2,6 +2,7 @@ import { requireReviewRevision, requireReviewRevisions } from './lib/review-revi
 import { HttpError } from './lib/http-error.ts'
 import { officerSessionResponse } from './officer-session.ts'
 import { mockBulkDecision, mockDecision, mockOfficerList, mockOfficerSummary, mockReviewDetail, mockRoles } from './pages/officer/mock-data.ts'
+import { sheetFileName } from './pages/officer/sheet-file.ts'
 
 export type DocStatus = 'PASS' | 'FAIL' | 'NEEDS_REVIEW'
 export type DecisionKey = 'approve' | 'reject' | 'hold'
@@ -290,6 +291,21 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   officerSessionResponse(path, response)
   if (!response.ok) throw await HttpError.fromResponse(response, `요청을 처리하지 못했습니다 (${response.status})`)
   return response.json() as Promise<T>
+}
+
+/**
+ * 담당자 신청 목록 표(xlsx, 묶음 B3). 원본 서류와 파일 주소는 들어 있지 않다.
+ * 범위는 목록과 같은 역할·시군·읍면동이다. 세션이 끝났으면 다른 담당자 API처럼 로그인 화면으로 돌아간다.
+ */
+export async function fetchOfficerSheet(query: OfficerListQuery): Promise<{ blob: Blob; name: string }> {
+  const params = new URLSearchParams({ role: query.role })
+  if (query.region) params.set('region', query.region)
+  if (query.town) params.set('town', query.town)
+  const path = `/api/officer/application-sheet.xlsx?${params}`
+  const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(60000) })
+  officerSessionResponse(path, response)
+  if (!response.ok) throw await HttpError.fromResponse(response, `신청 목록 표를 만들지 못했습니다 (${response.status})`)
+  return { blob: await response.blob(), name: sheetFileName(response.headers.get('content-disposition')) }
 }
 
 // 목업은 명시한 미리보기에서만 사용한다. 빈 DB와 서버 오류는 그대로 표시한다.

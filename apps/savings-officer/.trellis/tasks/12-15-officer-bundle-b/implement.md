@@ -73,11 +73,11 @@
 - [x] spec `officer-documents.md`, `backend/access-control.md`(새 경로는 담당자 보호 범위)
 
 ### PR-4 (B3, 도청 결정 뒤)
-- [ ] 열·역할·범위를 `prd.md`에 확정한다.
-- [ ] `xlsx_sheet.py`(표준 라이브러리), `api/officer_export.py`(`GET /api/officer/application-sheet.xlsx`), `main.py` 라우터 등록
-- [ ] `SheetExportButton.tsx`, `api.ts`의 `fetchOfficerSheet()`(금지 단어 없음)
-- [ ] `run_p4_scenarios.py`: `OFFICER_SHEET_ALLOWLIST`(이유), `_scan`이 두 목록을 건너뜀, [6] inline 검사는 그대로
-- [ ] `tests/test_officer_sheet_export.py`: 범위, 머리글, 원본 주소 없음, 역할 403, zip·XML 파싱
+- [x] 열·역할·범위를 `prd.md`에 확정한다.
+- [x] `xlsx_sheet.py`(표준 라이브러리), `api/officer_export.py`(`GET /api/officer/application-sheet.xlsx`), `main.py` 라우터 등록
+- [x] `SheetExportButton.tsx`, `api.ts`의 `fetchOfficerSheet()`(금지 단어 없음)
+- [x] `run_p4_scenarios.py`: `OFFICER_SHEET_ALLOWLIST`(이유), `_scan`이 두 목록을 건너뜀, [6] inline 검사는 그대로
+- [x] `tests/test_officer_sheet_export.py`: 범위, 머리글, 원본 주소 없음, 역할 403, zip·XML 파싱
 - [ ] 묶음 A·B4 담당에게 P4 허용 목록이 바뀌었다고 알린다.
 
 ## 3. 확인 명령 (각 PR, `<wt>`에서)
