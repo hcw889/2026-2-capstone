@@ -1,5 +1,7 @@
 # 실행 계획 — 두배적금 담당자 화면 묶음 B
 
+> 12-15 밤: PR-1·PR-2·PR-3 로컬 커밋 완료(체크 표시). push·PR·반영·B3는 남았다.
+
 - 기호
   - `<wt>` = `~/capstone/worktrees/26-2-capstone-officer-b`
   - `<app>` = `<wt>/apps/savings-officer`
@@ -7,8 +9,8 @@
 - 결과를 적을 때는 환경(VM, Python 3.12.3, Node 24.22.3)을 함께 적는다. CI는 Python 3.14, Node 26이다.
 
 ## 0. 먼저 할 것
-- [ ] 사용자 승인(이 계획) 뒤 `python ./.trellis/scripts/task.py start .trellis/tasks/12-15-officer-bundle-b`(`<app>`에서)
-- [ ] PR마다 자식 태스크를 만든다(`task.py create ... --parent`): PR-1 B2·B5, PR-2 B1 백엔드, PR-3 B1 화면, PR-4 B3
+- [x] 사용자 승인(이 계획) 뒤 `python ./.trellis/scripts/task.py start .trellis/tasks/12-15-officer-bundle-b`(`<app>`에서)
+- [x] PR마다 자식 태스크를 만든다(`task.py create ... --parent`): PR-1 B2·B5, PR-2 B1 백엔드, PR-3 B1 화면, PR-4 B3
 - [ ] **push 준비**: 이 VM에는 GitHub 인증이 없다. 사용자가 SSH 키를 등록하기 전에는 커밋까지만 하고, push·PR 링크는 사용자에게 넘긴다.
 - [ ] 개발 환경(`<wt>`)
   - 이미 있음(B5 조사 때 준비)
@@ -37,24 +39,24 @@
 ## 2. PR별 할 일
 
 ### PR-1 (B2·B5)
-- [ ] `backend/officer_form_view.py`: 묶음·라벨(신청자 서식 화면 용어), `format_date`, 목록 잇기, 빈 값 null
-- [ ] `api/officer.py` `review_detail`에 `application_form`
-- [ ] `frontend/src/api.ts` 타입, `form-inputs.ts`(+시험), `ApplicationFormPanel.tsx`, `reading-source.ts`(+시험)
-- [ ] `ReviewDetail.tsx`: 칸 순서 1~5, 판독 결과 칸에 판독 방식·판정한 때
-- [ ] `tests/test_officer_application_form.py`를 `.github/ci/backend.py` 필수 목록에 넣는다
-- [ ] spec `officer-documents.md` 칸 순서와 새 칸(영어)
+- [x] `backend/officer_form_view.py`: 묶음·라벨(신청자 서식 화면 용어), `format_date`, 목록 잇기, 빈 값 null
+- [x] `api/officer.py` `review_detail`에 `application_form`
+- [x] `frontend/src/api.ts` 타입, `form-inputs.ts`(+시험), `ApplicationFormPanel.tsx`, `reading-source.ts`(+시험)
+- [x] `ReviewDetail.tsx`: 칸 순서 1~5, 판독 결과 칸에 판독 방식·판정한 때
+- [x] `tests/test_officer_application_form.py`를 `.github/ci/backend.py` 필수 목록에 넣는다
+- [x] spec `officer-documents.md` 칸 순서와 새 칸(영어)
 
 ### PR-2 (B1 백엔드)
-- [ ] `models.py` Review 칸 5개(기본 NULL)
-  - [ ] 새 DB와 옛 DB(칸 없는 사본)에서 기동·`_add_missing_columns`를 시험한다.
-  - [ ] 리뷰 트리거 문장은 바꾸지 않는다.
-- [ ] `rules/programs.py`: `supplement_trigger`(두배적금 officer, 취업패키지 submission)와 `supplement_days_note`
-- [ ] `rules/criteria.py`: 기본값·`read_criteria` 병합에 `trigger`·`days_note`를 넣는다. PUT 검증은 `trigger`를 받지 않는다.
-- [ ] `api/officer.py`
-  - [ ] `supplement-request` 경로와 오류 표(design 2-4)
-  - [ ] 상세 `supplement`·`supplement_policy`, 목록 `supplement_state`·`supplement_deadline`
-  - [ ] `_supplement_view`가 기준 버전을 보게 한다
-- [ ] 시험 `tests/test_officer_supplement_request.py`
+- [x] `models.py` Review 칸 5개(기본 NULL)
+  - [x] 새 DB와 옛 DB(칸 없는 사본)에서 기동·`_add_missing_columns`를 시험한다.
+  - [x] 리뷰 트리거 문장은 바꾸지 않는다.
+- [x] `rules/programs.py`: `supplement_trigger`(두배적금 officer, 취업패키지 submission)와 `supplement_days_note`
+- [x] `rules/criteria.py`: 기본값·`read_criteria` 병합에 `trigger`·`days_note`를 넣는다. PUT 검증은 `trigger`를 받지 않는다.
+- [x] `api/officer.py`
+  - [x] `supplement-request` 경로와 오류 표(design 2-4)
+  - [x] 상세 `supplement`·`supplement_policy`, 목록 `supplement_state`·`supplement_deadline`
+  - [x] `_supplement_view`가 기준 버전을 보게 한다
+- [x] 시험 `tests/test_officer_supplement_request.py`
   - 꺼진 기준 버전은 409다.
   - 켠 새 버전에서는 200이고 revision +1, 칸 저장, 기한 = 지금 + days다.
   - 버전 없음 428, 오래된 버전 409, 역할 403, 대상 검증 400, 진행 중 409, 결정 뒤 409
@@ -65,10 +67,10 @@
 - [ ] `보완_계약.md` 확정본을 사용자에게 전달한다.
 
 ### PR-3 (B1 화면)
-- [ ] `ReviewDetail.tsx`: 정책이 꺼졌으면 기존 경고, 켜졌으면 보완 상태 줄. 담당자 처리 칸에 보완 요청(서류 체크·사유·기한 미리보기·보내기)
-- [ ] 저장 오류는 `review-save.ts` 규칙을 따른다. 보낸 뒤 상세를 다시 읽는다.
-- [ ] `ApplicationList.tsx`·`list-model.ts` 보완 칩(+시험). 탭 분류는 그대로 둔다.
-- [ ] spec `officer-documents.md`, `backend/access-control.md`(새 경로는 담당자 보호 범위)
+- [x] `ReviewDetail.tsx`: 정책이 꺼졌으면 기존 경고, 켜졌으면 보완 상태 줄. 담당자 처리 칸에 보완 요청(서류 체크·사유·기한 미리보기·보내기)
+- [x] 저장 오류는 `review-save.ts` 규칙을 따른다. 보낸 뒤 상세를 다시 읽는다.
+- [x] `ApplicationList.tsx`·`list-model.ts` 보완 칩(+시험). 탭 분류는 그대로 둔다.
+- [x] spec `officer-documents.md`, `backend/access-control.md`(새 경로는 담당자 보호 범위)
 
 ### PR-4 (B3, 도청 결정 뒤)
 - [ ] 열·역할·범위를 `prd.md`에 확정한다.

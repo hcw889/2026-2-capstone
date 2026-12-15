@@ -1,6 +1,12 @@
 # 두배적금 담당자 화면 묶음 B (B1·B2·B3·B5)
 
-> 상태: 계획 완료, 사용자 승인 대기(12-15). 승인 전에는 제품 코드를 고치지 않는다. 설계는 `design.md`, 실행 순서는 `implement.md`, 묶음 A와의 계약은 `보완_계약.md`에 있다.
+> 상태: 12-15 사용자 승인. PR-1(B2·B5)·PR-2(B1 백엔드)·PR-3(B1 화면)을 자식 태스크 `12-15-officer-input-view`·`12-15-officer-supplement-api`·`12-15-officer-supplement-ui`에서 구현했다. B3(PR-4)는 도청 결정을 기다린다. 설계는 `design.md`, 실행 순서는 `implement.md`, 묶음 A와의 계약은 `보완_계약.md`에 있다.
+>
+> 구현하며 바뀐 점(12-15)
+> - 보완 상태 규칙을 새 파일 `demo/backend/rules/supplement.py`에 모았다. 묶음 A도 이 파일을 import해 같은 규칙을 쓴다.
+> - 상세 `supplement_policy`에 고를 수 있는 서류 칸 목록 `slots`를 더했다. 올리지 않은 필수 서류도 대상으로 고를 수 있게 하려는 것이다.
+> - 목록 보완 칩 함수는 `list-model.ts`에 둔다. 목록 화면을 실제로 컴파일하는 시험 로더가 이 파일만 읽기 때문이다.
+> - 보완 요청도 Review revision을 +1 한다. 그래서 화면은 자기 요청만 충돌 없이 받아들인다(`ReviewDraft.adoptOwnWrite`).
 
 ## 목표
 
