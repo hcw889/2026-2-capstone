@@ -24,7 +24,7 @@
 8. [x] `verify_identity` 변경, `applicant_identity`에서 `match_key` 빼기 → 커밋
 9. [x] FE `api.ts` 응답 타입, `IdentityCheck`·`ApplyFlow` 이어 쓰기·403 안내 → 커밋
 10. [x] spec(`applicant-submission.md`, `applicant-ux-contract.md`)·B 메모·PR 본문에 (05/31번 handoff 문서는 저장소에 없어 spec으로 대신) 같은 사람 기준·데모 위험·CI 전환 → 커밋
-11. [~] 확인: BE 시험(WSL 또는 CI), `test_access_control`, 브라우저 두 개로 이어 쓰기·403
+11. [x] 확인: BE 시험(WSL 또는 CI), `test_access_control`, 브라우저 두 개로 이어 쓰기·403
 12. 되돌리기: 7번 커밋 직전. `identity_json.match_key`는 남아도 무해
 
 ### A3 확인 기록 (12-17)
@@ -33,4 +33,4 @@
 - 브라우저(가짜 정보, 8001/5175): `[::1]` 창에서 제출된 1번과 같은 사람 → 마이페이지 + 안내. `localhost` 창에서 새 사람 작성 중(2번) → `[::1]` 창에서 같은 사람(이름에 띄어쓰기) → 서식 작성으로 이어짐(2번, 답 유지) → `localhost` 창에서 답 저장 시 "다른 기기" 경고 → "다시 본인 확인"으로 본인인증 화면. DB에는 1·2번만 남음.
 - 백엔드 전체(Windows): 162 실패·6 오류, 실패 목록이 A4 브랜치와 똑같음(새로 깨진 것 없음).
 - 수동 시나리오: p9·p19가 같은 본인정보로 여러 신청을 만들어 A3로 이어지며 멈춤 → 사용자 승인 뒤 p9 `identify`의 휴대폰 가운데 번호를 신청마다 달리 함(기대값 변경 없음). 고친 뒤 p9(OK 32·FAIL 1)·p19(OK 26) main과 같음. p15·p16·p18·p20 main과 같음. p17은 [5] 실제 추론까지 모두 OK, Windows 임시 폴더 잠금으로 정리 단계만 오류.
-- Linux CI는 아직.
+- Linux CI: PR #80과 병합 뒤 main(1fe57ea)에서 8개 모두 통과(full pytest 포함).
