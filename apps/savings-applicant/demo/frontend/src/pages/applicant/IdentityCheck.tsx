@@ -16,7 +16,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 
-import { verifyIdentity, type Identity } from '../../api.ts'
+import { verifyIdentity, type Identity, type ResumedApplication } from '../../api.ts'
 import ConfirmDialog from '../../components/ConfirmDialog.tsx'
 import FilePreview from '../../components/FilePreview.tsx'
 import Icon from '../../components/Icon.tsx'
@@ -79,7 +79,8 @@ interface Props {
   ensureApplication: () => Promise<number>
   /** 이미 인증을 마쳤으면 결과만 보여준다 */
   identity: Identity | null
-  onVerified: (identity: Identity, mobile: string, applicationId: number) => void
+  /** `resumed`: 같은 사람의 신청이 이미 있어 그 신청으로 이었다(묶음 A3). 이때 `applicationId`의 빈 신청은 서버가 지웠다. */
+  onVerified: (identity: Identity, mobile: string, applicationId: number, resumed: ResumedApplication | null) => void
   onNext: () => void
 }
 
@@ -275,7 +276,7 @@ export default function IdentityCheck({ ensureApplication, identity, onVerified,
         signature_data_url: signature,
         signature_kind: signMode === '직접 서명' ? 'electronic' : 'uploaded',
       })
-      onVerified(result, phone, appId)
+      onVerified(result.identity, phone, appId, result.resumed)
     } catch (e) {
       setServerError(friendlyError(e, VERIFY_ERROR_COPY))
     } finally {
@@ -311,7 +312,7 @@ export default function IdentityCheck({ ensureApplication, identity, onVerified,
         <ul>
           <li>신청은 본인인증 → 서식 작성 → 서류 업로드 → 확인 및 제출 순서로 진행합니다.</li>
           <li>증빙서류는 선명한 PDF 파일로 준비하면 정확하게 확인됩니다.</li>
-          <li>작성 중인 신청은 이 창(탭)에서만 이어서 쓸 수 있습니다. 제출을 마칠 때까지 창을 닫지 마세요.</li>
+          <li>작성 중인 신청은 같은 성명·생년월일·휴대폰 번호로 다시 본인인증하면 다른 창이나 기기에서도 이어서 쓸 수 있습니다. 마지막으로 본인인증한 기기에서만 저장됩니다.</li>
           <li>본인인증에 입력한 성명·생년월일은 신청서에 그대로 들어가며 나중에 고칠 수 없습니다.</li>
         </ul>
       </Notice>

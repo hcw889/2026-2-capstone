@@ -63,6 +63,8 @@ export default function App() {
             headerHost={applicantHeaderHost}
             footerHost={applicantFooterHost}
             onProgressChange={setHasProgress}
+            onRestart={goHome}
+            onReopen={() => setApplicantKey((key) => key + 1)}
           />
         </ResumeApplication>
       </main>
