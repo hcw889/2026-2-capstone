@@ -23,7 +23,11 @@ onFlush: () => Promise<void>
 
 Flush before switching documents or requesting a written preview. Ordinary field patches do not persist every consent: `ApplyFlow` posts the selected consents and signature metadata in `onFlush`. Removing a modal's close action must not remove this persistence step.
 
-The compact navigation row below the document places "이전으로" on the left and "다음으로" on the right. Both use the same flush-first selection path as the form list. When an actively edited form changes from incomplete to complete, advance once to the next form through that path. Do not advance merely because a previously complete form was opened, and do not advance past the last form into upload automatically.
+The compact navigation row below the document places "이전으로" on the left and "다음으로" on the right. Both use the same flush-first selection path as the form list. **Never change forms automatically** (user decision 2026-12-16, bundle A1): a text field counts as filled after one character, so advancing when the last required field (예금주) got its first character moved the applicant away mid-typing and the rest of the input was lost. When the active form in edit mode has no remaining required items, show a success `Notice` above the navigation row (`formCompletion` in `src/forms/form-progress.ts`) with an emphasised "다음 서식으로" button that uses the same flush-first path, or "서류 제출 단계로" on the last form, which uses the normal continue gate. The notice never moves focus. `tests/form-progress.test.ts` covers it.
+
+### Locked fields explain themselves
+
+Fields the applicant cannot change keep their rules but must not look broken. `lockReason` in `src/forms/locked-field.ts` gives the reason for the automatic period/deposit checkboxes, the household count before '10인 이상', name/birth after identity verification and the automatic written date. Those checkboxes use `aria-disabled` and cancel the click instead of `disabled`, so they still receive clicks and focus. Locked text inputs stay `readOnly`. Clicking or focusing shows the reason under the field for a few seconds (`role="status"`), and `aria-describedby` points to the same text. A form that is read-only as a whole (after submission) keeps `disabled` and shows no reason. `tests/locked-field.test.ts` covers the reasons.
 
 | Condition | Required behavior |
 | --- | --- |
