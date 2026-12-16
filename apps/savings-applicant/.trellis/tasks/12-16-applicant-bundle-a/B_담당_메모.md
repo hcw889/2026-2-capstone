@@ -32,6 +32,10 @@
 - 원래 소유자 토큰은 해시만 있어 다시 줄 수 없으므로 **새 토큰으로 바꿉니다.** 마지막으로 본인인증한 기기만 쓸 수 있고 앞 기기는 403이 됩니다.
   `owner_cookie.py`·`api/resume.py`(PR #77)는 읽기만 하고 고치지 않을 계획입니다. 바꿔야 하면 먼저 말씀드리겠습니다.
 - 데모 본인인증은 아무 값이나 넣을 수 있어 남이 이어 쓰기로 신청을 열 수 있습니다. PR 본문·handoff에 남는 위험으로 적습니다.
+- (12-17 구현) `owner_cookie.py`·`api/resume.py`는 고치지 않았습니다. 바뀐 B 쪽 파일은 `api/applications.py`(`verify_identity`, `applicant_identity`)와 새 `identity_match.py`, 새 시험 `tests/test_identity_resume.py`입니다.
+  같은 사람 찾기용 해시는 `identity_json.match_key`에만 두고 신청자·담당자 응답에서 뺍니다. 지금 신청 쪽이 이미 무언가 쓴 신청이면 잇지 않고 예전처럼 따로 둡니다.
+- 알림: 시험·시나리오에서 **같은 본인정보로 새 신청 여러 개**를 만들면 이제 두 번째부터 첫 신청으로 이어집니다.
+  pytest 전체는 영향 없음(Windows 실패 목록이 A4 때와 같음). 수동 시나리오 p9·p19가 이 때문에 멈춰서, `tests/run_p9_identity_scenarios.py`의 `identify`만 신청마다 휴대폰 가운데 번호를 달리 하도록 고쳤습니다(뒤 네 자리 5678 그대로, 기대값 변경 없음). p15~p20은 이 함수를 가져다 쓰므로 함께 해결됩니다. 고친 뒤 p9·p19 결과는 main과 같습니다.
 
 ## 4. 일정
 

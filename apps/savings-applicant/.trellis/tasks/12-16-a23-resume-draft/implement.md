@@ -20,9 +20,17 @@
      - 하지 못한 것: 실제 휴대폰
 
 ## A3 (12-17 오후, PR-2 — A4 다음)
-7. [ ] BE `identity_match.py` + `tests/test_identity_resume.py` 먼저 → 커밋
-8. [ ] `verify_identity` 변경, `applicant_identity`에서 `match_key` 빼기 → 커밋
-9. [ ] FE `api.ts` 응답 타입, `IdentityCheck`·`ApplyFlow` 이어 쓰기·403 안내 → 커밋
-10. [ ] handoff(05 또는 새 31번)와 spec에 같은 사람 기준·데모 위험·CI 전환 → 커밋
-11. [ ] 확인: BE 시험(WSL 또는 CI), `test_access_control`, 브라우저 두 개로 이어 쓰기·403
+7. [x] BE `identity_match.py` + `tests/test_identity_resume.py` 먼저 → 커밋
+8. [x] `verify_identity` 변경, `applicant_identity`에서 `match_key` 빼기 → 커밋
+9. [x] FE `api.ts` 응답 타입, `IdentityCheck`·`ApplyFlow` 이어 쓰기·403 안내 → 커밋
+10. [x] spec(`applicant-submission.md`, `applicant-ux-contract.md`)·B 메모·PR 본문에 (05/31번 handoff 문서는 저장소에 없어 spec으로 대신) 같은 사람 기준·데모 위험·CI 전환 → 커밋
+11. [~] 확인: BE 시험(WSL 또는 CI), `test_access_control`, 브라우저 두 개로 이어 쓰기·403
 12. 되돌리기: 7번 커밋 직전. `identity_json.match_key`는 남아도 무해
+
+### A3 확인 기록 (12-17)
+- BE `tests/test_identity_resume.py` 6개 통과(Windows): 다른 기기 이어 쓰기·빈 신청 삭제·쿠키 교체·앞 기기 403, 제출 신청은 상태 반환, 다른 사람/생일/번호는 새 신청, 예전 행(키 없음) 가린 번호로 찾기, 쓰던 신청은 지우지 않음, `match_key` 응답 미노출(신청자·담당자).
+- FE tsc·oxlint(기존 경고 1개)·node --test 146 통과.
+- 브라우저(가짜 정보, 8001/5175): `[::1]` 창에서 제출된 1번과 같은 사람 → 마이페이지 + 안내. `localhost` 창에서 새 사람 작성 중(2번) → `[::1]` 창에서 같은 사람(이름에 띄어쓰기) → 서식 작성으로 이어짐(2번, 답 유지) → `localhost` 창에서 답 저장 시 "다른 기기" 경고 → "다시 본인 확인"으로 본인인증 화면. DB에는 1·2번만 남음.
+- 백엔드 전체(Windows): 162 실패·6 오류, 실패 목록이 A4 브랜치와 똑같음(새로 깨진 것 없음).
+- 수동 시나리오: p9·p19가 같은 본인정보로 여러 신청을 만들어 A3로 이어지며 멈춤 → 사용자 승인 뒤 p9 `identify`의 휴대폰 가운데 번호를 신청마다 달리 함(기대값 변경 없음). 고친 뒤 p9(OK 32·FAIL 1)·p19(OK 26) main과 같음. p15·p16·p18·p20 main과 같음. p17은 [5] 실제 추론까지 모두 OK, Windows 임시 폴더 잠금으로 정리 단계만 오류.
+- Linux CI는 아직.
