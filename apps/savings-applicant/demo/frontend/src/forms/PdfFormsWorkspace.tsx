@@ -36,6 +36,7 @@ import { EMPTY_FORM5, type Form5Value, type SignMode } from './form5-model.ts'
 import { isCompleteYMD } from './ymd.ts'
 import { formCompletion } from './form-progress.ts'
 import { lockReason } from './locked-field.ts'
+import SelfCheckWizard from './SelfCheckWizard.tsx'
 import { guardDialogTab } from '../lib/dialog-tab.ts'
 import './pdf-forms-workspace.css'
 
@@ -272,6 +273,8 @@ export default function PdfFormsWorkspace({
   const scrollRef = useRef<HTMLDivElement>(null)
   /** 막힌 칸을 누르거나 초점을 줬을 때 그 칸 아래에 보이는 이유. */
   const [lockHint, setLockHint] = useState<{ formNo: string; key: string } | null>(null)
+  // 공개 서식1(코드 서식2) 자가진단은 문답형을 먼저 보인다(묶음 A5). 화면 상태로만 둔다.
+  const [selfCheckView, setSelfCheckView] = useState<'wizard' | 'sheet'>('wizard')
   const navListRef = useRef<HTMLUListElement>(null)
   const incompleteRef = useRef<HTMLDivElement>(null)
   const confirmRef = useRef<ConfirmRequest | null>(null)
@@ -512,7 +515,7 @@ export default function PdfFormsWorkspace({
     const observer = new ResizeObserver(update)
     observer.observe(viewport)
     return () => observer.disconnect()
-  }, [active, paperForms])
+  }, [active, paperForms, selfCheckView])
 
   const currentLayout = active ? layouts[active.formNo] : undefined
   const pageWidth = Math.min(794, Math.max(620, availablePageWidth))
@@ -1092,13 +1095,22 @@ export default function PdfFormsWorkspace({
   const transferInError = periodDateError(form1.transferIn)
   const employedAtError = periodDateError(form1.employedAt)
 
+  const selfCheckForm = editing && active.formNo === '서식2'
+  const wizardShown = selfCheckForm && selfCheckView === 'wizard'
+
   const viewerContent = active && currentLayout ? (
     <fieldset className="pdf-form__contents" disabled={saving || continuing}>
       <div className="pdf-forms__toolbar">
-        {hasMissing && (showErrors
+        {selfCheckForm && (
+          <div className="pdf-forms__view-switch" role="group" aria-label="자가진단 보기 방식">
+            <button type="button" aria-pressed={wizardShown} onClick={() => setSelfCheckView('wizard')}>문답형으로 보기</button>
+            <button type="button" aria-pressed={!wizardShown} onClick={() => setSelfCheckView('sheet')}>서식으로 보기</button>
+          </div>
+        )}
+        {!wizardShown && hasMissing && (showErrors
           ? <p className="pdf-forms__legend pdf-forms__legend--error"><span className="pdf-forms__legend-swatch" aria-hidden="true" />빨간 테두리 칸이 아직 비어 있습니다.</p>
           : <p className="pdf-forms__legend"><span className="pdf-forms__legend-swatch" aria-hidden="true" />파란 테두리 칸은 작성해야 하는 칸입니다.</p>)}
-        <div className="pdf-forms__pager">
+        {!wizardShown && <div className="pdf-forms__pager">
           {pageCount > 1 && <button type="button" className="btn btn--small" disabled={page <= 0} onClick={() => scrollToPage(Math.max(0, page - 1))}>
             <Icon name="chevronLeft" size={18} /><span className="pdf-forms__pager-label">이전 쪽</span>
           </button>}
@@ -1106,8 +1118,9 @@ export default function PdfFormsWorkspace({
           {pageCount > 1 && <button type="button" className="btn btn--small" disabled={page >= pageCount - 1} onClick={() => scrollToPage(Math.min(pageCount - 1, page + 1))}>
             <span className="pdf-forms__pager-label">다음 쪽</span><Icon name="chevronRight" size={18} />
           </button>}
-        </div>
+        </div>}
       </div>
+      {wizardShown ? <SelfCheckWizard answers={answers} onAnswers={onAnswers} /> : <>
       <p className="pdf-forms__mobile-hint"><Icon name="info" size={18} />서식이 화면보다 넓으면 좌우로 스크롤해 주세요.</p>
       {imageFailed && (
         <div className="pdf-forms__page-error">
@@ -1178,6 +1191,7 @@ export default function PdfFormsWorkspace({
           </div>
         })}
       </div>
+      </>}
       {active.mode === 'edit' && !readOnly && active.formNo === '서식1' && (
         <div className="pdf-forms__extra">
           <h3 className="pdf-forms__extra-title">기간 산정에 쓰는 날짜</h3>
