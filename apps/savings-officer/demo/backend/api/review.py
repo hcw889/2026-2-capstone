@@ -515,10 +515,13 @@ def rejudge_submitted(application_id: int) -> None:
     """제출 뒤 서류를 다시 올린 직후(같은 쓰기 트랜잭션 안) 신청 단위 판정을 같은 Review 행에서 다시 계산한다.
 
     ``_run_review``로 값만 계산하고 새 행은 만들지 않는다. revision이 오르므로 담당자가 열어 둔 상세의 저장은
-    기존 CAS 규칙대로 409가 되어 새로 읽게 된다. 가구 중복 연결(``_link_overlapping_households``)은 제출 때만 돈다.
+    기존 CAS 규칙대로 409가 되어 새로 읽게 된다. 가구 중복 확인(``_link_overlapping_households``)도 제출 때처럼 새 서류로 다시
+    돌린다: 이 신청의 payload만 바꾸고 다른 신청·심사는 건드리지 않는다(spec review-integrity). 돌리지 않으면 제출 때 붙은
+    같은 가구 경고가 새 payload에서 사라진다.
     """
     app = load_application(application_id)
     fresh = _run_review(app)
+    _link_overlapping_households(app, fresh)
     with get_session() as session:
         current = session.exec(select(Review).where(Review.application_id == application_id)).first()
         if current is None:

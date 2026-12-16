@@ -179,3 +179,38 @@ def test_window_rule_is_pure_and_hides_deadline_when_closed():
     assert resubmission_window("double_savings", "submitted", None, running) == closed
     assert resubmission_window("double_savings", "submitted", FakeReview(), {**running, "enabled": False}) == closed
     assert resubmission_window("double_savings", "submitted", FakeReview(), {**running, "phase": "closed"}) == closed
+
+
+def test_rejudge_keeps_household_links_and_leaves_other_reviews_alone(client, monkeypatch):
+    import json
+    from demo.backend.rules.doc_types import DocType
+    from demo.backend.tests.test_income_review import make_application
+    from demo.backend.tests.test_review_status_priority import alter_document, store_submitted
+
+    members = [{"성명": "가상공통가구원", "생년월일": "2001-01-01"}]
+
+    def put_members(document):
+        raw = document.ocr_json
+        document.ocr_json = {**raw, "fields": {**raw["fields"], "가구원목록": json.dumps(members)}}
+
+    previous = make_application(premium=0)
+    alter_document(previous, DocType.NHIS_QUALIFICATION, put_members)
+    old_review = review._run_review(previous)
+    old_review.officer_memo = "가상 담당자 메모"
+    store_submitted(previous, old_review, "FAKE-PREVIOUS-000")
+    current = make_application(premium=0)
+    alter_document(current, DocType.NHIS_QUALIFICATION, put_members)
+    current_review = review._run_review(current)
+    review._link_overlapping_households(current, current_review)
+    store_submitted(current, current_review, "FAKE-CURRENT-000")
+    with models.get_session() as session:
+        before_other = session.get(models.Review, old_review.id).model_dump()
+
+    review.rejudge_submitted(current.id)
+
+    after = review_row(current.id)
+    assert after.revision == current_review.revision + 1
+    assert [link["application_no"] for link in after.review_payload_json["related_applications"]] == ["FAKE-PREVIOUS-000"]
+    assert after.final_status == "NEEDS_REVIEW"
+    with models.get_session() as session:
+        assert session.get(models.Review, old_review.id).model_dump() == before_other
