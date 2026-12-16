@@ -76,13 +76,7 @@ export interface Finding {
   severity?: 'FAIL' | 'NEEDS_REVIEW'
 }
 
-export type DocStatus = 'UPLOADED' | 'REUPLOAD_REQUIRED' | 'REVIEW_REQUIRED'
-
-export interface DocumentReviewNotice {
-  code: string
-  message: string
-  how_to_fix: string
-}
+export type DocStatus = 'UPLOADED' | 'REUPLOAD_REQUIRED'
 
 export interface UploadedDocument {
   /** Missing on older cached metadata; destructive actions must first refresh. */
@@ -94,12 +88,9 @@ export interface UploadedDocument {
   /** 원본을 브라우저 안에서 여는 주소 (인라인 스트리밍) */
   file_url: string
   expected_doc_type: string | null
-  detected_doc_type: string | null
   declared_issue_date: string | null
   status: DocStatus | null
   findings: Finding[]
-  review_notices?: DocumentReviewNotice[]
-  extracted: Record<string, string>
   page_index: number | null
   uploaded_at: string
 }

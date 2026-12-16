@@ -41,8 +41,8 @@ import ProgressBar from '../../components/ProgressBar.tsx'
 import { Skeleton, SkeletonCard, SkeletonLine } from '../../components/Skeleton.tsx'
 import Spinner from '../../components/Spinner.tsx'
 import StatusBadge from '../../components/StatusBadge.tsx'
-import DocumentReviewNotices from '../../components/DocumentReviewNotices.tsx'
-import { UPLOADED_REVIEW_NOTE, uploadAnnouncement } from '../../lib/document-status.ts'
+import DownloadLink from '../../components/DownloadLink.tsx'
+import { uploadAnnouncement } from '../../lib/document-status.ts'
 import { DateTriple } from '../../forms/FormSheet.tsx'
 import { EMPTY_YMD, isCompleteYMD, ymdToISO, type YMD } from '../../forms/ymd.ts'
 import useBeforeUnload from '../../hooks/useBeforeUnload.ts'
@@ -562,25 +562,13 @@ function SlotCard({
       actions={(
         <>
           <button type="button" className="btn btn--small" onClick={() => setViewing(true)}><Icon name="eye" size={18} />미리보기</button>
+          <DownloadLink url={doc.file_url} name={doc.file_name} />
           {phase === 'uploaded' && (
             <button type="button" className="btn btn--small" onClick={act(onReplace)}>다른 파일로 바꾸기</button>
           )}
         </>
       )}
-    >
-      <DocumentReviewNotices document={doc} />
-      {(Object.keys(doc.extracted).length > 0 || (docStatus === 'reupload' && doc.detected_doc_type)) && (
-        <dl className="dl-inline dfile__extract">
-          {Object.entries(doc.extracted).map(([key, value]) => (
-            <div key={key}><dt>{key}</dt><dd>{humanDates(value)}</dd></div>
-          ))}
-          {/* 다시 올려야 할 때에만 읽은 서류 종류를 함께 보여 준다. */}
-          {docStatus === 'reupload' && doc.detected_doc_type && (
-            <div><dt>읽은 서류 종류</dt><dd>{doc.detected_doc_type}</dd></div>
-          )}
-        </dl>
-      )}
-    </FileRow>
+    />
   )
 
   return (
@@ -1281,7 +1269,6 @@ export default function DocumentUpload({ applicationId, onProgress, onBusyChange
             </p>
           </div>
           <ProgressBar value={doneCount} max={totalCount || 1} label="제출 서류" valueText={`전체 ${totalCount}종 중 ${doneCount}종 업로드됨`} />
-          {doneCount > 0 && <p className="field__hint dupload__review-note">{UPLOADED_REVIEW_NOTE}</p>}
           {checklist.program.asks_work_category && !shownContext.work_category && (
             <p className="field__hint">근로유형을 고르면 서류가 1종 추가됩니다.</p>
           )}
@@ -1350,7 +1337,7 @@ export default function DocumentUpload({ applicationId, onProgress, onBusyChange
                 <li key={doc.document_id}>
                   <span>
                     {doc.file_name}
-                    {doc.page_index !== null && ` (${doc.page_index + 1}쪽)`} — {doc.detected_doc_type ?? '서류 종류 확인 전'}
+                    {doc.page_index !== null && ` (${doc.page_index + 1}쪽)`}
                   </span>
                   <button
                     type="button"

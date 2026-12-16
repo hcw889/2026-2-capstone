@@ -8,8 +8,8 @@ from demo.backend.main import app
 from demo.backend.tests.test_access_control import security
 
 PUBLIC_KEYS = {'document_version', 'document_id', 'slot_key', 'file_name', 'file_format', 'file_url',
-               'expected_doc_type', 'detected_doc_type', 'declared_issue_date',
-               'status', 'findings', 'review_notices', 'extracted', 'page_index', 'uploaded_at'}
+               'expected_doc_type', 'declared_issue_date',
+               'status', 'findings', 'page_index', 'uploaded_at'}
 
 @pytest.mark.parametrize('state', ['PASS', 'FAIL', 'NEEDS_REVIEW', None])
 @pytest.mark.parametrize('program', ['job_package', 'double_savings'])
@@ -51,9 +51,8 @@ def test_owner_views_exclude_telemetry_keep_evidence_and_reject_other_owner(secu
                 assert shown['file_url'].endswith('?version=' + shown['document_version'])
                 assert 'SYNTHETIC_INTERNAL' not in str(shown)
                 assert 'SYNTHETIC_PRIVATE_DETAIL' not in str(shown)
-                assert shown['status'] == 'REVIEW_REQUIRED'
-                assert [notice['code'] for notice in shown['review_notices']] == ['DOCUMENT_CHECK_REQUIRED']
-                assert set(shown['review_notices'][0]) == {'code', 'message', 'how_to_fix'}
+                # 담당자 확인 필요 여부는 신청자에게 드러나지 않는다.
+                assert shown['status'] == 'UPLOADED' and shown['findings'] == []
             outsider = TestClient(app)
             assert outsider.get(path).status_code == 403
             outsider.post('/api/applications', json={'program_code': 'job_package'})
@@ -90,6 +89,6 @@ def test_upload_response_excludes_telemetry_without_changing_stored_diagnostics(
     assert result.status_code == 200, result.text
     shown = result.json()
     assert set(shown) == PUBLIC_KEYS
-    assert shown['review_notices'] == []
+    assert shown['status'] == 'UPLOADED' and shown['findings'] == []
     internal = _stored_ocr(shown)
     assert internal['confidence'] == .37 and internal['elapsed_ms'] == 817

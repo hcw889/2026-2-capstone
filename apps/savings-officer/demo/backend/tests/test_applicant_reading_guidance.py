@@ -1,4 +1,4 @@
-"""Public correction/reading guidance must agree across upload and submission views."""
+"""Applicants see only UPLOADED/REUPLOAD_REQUIRED; officer-review needs and read values stay private."""
 from copy import deepcopy
 
 import pytest
@@ -17,47 +17,34 @@ def finding(code, severity="NEEDS_REVIEW"):
             "detail": "/private/storage/internal.pdf", "how_to_fix": "PRIVATE threshold"}
 
 
-@pytest.mark.parametrize("code,public_code", [
-    ("RESIDENT_APPLICANT_UNREADABLE", "IDENTITY_CHECK_REQUIRED"),
-    ("IDENTITY_UNCERTAIN", "IDENTITY_CHECK_REQUIRED"),
-    ("NHIS_SUBSCRIBER_IDENTITY_REVIEW", "DOCUMENT_CHECK_REQUIRED"),
-    ("REQUIRED_FIELD_UNREADABLE", "FIELDS_CHECK_REQUIRED"),
-    ("DECLARED_DATE_UNCERTAIN", "DATE_CHECK_REQUIRED"),
-    ("LOW_OCR_CONFIDENCE", "DOCUMENT_CHECK_REQUIRED"),
-    ("PDF_TEXT_UNVERIFIED", "DOCUMENT_CHECK_REQUIRED"),
-    ("RESIDENT_ABSTRACT_MANUAL_REVIEW", "DOCUMENT_CHECK_REQUIRED"),
-    ("UNKNOWN_DOCUMENT_TYPE", "DOCUMENT_CHECK_REQUIRED"),
-    ("WRONG_DOCUMENT_TYPE", "DOCUMENT_CHECK_REQUIRED"),
-    ("MISSING_BILLING_MONTHS", "DOCUMENT_CHECK_REQUIRED"),
+HIDDEN_KEYS = {"review_notices", "extracted", "detected_doc_type"}
+
+
+@pytest.mark.parametrize("code", [
+    "RESIDENT_APPLICANT_UNREADABLE", "IDENTITY_UNCERTAIN", "NHIS_SUBSCRIBER_IDENTITY_REVIEW",
+    "REQUIRED_FIELD_UNREADABLE", "DECLARED_DATE_UNCERTAIN", "LOW_OCR_CONFIDENCE", "PDF_TEXT_UNVERIFIED",
+    "RESIDENT_ABSTRACT_MANUAL_REVIEW", "UNKNOWN_DOCUMENT_TYPE", "WRONG_DOCUMENT_TYPE", "MISSING_BILLING_MONTHS",
 ])
-def test_uncertain_reading_has_safe_individual_nonblocking_notice(code, public_code):
-    source = [finding(code), finding("OVER_LIMIT", "FAIL")]
-    original = deepcopy(source)
-    doc = models.Document(application_id=1, slot_key="work_proof", file_path="FAKE.pdf",
-                          file_format="pdf", stage1_status="NEEDS_REVIEW", findings_json=source)
-    shown = document_dict(doc)
-    assert shown["status"] == "REVIEW_REQUIRED"
-    assert shown["findings"] == []
-    assert len(shown["review_notices"]) == 1
-    notice = shown["review_notices"][0]
-    assert notice["code"] == public_code
-    assert set(notice) == {"code", "message", "how_to_fix"}
-    assert "담당자" in notice["message"]
-    assert "제출" in notice["how_to_fix"]
-    assert not any(value in str(shown) for value in ["PRIVATE", "999999", "threshold", "/private/storage"])
-    assert doc.findings_json == original and doc.stage1_status == "NEEDS_REVIEW"
+def test_uncertain_reading_is_indistinguishable_from_a_clean_upload(code):
+    """담당자 확인이 필요한 서류와 문제없이 읽은 서류의 신청자 응답이 같다. 저장 근거는 그대로다."""
+    def shown(findings, status):
+        doc = models.Document(application_id=1, slot_key="work_proof", file_path="FAKE.pdf", file_format="pdf",
+                              doc_type="주민등록초본", stage1_status=status, findings_json=findings,
+                              uploaded_at=models.datetime(2026, 3, 3, 9, 0, 0),
+                              ocr_json={"fields": {"성명": "합성신청자", "발급일": "2026-03-03"}})
+        public = document_dict(doc)
+        assert doc.findings_json == original and doc.stage1_status == status
+        public.pop("document_version"), public.pop("file_url")
+        return public
 
-
-def test_review_notices_deduplicate_and_specific_guidance_replaces_generic():
-    doc = models.Document(application_id=1, slot_key="resident_abstract", file_path="FAKE.pdf",
-                          file_format="pdf", findings_json=[finding("RESIDENT_APPLICANT_UNREADABLE"),
-                            finding("IDENTITY_UNCERTAIN"), finding("LOW_OCR_CONFIDENCE"),
-                            finding("RESIDENT_ABSTRACT_MANUAL_REVIEW")])
-    shown = document_dict(doc)
-    assert [n["code"] for n in shown["review_notices"]] == ["IDENTITY_CHECK_REQUIRED"]
-    doc.findings_json = [finding("OVER_LIMIT", "FAIL"), finding("UNKNOWN_CODE")]
-    assert document_dict(doc)["review_notices"] == []
-    assert document_dict(doc)["status"] == "UPLOADED"
+    original = [finding(code), finding("OVER_LIMIT", "FAIL")]
+    review = shown(deepcopy(original), "NEEDS_REVIEW")
+    original = []
+    clean = shown([], "PASS")
+    assert review == clean
+    assert review["status"] == "UPLOADED" and review["findings"] == []
+    assert not HIDDEN_KEYS & set(review)
+    assert not any(value in str(review) for value in ["PRIVATE", "999999", "threshold", "/private/storage", "합성신청자", "담당자"])
 
 
 def test_declared_date_failure_is_actionable_and_blocks_current_direct_submit(client):
@@ -81,7 +68,7 @@ def test_declared_date_failure_is_actionable_and_blocks_current_direct_submit(cl
     final_doc = next(d for d in prepared["documents"] if d["document_id"] == document_id)
     assert public == final_doc
     assert public["status"] == "REUPLOAD_REQUIRED"
-    assert public["review_notices"] == []
+    assert not HIDDEN_KEYS & set(public)
     assert [f["code"] for f in public["findings"]] == ["DECLARED_DATE_MISMATCH"]
     assert "detail" not in public["findings"][0]
     assert not prepared["can_submit"]
@@ -106,27 +93,9 @@ def test_confirmed_missing_field_requires_repair_but_uncertain_reading_does_not(
     assert doc.stage1_status == "FAIL" and doc.findings_json == [source]
 
 
-def test_subscriber_review_does_not_tell_a_legitimate_dependent_to_replace_the_insured_document():
-    # An insured subscriber can legitimately differ from the dependent applicant.
-    # A reading-review source must not assert that the applicant needs a self-name
-    # replacement document. No household relationship or name is exposed either.
-    source = [finding("NHIS_SUBSCRIBER_IDENTITY_REVIEW")]
-    doc = models.Document(application_id=1, slot_key="nhis_qualification", file_path="FAKE.pdf",
-                          file_format="pdf", stage1_status="NEEDS_REVIEW", findings_json=source,
-                          ocr_json={"fields": {"가입자성명": "합성가입자", "피부양자": "합성신청자"}})
-    shown = document_dict(doc)
-    assert shown["status"] == "REVIEW_REQUIRED" and shown["findings"] == []
-    assert shown["review_notices"][0]["code"] == "DOCUMENT_CHECK_REQUIRED"
-    assert "본인 서류" not in str(shown["review_notices"])
-    assert "다른 사람" not in str(shown["review_notices"])
-    assert "합성가입자" not in str(shown) and "합성신청자" not in str(shown)
-    assert "이대로 제출" in shown["review_notices"][0]["how_to_fix"]
-    assert doc.stage1_status == "NEEDS_REVIEW" and doc.findings_json == source
-
-
 @pytest.mark.parametrize("code", ["RESIDENT_APPLICANT_UNREADABLE", "REQUIRED_FIELD_UNREADABLE",
                                   "WRONG_DOCUMENT_TYPE"])
-def test_individual_review_notice_does_not_block_otherwise_ready_application(client, code):
+def test_hidden_officer_review_does_not_block_otherwise_ready_application(client, code):
     app = ready(make_application(premium=1))
     claim_synthetic_application(client, app.id)
     with models.get_session() as session:
@@ -138,6 +107,6 @@ def test_individual_review_notice_does_not_block_otherwise_ready_application(cli
         session.commit()
     prepared = client.get(f"/api/applications/{app.id}/final-check").json()
     doc = next(d for d in prepared["documents"] if d["slot_key"] == "resident_abstract")
-    assert doc["status"] == "REVIEW_REQUIRED" and doc["review_notices"]
+    assert doc["status"] == "UPLOADED" and not HIDDEN_KEYS & set(doc)
     assert prepared["can_submit"] and prepared["blockers"] == []
     assert client.post(f"/api/applications/{app.id}/submit").status_code == 200

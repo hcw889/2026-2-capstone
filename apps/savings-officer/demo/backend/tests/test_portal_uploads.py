@@ -69,6 +69,12 @@ def stored_findings(data):
         return session.get(models.Document, data["document_id"]).findings_json
 
 
+def stored_doc_type(data):
+    """판독한 서류 종류는 신청자 응답에 없다. 저장된 행에서 확인한다."""
+    with models.get_session() as session:
+        return session.get(models.Document, data["document_id"]).doc_type
+
+
 def assert_upload_status(data, expected):
     """Retain the original stored verdict assertion and test its public projection."""
     from demo.backend.api.common import applicant_findings
@@ -77,8 +83,8 @@ def assert_upload_status(data, expected):
         assert stored.stage1_status == expected
         public = applicant_findings(stored.findings_json)
         assert data["findings"] == public
-        assert data["status"] == ("REUPLOAD_REQUIRED" if public else
-                                  "REVIEW_REQUIRED" if data["review_notices"] else "UPLOADED")
+        assert data["status"] == ("REUPLOAD_REQUIRED" if public else "UPLOADED")
+        assert not {"review_notices", "extracted", "detected_doc_type"} & set(data)
         assert "ocr_confidence" not in data
 
 
@@ -97,7 +103,7 @@ def test_text_pdf_direct_expected_renaming_and_actual_upload_agree(kind, client,
     assert not direct.fields.get("판독검증실패")
     for filename in ("FAKE-one.pdf", "FAKE-arbitrary-data.pdf"):
         data, raw = upload(client, aid, path, slot, filename=filename)
-        assert data["detected_doc_type"] == str(detected)
+        assert stored_doc_type(data) == str(detected)
         assert_upload_status(data, "PASS")
         assert not data["findings"]
         assert (raw["tier"], raw["engine"]) == (direct.tier, direct.engine) == ("localocr", "pdftext")
@@ -117,7 +123,7 @@ def test_multiple_portal_pages_are_reviewed_in_actual_upload(kind, client, tmp_p
         merged.insert_pdf(source)
         merged.save(path)
     data, raw = upload(client, new_app(client), path, slot)
-    assert data["detected_doc_type"] == str(detected)
+    assert stored_doc_type(data) == str(detected)
     assert_upload_status(data, "NEEDS_REVIEW")
     assert raw["confidence"] < .85
     assert raw["fields"]["양식판독상태"] == "불완전"

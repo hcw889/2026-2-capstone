@@ -61,6 +61,11 @@ def _stored_ocr(document: dict[str, Any]) -> dict[str, Any]:
         return dict(row.ocr_json or {})
 
 
+def _stored_doc_type(document: dict[str, Any]) -> str | None:
+    with models.get_session() as session:
+        return session.get(models.Document, document["document_id"]).doc_type
+
+
 def check(name: str, actual: object, expected: object) -> None:
     global _passed
     if actual == expected:
@@ -424,7 +429,7 @@ def s3_wrong_document(client, app_id: int) -> dict[str, Any]:
     return {
         "status": doc["status"],
         "codes": _codes(doc),
-        "detected_doc_type": doc["detected_doc_type"],
+        "detected_doc_type": _stored_doc_type(doc),
         "expected_doc_type": doc["expected_doc_type"],
         "message": _finding(doc, "message"),
         "how_to_fix": _finding(doc, "how_to_fix"),
@@ -440,8 +445,8 @@ def s4_issued_too_early(client, app_id: int) -> dict[str, Any]:
     return {
         "status": doc["status"],
         "codes": _codes(doc),
-        "detected_doc_type": doc["detected_doc_type"],
-        "issue_date": doc["extracted"].get("발급일"),
+        "detected_doc_type": _stored_doc_type(doc),
+        "issue_date": _stored_ocr(doc)["fields"].get("발급일"),
         "message": _finding(doc, "message"),
         "how_to_fix": _finding(doc, "how_to_fix"),
     }
@@ -460,7 +465,7 @@ def s5_declared_mismatch(client, app_id: int) -> dict[str, Any]:
         "status": doc["status"],
         "codes": _codes(doc),
         "declared_issue_date": doc["declared_issue_date"],
-        "issue_date": doc["extracted"].get("발급일"),
+        "issue_date": _stored_ocr(doc)["fields"].get("발급일"),
         "message": _finding(doc, "message"),
         "how_to_fix": _finding(doc, "how_to_fix"),
     }
@@ -475,7 +480,7 @@ def s6_encrypted(client, app_id: int) -> dict[str, Any]:
     return {
         "status": doc["status"],
         "codes": _codes(doc),
-        "detected_doc_type": doc["detected_doc_type"],
+        "detected_doc_type": _stored_doc_type(doc),
         "ocr_confidence": _stored_ocr(doc).get("confidence"),
         "message": _finding(doc, "message"),
         "how_to_fix": _finding(doc, "how_to_fix"),

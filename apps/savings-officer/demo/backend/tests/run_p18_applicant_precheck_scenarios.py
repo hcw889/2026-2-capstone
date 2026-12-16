@@ -249,10 +249,10 @@ def test_api(tmp):
         extracted = officer.json()["documents"][0]["extracted"]
         check("담당자 성명 보존", extracted.get("성명"), OTHER_NAME)
         check("담당자 생년월일 보존", extracted.get("생년월일"), OTHER_BIRTH)
-        # 생년월일이 신청자 허용 목록에 포함되는 4대보험도 같은 경계로 숨긴다.
+        # 4대보험을 포함해 신청자 응답에는 판독값이 없다.
         from ..api.common import document_dict
         document.doc_type = str(DocType.INSURANCE_4)
-        check("4대보험 불일치 성명·생일 비노출", {"성명", "생년월일"}.isdisjoint(document_dict(document)["extracted"]), True)
+        check("4대보험 불일치 성명·생일 비노출", "extracted" not in document_dict(document), True)
     models.engine.dispose()
 
 

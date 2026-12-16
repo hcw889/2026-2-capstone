@@ -25,8 +25,7 @@ def test_reupload_code_and_severity_matrix_preserves_original(code, severity, vi
                                ocr_json={"confidence": .37})
     projected = document_dict(document)
     assert bool(projected["findings"]) is visible
-    assert projected["status"] == ("REUPLOAD_REQUIRED" if visible else
-                                   "REVIEW_REQUIRED" if severity == "NEEDS_REVIEW" else "UPLOADED")
+    assert projected["status"] == ("REUPLOAD_REQUIRED" if visible else "UPLOADED")
     assert "ocr_confidence" not in projected
     assert document.stage1_status == "PASS" and document.findings_json == [before]
     assert all("detail" not in finding for finding in projected["findings"])

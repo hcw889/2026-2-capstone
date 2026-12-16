@@ -46,7 +46,7 @@ def test_own_proof_upload_reads_complete_fields_and_matches_identity(client, tmp
     assert saved["engine"] == "own"
     assert saved["confidence"] >= .85
     assert "654321" not in json.dumps(saved, ensure_ascii=False)
-    assert not {"사업장소재지", "업태", "종목"}.intersection(response["extracted"])
+    assert "extracted" not in response
 
 
 @pytest.mark.parametrize("defect", ["checksum", "corporate", "corporate-label", "missing-name", "missing-birth", "missing-date",
