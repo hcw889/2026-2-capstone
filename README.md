@@ -44,7 +44,7 @@ scripts/stop.sh             # 위 스크립트가 띄운 서버 끄기
 - 전체 시험의 실제 ONNX 글꼴 검증까지 실행하려면 `(cd apps/savings-officer && .venv/bin/python -m engine_v2.tools.fetch_synth_fonts)`와 `(cd apps/youth && .venv/bin/python -m engine_v2.tools.fetch_synth_fonts)`로 고정 SHA/OFL 합성 글꼴을 먼저 받습니다.
 - 담당자 비밀번호: 각 앱의 `.env` `OFFICER_PASSWORD`(setup.sh가 임의 값으로 만든다, 저장소에 올리지 않음).
 - 합성 데이터만 씁니다. 실서류·주민번호·운영 DB를 넣지 않습니다. 외부 전송(전북AI OCR·LLM)은 scripts가 항상 끕니다.
-- 다른 OS: 해시 잠금은 macOS arm64 전용입니다. `ONIT_UNLOCKED=1 scripts/setup.sh`는 잠금 없는 설치입니다. Linux 핵심 경로의 별도 검증 범위는 [최종 평가](handoff/13-final-quality-evaluation.md)에 기록합니다.
+- 다른 OS: 해시 잠금은 macOS arm64 전용입니다. `ONIT_UNLOCKED=1 scripts/setup.sh`는 잠금 없는 설치입니다. Linux(Ubuntu)의 준비물·설치·확인 범위와 서버로 띄울 때 알아 둘 것은 [handoff/30 Linux에서 설치·실행](handoff/30-linux-install-and-run.md)에, 11-30 Linux 컨테이너 검증은 [최종 평가](handoff/13-final-quality-evaluation.md)에 있습니다.
 - 자세한 절차·기대 결과·문제 해결: [handoff/06 실행과 검증](handoff/06-run-and-verify.md).
 
 ## 3. 원본 개발 이력 및 보존용 저장소
