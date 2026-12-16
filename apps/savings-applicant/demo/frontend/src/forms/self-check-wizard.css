@@ -1,0 +1,186 @@
+/* 문답형 자가진단(묶음 A5). 공용 토큰·컴포넌트(btn)는 읽기만 한다. */
+
+.self-check {
+  padding: var(--sp-5);
+  background: var(--color-surface-subtle);
+}
+
+.self-check__progress {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--sp-2);
+  max-width: 720px;
+  margin: 0 auto var(--sp-4);
+  color: var(--color-text-subtle);
+  font-size: var(--fs-15);
+  font-variant-numeric: tabular-nums;
+}
+
+.self-check__step { color: var(--color-text); font-weight: var(--fw-bold); }
+
+.self-check__bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-divider);
+}
+
+.self-check__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  transition: width var(--ease, 0.2s);
+}
+
+.self-check__card {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--sp-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  background: var(--color-surface);
+}
+
+.self-check__question {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-19);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-base);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.self-check__question:focus { outline: none; }
+.self-check__question:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
+.self-check__question strong { font-weight: var(--fw-bold); }
+.self-check__no { color: var(--color-text-brand); font-weight: var(--fw-bold); }
+
+.self-check__note {
+  margin: 0 0 var(--sp-3);
+  color: var(--color-text-subtle);
+  font-size: var(--fs-15);
+}
+
+.self-check__sublist {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  list-style: none;
+  border-radius: var(--radius-8);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-subtle);
+  font-size: var(--fs-15);
+  line-height: var(--lh-base);
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.self-check__sublist--two { columns: 2; column-gap: var(--sp-6); }
+.self-check__sublist li { break-inside: avoid; }
+
+.self-check__answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-3);
+  margin: var(--sp-5) 0;
+}
+
+.self-check__answer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: 56px;
+  padding: var(--sp-3);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-8);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--fs-17);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+}
+
+.self-check__answer:hover:not(:disabled) { border-color: var(--color-primary); }
+.self-check__answer:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+.self-check__answer.is-selected {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-text-on-primary);
+}
+
+.self-check__answer:disabled { cursor: not-allowed; opacity: 0.6; }
+
+.self-check__nav {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.self-check__nav .btn:only-child { margin-right: auto; }
+
+.self-check__summary {
+  margin: 0 0 var(--sp-4);
+  padding: 0;
+  list-style: none;
+}
+
+.self-check__summary-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--color-divider);
+  font-size: var(--fs-15);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.self-check__summary-answer { font-weight: var(--fw-bold); white-space: nowrap; }
+.self-check__summary-answer.is-empty { color: var(--danger-60); font-weight: var(--fw-medium); }
+
+.self-check__footer {
+  margin-bottom: var(--sp-4);
+  color: var(--color-text-subtle);
+  font-size: var(--fs-13);
+  line-height: var(--lh-base);
+}
+
+.self-check__footer p { margin: 0 0 var(--sp-1); }
+
+/* 문답형 ↔ 서식 보기 전환 */
+.pdf-forms__view-switch {
+  display: inline-flex;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-8);
+  overflow: hidden;
+}
+
+.pdf-forms__view-switch button {
+  min-height: var(--control-sm, 36px);
+  padding: 0 var(--sp-3);
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--fs-15);
+  cursor: pointer;
+}
+
+.pdf-forms__view-switch button + button { border-left: 1px solid var(--color-border-strong); }
+.pdf-forms__view-switch button[aria-pressed='true'] { background: var(--color-surface-brand); color: var(--color-text-brand); font-weight: var(--fw-bold); }
+.pdf-forms__view-switch button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+
+@media (max-width: 600px) {
+  .self-check { padding: var(--sp-3); }
+  .self-check__card { padding: var(--sp-4); }
+  .self-check__question { font-size: var(--fs-17); }
+  .self-check__sublist--two { columns: 1; }
+  .self-check__summary-row { grid-template-columns: 1fr auto; }
+  .self-check__summary-text { grid-column: 1 / -1; }
+}

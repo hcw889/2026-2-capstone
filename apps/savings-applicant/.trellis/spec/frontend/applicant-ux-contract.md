@@ -6,7 +6,9 @@ Applicant-only adapters share equivalent small contracts across the savings and 
 
 ## Saving
 
-`SaveStatus` describes `idle | saving | saved | failed`, with dirty consent/signature state taking precedence over a previous success. Incremental PATCH acknowledgements do not prove that consent/signature metadata has been flushed. A full flush serializes behind pending edits and writes the current snapshot plus selected policy consents. One flush Promise is shared until settlement. Failed flushes keep the document and values mounted. Inputs are disabled during the full snapshot flush; ordinary incremental saves retain the existing editing model.
+`SaveStatus` describes `idle | saving | saved | failed`, with dirty consent/signature state taking precedence over a previous success; the wording lives in `lib/save-status.ts` and a finished save shows the Korean clock time of the last acknowledged write ("저장됨 14:32").
+
+**Consents save immediately** (user decision 2026-12-16, bundle A2). Choosing a consent, agreeing to the administrative consent, drawing or clearing a signature and switching the signing mode each call `saveConsents`, which posts the whole current consent set built by `forms/consent-payload.ts` through the same serial queue as incremental PATCHes (the server replaces all consents per request). Each change bumps a generation counter; only the newest generation's acknowledgement clears the dirty flag, so an older save finishing late never hides a newer change. A handwritten administrative consent waits until its scan is uploaded (`canSaveConsentsNow`), because the server rejects it with 400 before that. The workspace's leave warning follows the parent's `consentDirty` prop. A full flush serializes behind pending edits and writes the current snapshot plus selected policy consents. One flush Promise is shared until settlement. Failed flushes keep the document and values mounted. Inputs are disabled during the full snapshot flush; ordinary incremental saves retain the existing editing model.
 
 ### Draft fields the backend validates on every PATCH
 

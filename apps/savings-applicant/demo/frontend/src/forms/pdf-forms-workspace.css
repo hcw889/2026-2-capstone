@@ -671,6 +671,8 @@
   /* 내려받기 메뉴는 버튼 줄 전체 폭으로 펼쳐 화면 밖으로 나가지 않게 한다. */
   .pdf-forms__panel-actions .pdf-forms__bulk-menu { position: static; width: auto; }
   .pdf-forms__panel-actions .pdf-forms__bulk-menu > summary { width: 100%; padding-right: var(--sp-2); padding-left: var(--sp-2); }
+  /* 360px에서 '내려받기'가 두 줄로 꺾이던 것(묶음 A5 모바일 점검 M1). */
+  .pdf-forms__panel-actions .pdf-forms__bulk-menu > summary { gap: 2px; white-space: nowrap; }
   .pdf-forms__panel-actions .pdf-forms__bulk-list { top: auto; right: 0; left: 0; margin-top: var(--sp-1); }
 
   .pdf-forms__paper-choices { grid-template-columns: minmax(0, 1fr); }
@@ -920,6 +922,15 @@
 .pdf-form__sign img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; }
 .pdf-form__sign { color: transparent; }
 .pdf-form__email-hint { position: absolute; z-index: 8; padding: 2px 4px; color: #a22; background: #fff; line-height: 1.2; pointer-events: none; }
+/* 신청자가 바꿀 수 없는 칸(locked-field.ts): 누르면 칸 아래에 이유가 잠시 보인다. 칸의 크기·위치는 그대로다. */
+.pdf-form__check--locked input { cursor: help; }
+.pdf-form__text[readonly] { cursor: help; }
+.pdf-form__lock-tip { position: absolute; z-index: 9; width: max-content; max-width: 280px; padding: 4px 8px; border: 1px solid var(--color-border, #c9d1dc); border-radius: 4px; background: #fff; color: #1d2733; box-shadow: var(--shadow-1); line-height: 1.35; white-space: normal; pointer-events: none; }
+
+/* 편집 중인 서식의 필수 항목을 다 채웠을 때의 안내(form-progress.ts). 서식은 저절로 바뀌지 않는다. */
+.pdf-forms__complete { margin: var(--sp-3) var(--sp-5); }
+.pdf-forms__complete .notice__body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.pdf-forms__complete .notice__body p { margin: 0; }
 
 /*
  * 작성해야 하는 빈칸의 색. 크기와 위치는 그대로이고 색만 다르다.

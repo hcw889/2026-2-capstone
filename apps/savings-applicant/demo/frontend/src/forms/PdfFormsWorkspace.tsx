@@ -34,6 +34,9 @@ import { EMPTY_FORM1, type Form1Value } from './form1-model.ts'
 import type { SelfCheckAnswers } from './form2-model.ts'
 import { EMPTY_FORM5, type Form5Value, type SignMode } from './form5-model.ts'
 import { isCompleteYMD } from './ymd.ts'
+import { formCompletion } from './form-progress.ts'
+import { lockReason } from './locked-field.ts'
+import SelfCheckWizard from './SelfCheckWizard.tsx'
 import { guardDialogTab } from '../lib/dialog-tab.ts'
 import './pdf-forms-workspace.css'
 
@@ -77,6 +80,8 @@ interface Props {
   continuing: boolean
   error: string
   saveStatus?: import('react').ReactNode
+  /** 부모가 동의를 즉시 저장할 때 아직 서버가 받지 않은 동의·서명 변경이 있는지. 없으면 마지막 flush 값과 비교한다. */
+  consentDirty?: boolean
   readOnly?: boolean
   onProgress: (completed: number, total: number) => void
 }
@@ -234,7 +239,7 @@ export function ApplicantFormsBulkMenu({ applicationId, refreshKey, label = '서
 export default function PdfFormsWorkspace({
   applicationId, program, identity, form1, answers, consent, form5, signMode,
   onForm1, onAnswers, onConsent, onForm5, onSignMode,
-  onBusyChange, onFlush, onPaperFormsChange, onContinue, continuing, error, saveStatus, readOnly = false, onProgress,
+  onBusyChange, onFlush, onPaperFormsChange, onContinue, continuing, error, saveStatus, consentDirty, readOnly = false, onProgress,
 }: Props) {
   const [formNos, setFormNos] = useState<string[]>([])
   const [layouts, setLayouts] = useState<Record<string, FormLayout>>({})
@@ -266,7 +271,10 @@ export default function PdfFormsWorkspace({
   const [thumbnailVersion, setThumbnailVersion] = useState(0)
   const [scanVersion, setScanVersion] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const completionRef = useRef<{ formNo: string; remaining: number } | null>(null)
+  /** 막힌 칸을 누르거나 초점을 줬을 때 그 칸 아래에 보이는 이유. */
+  const [lockHint, setLockHint] = useState<{ formNo: string; key: string } | null>(null)
+  // 공개 서식1(코드 서식2) 자가진단은 문답형을 먼저 보인다(묶음 A5). 화면 상태로만 둔다.
+  const [selfCheckView, setSelfCheckView] = useState<'wizard' | 'sheet'>('wizard')
   const navListRef = useRef<HTMLUListElement>(null)
   const incompleteRef = useRef<HTMLDivElement>(null)
   const confirmRef = useRef<ConfirmRequest | null>(null)
@@ -282,9 +290,9 @@ export default function PdfFormsWorkspace({
   const [calendarToday, setCalendarToday] = useState(todayInSeoul)
   const draftValues = [form1, answers, consent, form5, signMode]
   const currentSaveNotice = saveNotice?.values.every((value, index) => value === draftValues[index]) ? saveNotice.message : ''
-  const hasUnflushedChanges = !readOnly && (
+  const hasUnflushedChanges = !readOnly && (consentDirty ?? (
     consent.privacy !== flushedConsent.privacy || consent.uniqueId !== flushedConsent.uniqueId || consent.thirdParty !== flushedConsent.thirdParty
-  )
+  ))
   // 저장에 성공하면 그 전에 떠 있던 상위 오류는 감추고, 상위 오류가 바뀌면 다시 보여 준다.
   if (dismissedParentError && error !== dismissedParentError) setDismissedParentError('')
   const parentError = error && error !== dismissedParentError ? (isCitizenSafe(error) ? error : REQUEST_FAILED_COPY) : ''
@@ -507,7 +515,7 @@ export default function PdfFormsWorkspace({
     const observer = new ResizeObserver(update)
     observer.observe(viewport)
     return () => observer.disconnect()
-  }, [active, paperForms])
+  }, [active, paperForms, selfCheckView])
 
   const currentLayout = active ? layouts[active.formNo] : undefined
   const pageWidth = Math.min(794, Math.max(620, availablePageWidth))
@@ -796,26 +804,13 @@ export default function PdfFormsWorkspace({
     setPendingFormNo(null)
   }
 
-  // 실제 입력으로 미완료 상태에서 완료 상태가 된 경우에만 다음 서식으로 이동한다.
-  // 처음 불러온 완료 서식이나 목록에서 다시 연 완료 서식은 그대로 보여 준다.
+  // 필수 칸이 다 채워져도 서식을 저절로 바꾸지 않는다(form-progress.ts). 완료 안내와 '다음 서식으로' 버튼만 보인다.
+
   useEffect(() => {
-    if (!active || !layouts[active.formNo] || readOnly || paperForms[active.formNo]) {
-      completionRef.current = null
-      return
-    }
-    const remaining = missing(active.formNo).length
-    const previous = completionRef.current
-    if (previous?.formNo !== active.formNo) {
-      completionRef.current = { formNo: active.formNo, remaining }
-      return
-    }
-    if (signatureTarget || saving || continuing) return
-    completionRef.current = { formNo: active.formNo, remaining }
-    const nextFormNo = formNos[formNos.indexOf(active.formNo) + 1]
-    if (active.mode === 'edit' && previous.remaining > 0 && remaining === 0 && nextFormNo) {
-      void selectForm(nextFormNo)
-    }
-  })
+    if (!lockHint) return
+    const timer = window.setTimeout(() => setLockHint(null), 6000)
+    return () => window.clearTimeout(timer)
+  }, [lockHint])
 
   const incompleteForms = formNos.filter((formNo) => !!layouts[formNo] && !paperForms[formNo] && missing(formNo).length > 0)
 
@@ -907,6 +902,16 @@ export default function PdfFormsWorkspace({
     const label = field.anchor || field.label || '입력 항목'
     const publicId = `pdf-input-${fieldIndex}`
     const fieldRef = `${field.page}-${fieldIndex}`
+    // 신청자가 바꿀 수 없는 칸은 막는 대신 누르거나 초점을 줄 수 있게 두고 이유를 보인다(locked-field.ts).
+    const lock = readOnly ? null : lockReason(key, { identityVerified: !!identity, householdSize: form1.householdSize })
+    const lockId = lock ? `${publicId}-lock` : undefined
+    const showLock = lock ? () => setLockHint({ formNo: active.formNo, key }) : undefined
+    const lockText = lock && <span id={lockId} className="sr-only">{lock}</span>
+    const lockTip = lock && lockHint?.formNo === active.formNo && lockHint.key === key && (
+      <span className="pdf-form__lock-tip" role="status" style={{ left: x0 * scale, top: y1 * scale + 2, fontSize: Math.max(11, 11 * scale) }}>
+        {lock}
+      </span>
+    )
     if (field.type === 'check') {
       const checked = readChoice(key)
       const group = fieldGroup(key)
@@ -940,14 +945,19 @@ export default function PdfFormsWorkspace({
       }
       const markSize = (Math.max(x1 - x0, y1 - y0) + 3) * scale
       return (
-        <label key={key} data-field-ref={fieldRef} className="pdf-form__check" style={clickStyle}>
+        <Fragment key={key}>
+        <label data-field-ref={fieldRef} className={`pdf-form__check${lock ? ' pdf-form__check--locked' : ''}`} style={clickStyle}>
           <input
             id={publicId}
             type="checkbox"
             checked={checked}
-            disabled={derived || readOnly}
+            disabled={readOnly}
+            aria-disabled={derived || undefined}
+            aria-describedby={lockId}
             aria-label={`${label} ${field.label || '선택'}`}
-            onChange={(event) => toggleChoice(key, event.currentTarget.checked)}
+            onClick={derived ? (event) => { event.preventDefault(); showLock?.() } : undefined}
+            onFocus={showLock}
+            onChange={(event) => { if (!derived) toggleChoice(key, event.currentTarget.checked) }}
           />
           {checked && <svg
             className="pdf-form__check-mark"
@@ -957,7 +967,10 @@ export default function PdfFormsWorkspace({
             aria-hidden="true"
             style={{ left: (x0 - cx0 + (x1 - x0) / 2) * scale, top: (y0 - cy0 + (y1 - y0) / 2) * scale }}
           ><rect x="1" y="1" width="22" height="22" rx="1" /><path d="M5 12.5 10 17 19 7" /></svg>}
+          {lockText}
         </label>
+        {lockTip}
+        </Fragment>
       )
     }
     if (field.type === 'image') {
@@ -1010,6 +1023,9 @@ export default function PdfFormsWorkspace({
         style={{ ...boxStyle, fontSize: fitFont, textAlign: field.align || 'left' }}
         aria-label={label}
         aria-invalid={invalidEmail || undefined}
+        aria-describedby={lockId}
+        onFocus={showLock}
+        onClick={showLock}
         value={key === 'transferIn' || key === 'employedAt' ? isoDate(readForm(form1, key) as unknown as Form1Value['transferIn']) : applyFieldFormat(dateValue, field.format)}
         readOnly={readOnly || locked || !householdCountEnabled || key.startsWith('written') || key.includes('.year') || key.includes('.month') || key.includes('.day')}
         inputMode={key === 'householdSizeCount' || key === 'ecContact' ? 'numeric' : undefined}
@@ -1031,6 +1047,8 @@ export default function PdfFormsWorkspace({
         }}
         onBlur={key === 'email' ? () => setText(key, normalizeEmail(value)) : undefined}
         />
+        {lockText}
+        {lockTip}
         {invalidEmail && <span className="pdf-form__email-hint" role="alert" style={{ left: x0 * scale, top: y1 * scale + 2, width: Math.max(150, 190 * scale), fontSize: Math.max(10, 10 * scale) }}>이메일 형식으로 입력해 주세요.</span>}
       </Fragment>
     )
@@ -1065,6 +1083,9 @@ export default function PdfFormsWorkspace({
   const hasMissing = editing && (activeStatus?.remaining ?? 0) > 0
   const previousFormNo = active ? formNos[formNos.indexOf(active.formNo) - 1] : undefined
   const nextFormNo = active ? formNos[formNos.indexOf(active.formNo) + 1] : undefined
+  const completion = active && layouts[active.formNo]
+    ? formCompletion({ formNo: active.formNo, formNos, mode: active.mode, readOnly, paper: !!paperForms[active.formNo], remaining: missing(active.formNo).length })
+    : { kind: 'hidden' as const }
   const periodDateError = (value: Form1Value['transferIn']) => {
     if (!value.y || !value.m || !value.d) return ''
     if (!isCompleteYMD(value)) return '실제 달력에 있는 날짜를 입력해 주세요.'
@@ -1074,13 +1095,22 @@ export default function PdfFormsWorkspace({
   const transferInError = periodDateError(form1.transferIn)
   const employedAtError = periodDateError(form1.employedAt)
 
+  const selfCheckForm = editing && active.formNo === '서식2'
+  const wizardShown = selfCheckForm && selfCheckView === 'wizard'
+
   const viewerContent = active && currentLayout ? (
     <fieldset className="pdf-form__contents" disabled={saving || continuing}>
       <div className="pdf-forms__toolbar">
-        {hasMissing && (showErrors
+        {selfCheckForm && (
+          <div className="pdf-forms__view-switch" role="group" aria-label="자가진단 보기 방식">
+            <button type="button" aria-pressed={wizardShown} onClick={() => setSelfCheckView('wizard')}>문답형으로 보기</button>
+            <button type="button" aria-pressed={!wizardShown} onClick={() => setSelfCheckView('sheet')}>서식으로 보기</button>
+          </div>
+        )}
+        {!wizardShown && hasMissing && (showErrors
           ? <p className="pdf-forms__legend pdf-forms__legend--error"><span className="pdf-forms__legend-swatch" aria-hidden="true" />빨간 테두리 칸이 아직 비어 있습니다.</p>
           : <p className="pdf-forms__legend"><span className="pdf-forms__legend-swatch" aria-hidden="true" />파란 테두리 칸은 작성해야 하는 칸입니다.</p>)}
-        <div className="pdf-forms__pager">
+        {!wizardShown && <div className="pdf-forms__pager">
           {pageCount > 1 && <button type="button" className="btn btn--small" disabled={page <= 0} onClick={() => scrollToPage(Math.max(0, page - 1))}>
             <Icon name="chevronLeft" size={18} /><span className="pdf-forms__pager-label">이전 쪽</span>
           </button>}
@@ -1088,8 +1118,9 @@ export default function PdfFormsWorkspace({
           {pageCount > 1 && <button type="button" className="btn btn--small" disabled={page >= pageCount - 1} onClick={() => scrollToPage(Math.min(pageCount - 1, page + 1))}>
             <span className="pdf-forms__pager-label">다음 쪽</span><Icon name="chevronRight" size={18} />
           </button>}
-        </div>
+        </div>}
       </div>
+      {wizardShown ? <SelfCheckWizard answers={answers} onAnswers={onAnswers} /> : <>
       <p className="pdf-forms__mobile-hint"><Icon name="info" size={18} />서식이 화면보다 넓으면 좌우로 스크롤해 주세요.</p>
       {imageFailed && (
         <div className="pdf-forms__page-error">
@@ -1160,6 +1191,7 @@ export default function PdfFormsWorkspace({
           </div>
         })}
       </div>
+      </>}
       {active.mode === 'edit' && !readOnly && active.formNo === '서식1' && (
         <div className="pdf-forms__extra">
           <h3 className="pdf-forms__extra-title">기간 산정에 쓰는 날짜</h3>
@@ -1180,6 +1212,18 @@ export default function PdfFormsWorkspace({
             <p className="field__error" role="alert"><Icon name="alertCircle" size={18} />공고일({formatDate(program.announcement_date)}) 이후 날짜입니다. 기간 보기에 해당하는 칸이 없습니다.</p>
           )}
         </div>
+      )}
+      {completion.kind === 'complete' && (
+        <Notice tone="success" className="pdf-forms__complete" role="status" title="이 서식의 필수 항목을 모두 입력했습니다.">
+          <p>내용을 확인한 뒤 다음으로 넘어가 주세요. 고칠 곳이 있으면 이어서 고쳐도 됩니다.</p>
+          {completion.next
+            ? <button type="button" className="btn btn--primary" disabled={saving || continuing} onClick={() => void selectForm(completion.next as string)}>
+                다음 서식으로<Icon name="chevronRight" size={18} />
+              </button>
+            : <button type="button" className="btn btn--primary" disabled={saving || continuing} onClick={submitWorkspace}>
+                서류 제출 단계로<Icon name="chevronRight" size={18} />
+              </button>}
+        </Notice>
       )}
       {(previousFormNo || nextFormNo) && !readOnly && <div className="pdf-forms__form-navigation" aria-label="서식 이동">
         {previousFormNo && <button type="button" className="btn btn--small" disabled={saving || continuing} onClick={() => void selectForm(previousFormNo)}>
