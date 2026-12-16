@@ -291,6 +291,13 @@ button.flow__stage:not([aria-disabled="true"]):hover .flow__stage-label {
   .flow__stage-caption > .flow__stage-count { flex-basis: 100%; }
   .flow__stage-caption > .flow__stage-count::before { content: none; }
 
+  /* 년·월·일 칸: 360px에서 '일'만 다음 줄로 떨어지던 것(묶음 A5 모바일 점검 M2). 칸을 줄여 한 줄에 둔다.
+     공용 components.css의 date-triple은 그대로 두고 신청 화면 안에서만 덮는다. */
+  .flow .date-triple--ui { display: flex; flex-wrap: nowrap; max-width: 100%; }
+  .flow .date-triple--ui .date-triple__y { flex: 1.4 1 0; width: auto; min-width: 0; max-width: 88px; }
+  .flow .date-triple--ui .date-triple__m,
+  .flow .date-triple--ui .date-triple__d { flex: 1 1 0; width: auto; min-width: 0; max-width: 64px; }
+  .flow .date-triple--ui .date-triple__unit { flex: none; }
 
   .receipt__head {
     align-items: flex-start;
