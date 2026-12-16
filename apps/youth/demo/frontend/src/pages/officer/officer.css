@@ -91,34 +91,34 @@
 /* ---- 보완 기한 · 지원 항목 (담당자 상세) ---- */
 
 .supplement {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  border: 1px solid #b06000;
-  background: #fffaf2;
-  padding: 8px 10px;
-  margin-bottom: 6px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid #ecd09c;
+  border-radius: 8px;
+  background: #fff8ea;
+  color: #754400;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
+.supplement p, .supplement ul { margin: 4px 0 0; }
+.supplement ul { padding-left: 18px; }
+.supplement a { text-decoration: underline; font-weight: 700; }
+.supplement--expired, .alist__supplement--expired { background: #fff5f5; color: #a22c2c; border-color: #f0b6b6; }
+.supplement--submitted, .alist__supplement--submitted { background: #edf8f2; color: #12663c; border-color: #a5d8bf; }
+.alist__statuses { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 5px 0; }
+.alist__statuses .alist__checks { margin-left: 0; }
+.alist__supplement--open { background: #fff4df; color: #794600; border-color: #e8be73; }
 
-.supplement--over {
-  border-color: #c00;
-  background: #fff5f5;
-}
-
-.supplement__days {
-  font-size: 20px;
-  font-weight: 700;
-  color: #b06000;
-  font-variant-numeric: tabular-nums;
-}
-
-.supplement--over .supplement__days {
-  color: #c00;
-}
-
-.supplement__deadline {
-  font-size: 12px;
-}
+.supplement-form { margin: var(--ui-space-4) 0 0; padding: var(--ui-space-3); border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-8); }
+.supplement-form legend { font-weight: var(--ui-font-weight-bold); padding: 0 var(--ui-space-1); }
+.supplement-form > p { margin: 0 0 var(--ui-space-2); font-size: var(--ui-fs-13); }
+.supplement-form__slots { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ui-space-2); }
+.supplement-form__slots input[type='text'] { display: block; width: 100%; margin-top: var(--ui-space-1); }
+.supplement-form__slots label { display: flex; align-items: center; gap: var(--ui-space-2); }
+.supplement-form__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); margin-top: var(--ui-space-3); }
+.supplement-form { min-width: 0; }
+.supplement-form__slots input[type="text"] { padding: 8px; border: 1px solid var(--ui-color-input-border); border-radius: 6px; box-sizing: border-box; }
+.supplement-form__slots label { cursor: pointer; }
 
 .subsidy-view {
   width: 100%;

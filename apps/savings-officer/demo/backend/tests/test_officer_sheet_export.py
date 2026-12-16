@@ -127,3 +127,35 @@ def test_p4_source_scan_allows_only_the_two_sheet_files():
     for relative in OFFICER_SHEET_ALLOWLIST:
         assert (DEMO_ROOT / relative).is_file(), relative
     assert _scan(DEMO_ROOT) == []
+
+
+def test_visible_sheet_preserves_order_empty_results_and_scope(security):
+    from datetime import datetime
+    from demo.backend import models
+
+    with models.get_session() as session:
+        for number in range(3):
+            row = models.Application(application_no=f"FAKE-SHEET-{number}", program_code="double_savings",
+                                     form1_json={"address": "전북특별자치도 전주시 가상동 0", "name": "가상신청"},
+                                     submitted_at=datetime(2026, 1, 1 + number), status="submitted")
+            session.add(row)
+            session.flush()
+            session.add(models.Review(application_id=row.id, final_status="PASS" if number == 1 else "NEEDS_REVIEW"))
+        session.commit()
+    officer = officer_client()
+    listing = officer.get("/api/officer/applications", params={"role": "province", "program": "double_savings"}).json()
+    subset = [row for row in reversed(listing["rows"]) if row["ai_status"] != "PASS"]
+    assert len(subset) == 2
+    visible = [{"application_id": row["application_id"], "revision": row["revision"]} for row in subset]
+    response = officer.post(PATH, json=visible)
+    assert response.status_code == 200
+    cells, raw = sheet_cells(response.content)
+    assert [row[0] for row in cells[1:]] == [row["application_no"] for row in subset]
+    assert "가상신청" not in raw and "FAKE-SHEET-1" not in raw
+    assert len(sheet_cells(officer.post(PATH, json=[]).content)[0]) == 1
+    assert officer.post(PATH, json=[visible[0], visible[0]]).status_code == 409
+    assert officer.post(PATH, json=[{**visible[0], "revision": 99}]).status_code == 409
+    assert officer.post(PATH, json=[{**visible[0], "score": 100}]).status_code == 422
+    assert officer.post(PATH, params={"role": "city", "region": "군산시"}, json=visible).status_code == 409
+    assert officer.post(PATH, params={"role": "town"}, json=visible).status_code == 403
+    assert TestClient(app).post(PATH, json=visible).status_code == 401

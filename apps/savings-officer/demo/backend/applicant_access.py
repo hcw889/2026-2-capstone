@@ -1,7 +1,7 @@
 """신청자 소유자 쿠키 검사.
 
 `/api/applications/{신청 번호}/…`와 `/api/files/{문서 번호}`는 그 신청을 만든
-브라우저의 소유자 쿠키(`applicant_access_{신청 번호}`)가 있어야 라우터에 닿는다.
+브라우저의 소유자 쿠키(`savings_access_{신청 번호}`)가 있어야 라우터에 닿는다.
 로그인한 담당자는 원본(`GET /api/files/…`)만 볼 수 있다. 담당자 세션으로 신청자
 경로를 읽거나 바꿀 수는 없다.
 
@@ -10,8 +10,6 @@ youth `generic_access.py`에서 범용 사업, 공개 빈 서식, 이전 쿠키 
 """
 from __future__ import annotations
 
-from hashlib import sha256
-import hmac
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
@@ -22,6 +20,7 @@ from .application_writes import application_write_async
 from .models import Application, Document, get_session
 from .api.files import AUTHORIZED_APPLICATION
 from .officer_auth import is_officer
+from .owner_cookie import is_owner
 
 DENIED = "신청자 본인만 접근할 수 있습니다."
 _INTEGER = TypeAdapter(int)
@@ -50,16 +49,6 @@ def _application_for_path(parts: list[str]) -> Application | None:
         return session.get(Application, identifier)
 
 
-def _is_owner(application: Application | None, request: Request) -> bool:
-    if application is None:
-        return False
-    token = request.cookies.get(f"applicant_access_{application.id}", "")
-    expected = application.applicant_access_hash or ""
-    if not token or not expected:
-        return False
-    return hmac.compare_digest(sha256(token.encode("utf-8")).hexdigest(), expected)
-
-
 class ApplicantAccess:
     """신청 번호가 붙은 신청자 경로와 원본 경로를 소유자에게만 연다.
 
@@ -83,7 +72,7 @@ class ApplicantAccess:
             await self.app(scope, receive, send)
             return
         application = _application_for_path(parts)
-        if not _is_owner(application, request):
+        if not is_owner(application, request):
             response = JSONResponse({"detail": DENIED}, status_code=403,
                                     headers={"Cache-Control": "private, no-store"})
             await response(scope, receive, send)

@@ -103,7 +103,7 @@ def test_generic_http_writes_serialize_per_application_after_ownership_check(mon
         async def invoke(path, method='POST', valid=True):
             identifier = int(path.split('/')[3])
             scope = {'type': 'http', 'method': method, 'path': path, 'query_string': b'',
-                     'headers': [(b'cookie', f'applicant_access_{identifier}={token if valid else "wrong"}'.encode())]}
+                     'headers': [(b'cookie', f'youth_access_{identifier}={token if valid else "wrong"}'.encode())]}
             messages = []
             async def receive(): return {'type': 'http.request', 'body': b''}
             async def send(message): messages.append(message)

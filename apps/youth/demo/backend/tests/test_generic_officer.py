@@ -59,7 +59,7 @@ def test_generic_detail_requires_session_and_has_inline_originals_without_score_
     assert originals[-1]['document_id'] == -application['id']
     assert originals[-1]['check_id'] == 'written'
     officer_only = TestClient(app)
-    officer_only.cookies.update({key: value for key, value in client.cookies.items() if key == 'officer_session'})
+    officer_only.cookies.update({key: value for key, value in client.cookies.items() if key == 'youth_officer_session'})
     for original in originals:
         response = officer_only.get(original['file_url'])
         assert response.status_code == 200, response.text
@@ -224,7 +224,7 @@ def test_single_page_original_and_written_pdf_render_inline_png_without_changing
     before = {identifier: path.read_bytes() for identifier, path in paths.items()}
     stranger = TestClient(app)
     officer_only = TestClient(app)
-    officer_only.cookies.set('officer_session', client.cookies.get('officer_session'), path='/api')
+    officer_only.cookies.set('youth_officer_session', client.cookies.get('youth_officer_session'), path='/api')
     for item in detail['documents']:
         assert item['file_format'] == 'pdf' and item['page_count'] == 1
         original_url = f'/api/files/{upload["document_id"]}?version={item["document_version"]}' if item['document_id'] > 0 else detail_path + '/written.pdf'

@@ -1,0 +1,76 @@
+"""취업지원 보완 요청의 상태를 목록, 상세, 마이페이지에서 같은 기준으로 계산한다."""
+
+import math
+from datetime import datetime
+from typing import Any
+
+from ..models import Review
+from .roles import DECISION_APPROVE, DECISION_REJECT, ROLE_CITY, ROLE_PROVINCE
+
+SUPPLEMENT_REQUEST_ROLES = frozenset({ROLE_CITY, ROLE_PROVINCE})
+FINAL_DECISIONS = frozenset({DECISION_APPROVE, DECISION_REJECT})
+MAX_TARGETS = 10
+MAX_REASON_LENGTH = 300
+STATE_OPEN = "open"
+
+
+def supplement_state(review: Review | None, now: datetime) -> str:
+    # 이전 버전이 접수 때 자동으로 만든 기한만으로는 요청이 성립하지 않는다.
+    if not (review and review.supplement_requested_at and review.supplement_deadline
+            and review.supplement_targets_json):
+        return "none"
+    if review.supplement_submitted_at:
+        return "submitted"
+    if review.officer_decision in FINAL_DECISIONS:
+        return "none"
+    return "expired" if now >= review.supplement_deadline else STATE_OPEN
+
+
+def supplement_summary(review: Review | None) -> dict[str, Any]:
+    now = datetime.now()
+    state = supplement_state(review, now)
+    deadline = review.supplement_deadline if review and state != "none" else None
+    return {
+        "supplement_state": state,
+        "supplement_deadline": deadline.isoformat(timespec="seconds") if deadline else None,
+        "supplement_days_left": math.ceil((deadline - now).total_seconds() / 86400)
+        if state == STATE_OPEN else None,
+    }
+
+
+def supplement_view(review: Review | None, policy: dict[str, Any], *, officer: bool = False) -> dict[str, Any] | None:
+    now = datetime.now()
+    state = supplement_state(review, now)
+    if not policy["allowed"] or state == "none":
+        return None
+    seconds = (review.supplement_deadline - now).total_seconds()
+    targets = []
+    for row in review.supplement_targets_json:
+        target = {key: row[key] for key in ("slot_key", "label", "reason")}
+        if officer and row.get("file_id"):
+            target["file_url"] = f"/api/officer/applications/{review.application_id}/supplement-files/{row['file_id']}"
+        targets.append(target)
+    notice = {
+        STATE_OPEN: "신청자의 보완 서류 제출을 기다리고 있습니다." if officer else
+                    "기한 안에 아래 서류를 모두 올린 뒤 보완 제출을 눌러 주세요. 미제출 시 지원 대상에서 제외될 수 있습니다.",
+        "expired": "보완 기한이 지났습니다.",
+        "submitted": "제출된 보완 서류를 확인해 주세요." if officer else "보완 서류가 접수되었습니다.",
+    }[state]
+    return {
+        "state": state, "days": policy["days"],
+        "deadline": review.supplement_deadline.isoformat(timespec="seconds"),
+        "days_left": max(0, math.ceil(seconds / 86400)), "hours_left": max(0, int(seconds // 3600)),
+        "expired": state == "expired", "notice": notice, "targets": targets,
+        "requested_at": review.supplement_requested_at.isoformat(timespec="microseconds"),
+        "submitted_at": review.supplement_submitted_at.isoformat(timespec="seconds") if review.supplement_submitted_at else None,
+    }
+
+
+def history_entry(review: Review) -> dict[str, Any]:
+    return {
+        "targets": review.supplement_targets_json,
+        "requested_at": review.supplement_requested_at.isoformat(),
+        "requested_role": review.supplement_requested_role,
+        "deadline": review.supplement_deadline.isoformat() if review.supplement_deadline else None,
+        "submitted_at": review.supplement_submitted_at.isoformat() if review.supplement_submitted_at else None,
+    }

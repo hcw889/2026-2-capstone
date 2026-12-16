@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import logoUrl from './assets/brand/jb-logo.png'
 import ConfirmDialog from './components/ConfirmDialog.tsx'
 import { requestApplicantLeave, handleApplicantHistory } from './lib/applicant-navigation.ts'
+import ResumeApplication from './pages/applicant/ResumeApplication.tsx'
 import ApplyFlow from './pages/applicant/ApplyFlow.tsx'
 import { goToHome } from './navigation-url.ts'
 import './app-shell.css'
@@ -57,12 +58,13 @@ export default function App() {
         </div>
       </header>
       <main id="main" className="shell-main" tabIndex={-1}>
-        <ApplyFlow
-          key={applicantKey}
-          headerHost={applicantHeaderHost}
-          footerHost={applicantFooterHost}
-          onProgressChange={setHasProgress}
-        />
+        <ResumeApplication key={applicantKey} title="전북청년 함께 두배적금">
+          <ApplyFlow
+            headerHost={applicantHeaderHost}
+            footerHost={applicantFooterHost}
+            onProgressChange={setHasProgress}
+          />
+        </ResumeApplication>
       </main>
       <footer className="site-footer">
         <div className="site-footer__inner">

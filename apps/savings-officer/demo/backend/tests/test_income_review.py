@@ -195,7 +195,7 @@ def test_adapter_uses_optional_integer_decision_without_breaking_legacy_percent_
     assert applicant.income_decile == expected
 
 
-def test_supplement_deadline_and_action_follow_final_overridden_state(isolated_db):
+def test_officer_trigger_never_starts_deadline_on_automatic_income_review(isolated_db):
     app = make_application(a="못 읽음", b="못 읽음")
     with models.get_session() as session:
         snapshot = criteria.for_application(app)
@@ -205,5 +205,5 @@ def test_supplement_deadline_and_action_follow_final_overridden_state(isolated_d
     review = _run_review(app)
     assert review.stage1_status == "PASS"
     assert review.final_status == "NEEDS_REVIEW"
-    assert review.supplement_deadline is not None
+    assert review.supplement_deadline is None
     assert review.review_payload_json["recommended_action"] == "담당자 재검토 필요"

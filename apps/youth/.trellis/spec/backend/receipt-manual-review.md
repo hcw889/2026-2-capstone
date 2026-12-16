@@ -8,4 +8,4 @@ Exclude receipt rows and requirements together from automatic application review
 
 This explicit 2026-11-23 decision supersedes only receipt-quality cases in the earlier quality contract. Preserve all other quality/recognition and Phase 7 policy behavior. Run test_receipt_manual_review.py, non-receipt quality tests, auth/immutability and Review integrity/CAS suites, full backend/engine regression, types/build/lint and real browser original viewing. Use synthetic files and isolated databases. Production authentication, organization-level auditing, retention and deployment remain unverified.
 
-Routine manual receipt review alone is not a detected deficiency and must not start a supplementation deadline; retain the existing deadline rules for other automatic findings.
+A job_package supplementation deadline starts only with an explicit officer request. No automatic finding starts it.

@@ -98,7 +98,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
   }
   const fieldCaution = activeDoc ? ocrFieldCaution(activeDoc.ocr_fallback_reason, activeDoc.ocr_confidence) : null
   const readingLine = activeDoc ? readingSourceLine(activeDoc) : null
-  const tiebreak = detail ? tiebreakParts(detail.score_sheet) : null
+  const tiebreak = detail?.score_sheet.items?.length ? tiebreakParts(detail.score_sheet) : null
   // 담당자가 먼저 볼 사유와 그 서류. 사유 순서·우선순위는 백엔드(review_reasons)가 정한다.
   const primary = detail ? primaryReason(detail.ai.reasons) : null
   const primaryDoc = primary?.document_id != null ? detail?.documents.find((doc) => doc.document_id === primary.document_id) : undefined
@@ -181,7 +181,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
 
           <ApplicationFormPanel groups={detail.application_form} />
 
-          {detail.score_sheet.items.length > 0 && <section className="panel" aria-labelledby="panel-score">
+          {(detail.score_sheet.items?.length ?? 0) > 0 && <section className="panel" aria-labelledby="panel-score">
             <div className="panel__head"><h2 id="panel-score"><span className="panel__step">3</span>심사표<small>서식6 · 100점</small></h2></div>
             <p className="score-summary"><strong>{detail.score_sheet.total}</strong><span>/ {detail.score_sheet.max_total}점</span></p>
             {tiebreak && <>

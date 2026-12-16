@@ -34,6 +34,16 @@ _file_backups = ContextVar("demo_transaction_file_backups", default=None)
 _staged_deletes = ContextVar("demo_transaction_staged_deletes", default=None)
 
 
+class SavingsIntakeVersion(SQLModel, table=True):
+    """Append-only reception settings, separate from the criteria frozen on each draft."""
+    version: int = Field(primary_key=True)
+    enabled: bool
+    starts_at: datetime  # Korean local time, like the values entered in the form
+    ends_at: datetime
+    changed_at: datetime
+    changed_by: str
+
+
 class Application(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     #: 엔진 `Applicant.applicant_id` 와 같은 키. 담당자가 원본과 매칭하는 유일 키.
@@ -273,6 +283,16 @@ class Review(SQLModel, table=True):
     officer_memo: Optional[str] = None
     decided_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=datetime.now)
+
+
+class SupplementFile(SQLModel, table=True):
+    """최초 제출 원본과 분리하고 보완 제출 기록과 함께 커밋한다."""
+
+    id: str = Field(primary_key=True)
+    application_id: int = Field(foreign_key="application.id", index=True)
+    slot_key: str
+    media_type: str
+    payload: bytes
 
 
 class ReviewSummary(SQLModel, table=True):

@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlmodel import select
 
+from ..owner_cookie import LEGACY, migrate_owner, set_owner
 from ..models import transactional_write, preserve_file_on_rollback
 from ..models import STATUS_DRAFT, Application, Consent, Document, get_session
 from .. import generic_programs as generic
@@ -235,31 +236,20 @@ def create(body: CreateRequest, response: Response, request: Request) -> dict[st
             generic.freeze(s, app, posting)
         s.commit()
         s.refresh(app)
-    response.set_cookie(
-        key=f"applicant_access_{app.id}",
-        value=applicant_token,
-        path="/api",
-        max_age=5 * 365 * 24 * 60 * 60,
-        httponly=True,
-        secure=request.url.scheme == "https",
-        samesite="lax",
-    )
+    set_owner(response, request, app.id, applicant_token)
     if not generic.is_generic(app.program_code):
-        # Retire the old narrow cookie scope while keeping its response contract.
-        # Only the broad credential stays active, so cookie jars remain unambiguous.
-        response.set_cookie(
-            key=f"applicant_access_{app.id}", value=applicant_token,
-            path=f"/api/applications/{app.id}/forms/files", max_age=0,
-            httponly=True, secure=request.url.scheme == "https", samesite="lax",
-        )
+        response.delete_cookie(f"{LEGACY}{app.id}", path=f"/api/applications/{app.id}/forms/files",
+                               httponly=True, secure=request.url.scheme == "https", samesite="lax")
     if generic.is_generic(app.program_code):
         return generic.application_dict(app)
     return applicant_view(app)
 
 
 @router.get("/{application_id}")
-def read(application_id: int) -> dict[str, Any]:
+def read(application_id: int, request: Request = None, response: Response = None) -> dict[str, Any]:
     app = _load(application_id)
+    if request is not None and response is not None:
+        migrate_owner(response, request, app)
     if generic.is_generic(app.program_code):
         return generic.application_dict(app)
     return {**applicant_view(app),

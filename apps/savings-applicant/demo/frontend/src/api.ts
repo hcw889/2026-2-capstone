@@ -5,8 +5,17 @@ import { parseRetryAfter } from './lib/retry-after.ts'
 import { FORM_FIELD_KEYS } from './forms/form-field-bindings.ts'
 import { GENERIC_ERROR_COPY, NETWORK_ERROR_COPY, isCitizenSafe, messageForStatus } from './lib/error-copy.ts'
 
+export interface Intake {
+  enabled: boolean
+  phase: 'open' | 'upcoming' | 'closed'
+  starts_at: string
+  ends_at: string
+  refresh_ms: number
+}
+
 /** 두배적금 신청에 사용하는 서버 사업 설정. */
 export interface Program {
+  intake?: Intake
   code: string
   name: string
   announcement_date: string
@@ -33,12 +42,16 @@ export interface Program {
 
 /** 서류 보완 기한 (E12). 보완이 없는 사업에서는 null. */
 export interface SupplementInfo {
+  state: 'open' | 'expired' | 'submitted'
+  requested_at: string
+  submitted_at: string | null
+  days_note?: string | null
   days: number | null
   deadline: string
   days_left: number
   hours_left: number
   expired: boolean
-  targets: { label: string; reason: string }[]
+  targets: { slot_key: string; label: string; reason: string }[]
   notice: string
 }
 
@@ -177,6 +190,7 @@ export interface Blocker {
 }
 
 export interface FinalCheck {
+  intake_message?: string | null
   application_no: string
   program_code: string
   program_name: string
@@ -301,7 +315,19 @@ export async function deleteSignatureScan(id: number): Promise<void> {
   if (!res.ok) throw await failure(res, '서명 이미지를 지우지 못했습니다. 잠시 후 다시 시도해 주세요.')
 }
 
-export const fetchPrograms = () => json<Program[]>('/api/programs')
+export interface ResumeOption { id: number; application_no: string; submitted_at: string | null }
+export const fetchResumeOptions = () => json<{ available: boolean; can_start: boolean }>(
+  '/api/applicant/resume', { cache: 'no-store', signal: AbortSignal.timeout(10000) },
+)
+export const findSubmittedApplications = (identity: { name: string; birth: string; phone_end: string }) =>
+  json<ResumeOption[]>('/api/applicant/resume', {
+    method: 'POST', body: JSON.stringify(identity), cache: 'no-store', signal: AbortSignal.timeout(10000),
+  })
+
+export const fetchPrograms = () => json<Program[]>('/api/programs', { cache: 'no-store' })
+export const fetchIntake = () => json<Intake>('/api/programs/double_savings/intake', {
+  cache: 'no-store', signal: AbortSignal.timeout(10000),
+})
 
 export const createApplication = (programCode: string) =>
   json<ApplicationRow>('/api/applications', {
@@ -549,6 +575,16 @@ export const fetchFinalCheck = (id: number) =>
 
 export const submitApplication = (id: number) =>
   json<SubmitResult>(`/api/applications/${id}/submit`, { method: 'POST', signal: AbortSignal.timeout(15000) })
+
+export function submitSupplement(id: number, request: SupplementInfo, files: Record<string, File>) {
+  const body = new FormData()
+  body.set('requested_at', request.requested_at)
+  for (const { slot_key } of request.targets) {
+    body.append('slot_keys', slot_key)
+    body.append('files', files[slot_key])
+  }
+  return form(`/api/applications/${id}/supplement`, body)
+}
 
 export const fetchStatus = (id: number) =>
   json<ApplicationStatus>(`/api/applications/${id}/status`, { signal: AbortSignal.timeout(15000) })

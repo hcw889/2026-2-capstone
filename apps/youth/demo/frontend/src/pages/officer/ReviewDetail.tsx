@@ -25,6 +25,7 @@ import { Skeleton, SkeletonBlock, SkeletonLine } from '../../components/Skeleton
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import DocumentViewer from './DocumentViewer.tsx'
 import { dotClass } from './format.ts'
+import { SupplementRequestForm } from './SupplementRequest.tsx'
 import { useReviewDraft } from './useReviewDraft.ts'
 import ReviewSaveStatus from './ReviewSaveStatus.tsx'
 import { ocrFieldCaution, sourceReviewStatus, storedReviewStatus } from './ocr-field-caution.ts'
@@ -262,6 +263,22 @@ function ReviewDetailContent({
               {detail.ai.final_status && <StatusBadge status={storedReviewStatus(detail.ai.final_status, !!detail.ai.evidence_review_required)!} />}
               <span className="verdict__action">{detail.ai.evidence_review_required ? '과거 저장 판정의 일부 근거가 미확인입니다. 현재 판정의 확정 근거로 사용하지 말고 원본을 대조해 주세요.' : detail.ai.recommended_action}</span>
             </div>
+            {detail.supplement && (
+              <div className={`supplement supplement--${detail.supplement.state}`} role="note">
+                <strong>
+                  {detail.supplement.state === 'submitted'
+                    ? `보완 제출 · ${detail.supplement.submitted_at?.slice(0, 16).replace('T', ' ')}`
+                    : `${detail.supplement.expired ? '보완 기한 지남' : '보완 요청 중 · D-' + detail.supplement.days_left} (${detail.supplement.deadline.slice(0, 16).replace('T', ' ')}까지)`}
+                </strong>
+                <p>{detail.supplement.notice}</p>
+                <ul>{detail.supplement.targets.map((target) => (
+                  <li key={target.slot_key}>
+                    <b>{target.label}</b> {target.reason}{' '}
+                    {target.file_url && <a href={target.file_url} target="_blank" rel="noopener noreferrer">보완 원본 보기</a>}
+                  </li>
+                ))}</ul>
+              </div>
+            )}
             <ul className="verdict__stages">
               <li>1단계 서류 적합성: {stageLabel(storedReviewStatus(detail.ai.stage1_status, !!detail.ai.evidence_review_required))}</li>
               <li>2단계 통합 자격심사: {stageLabel(storedReviewStatus(detail.ai.stage2_status, !!detail.ai.evidence_review_required))}</li>
@@ -286,26 +303,6 @@ function ReviewDetailContent({
               <p className="muted">부적합·확인필요 사유가 없습니다.</p>
             )}
           </Panel>
-
-          {detail.supplement && (
-            <Panel title={`서류 보완 기한 (${detail.supplement.days}일)`}>
-              <div
-                className={
-                  detail.supplement.expired ? 'supplement supplement--over' : 'supplement'
-                }
-              >
-                <span className="supplement__days">
-                  {detail.supplement.expired
-                    ? '기한 종료'
-                    : `D-${detail.supplement.days_left}`}
-                </span>
-                <span className="supplement__deadline">
-                  {detail.supplement.deadline.replace('T', ' ')}까지
-                </span>
-              </div>
-              <p className="muted">{detail.supplement.notice}</p>
-            </Panel>
-          )}
 
           {detail.subsidy && detail.subsidy.lines.length > 0 && (
             <Panel title="지원 항목별 지급 내역">
@@ -494,6 +491,14 @@ function ReviewDetailContent({
                 </button>
               ))}
             </div>
+            {detail.supplement_policy?.can_request && (
+              <SupplementRequestForm key={detail.revision} applicationId={applicationId} role={role}
+                revision={detail.revision} policy={detail.supplement_policy} disabled={saving || draft.needsCheck}
+                onRequested={async (previousRevision) => {
+                  await editor.adoptOwnWrite(previousRevision, '보완 요청을 보냈습니다. 신청자에게 대상 서류와 사유가 안내됩니다.')
+                  onDecided()
+                }} />
+            )}
           </Panel>
         </section>
       </div>

@@ -746,7 +746,7 @@ def test_applicant_form_archive_access(client, ids) -> None:
         f"/api/applications/{app_id}/forms/files/written.pdf?role={ROLE_PROVINCE}",
         headers={
             "authorization": f"Bearer {ROLE_PROVINCE}",
-            "cookie": f"applicant_access_{app_id}=officer-role-token",
+            "cookie": f"savings_access_{app_id}=officer-role-token",
         },
     )
     check("담당자 역할 토큰의 작성 서식 접근", denied.status_code, 403)

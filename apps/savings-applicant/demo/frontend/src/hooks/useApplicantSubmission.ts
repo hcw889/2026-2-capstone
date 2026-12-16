@@ -36,7 +36,7 @@ export default function useApplicantSubmission(applicationId: number, onSubmitte
       if (generation !== epoch.current || complete(status)) return
       const ready = await fetchFinalCheck(applicationId)
       if (generation !== epoch.current) return
-      if (!ready.can_submit) { setError('제출 전에 채워야 할 항목이 있습니다. 최신 제출 준비 상태를 확인해 주세요.'); return }
+      if (!ready.can_submit) { setError(ready.intake_message || '제출 전에 채워야 할 항목이 있습니다. 최신 제출 준비 상태를 확인해 주세요.'); return }
       const result = await submitApplication(applicationId)
       if (!isSubmitted(result)) throw new Error('Unconfirmed submission response')
       if (generation === epoch.current) callback.current(result)

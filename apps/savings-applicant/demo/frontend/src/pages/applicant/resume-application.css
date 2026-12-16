@@ -1,0 +1,11 @@
+.resume-application, .resume-application form, .resume-application label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+}
+.resume-application { max-width: 560px; margin-inline: auto; }
+.resume-application h1 { margin: 0; font-size: var(--fs-24); }
+.resume-application > strong { color: var(--color-primary); }
+.resume-application label { gap: var(--sp-2); font-weight: 600; }
+.resume-application input { width: 100%; font-weight: 400; }
+.resume-application .btn { white-space: normal; overflow-wrap: anywhere; }

@@ -62,7 +62,7 @@
 .program-officer-workspace .alist__table { border: 0; border-collapse: separate; border-spacing: 0; outline: 1px solid var(--ui-color-border); outline-offset: -1px; border-radius: 12px; overflow: hidden; font-size: var(--ui-fs-15); }
 .program-officer-workspace .alist__col-no { width: 24%; }
 .program-officer-workspace .alist__col-time { width: 22%; }
-.program-officer-workspace .alist__col-status { width: 16%; }
+.program-officer-workspace .alist__col-status { width: 22%; }
 .program-officer-workspace .alist__table th { height: 44px; background: var(--ui-color-head); border-bottom-color: var(--ui-color-border); color: #464c53; font-size: 14px; }
 .program-officer-workspace .alist__table thead td { height: 44px; background: var(--ui-color-head); border-bottom-color: var(--ui-color-border); }
 .program-officer-workspace .alist__table td { height: 52px; border-bottom-color: var(--ui-color-divider); }

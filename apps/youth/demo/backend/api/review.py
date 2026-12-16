@@ -2,7 +2,7 @@
 
 여기서 세 가지가 이어진다.
 
-  1. `GET  /final-check` — 아직 남은 부적합·누락을 한 화면에 모은다. 취업지원패키지는 제출 뒤 7일 보완 안내가 있지만
+  1. `GET  /final-check` — 아직 남은 부적합·누락을 한 화면에 모은다. 취업지원패키지는 담당자 요청 시 보완할 수 있지만
      미보완 시 후순위자로 교체되므로 제출 전에 바로잡게 한다(두배적금은 보완 요청이 없는 사업 — officer 저장소).
   2. `POST /submit`       — 엔진 전체 파이프라인 + 심사표 100점 채점 → `review` 저장.
   3. `GET  /status`       — 마이페이지. **점수는 절대 싣지 않는다** (R5.3).
@@ -51,9 +51,10 @@ from ..rules.facts import build_facts, extract_region, parse_ymd
 from ..rules.age_eligibility import assess_age
 from ..rules.eligibility_blockers import age_blockers, eligibility_blockers
 from ..rules.work_continuity import assess_work
-from ..rules.household import overlap_members, qualification_members
+from ..rules.household import household_source_warning, missing_household_source, overlap_members, qualification_members
 from ..rules.doc_types import DocType
 from ..rules.criteria import for_application, read_criteria, supplement_for_application
+from ..rules.supplement import supplement_view
 from ..rules.programs import DOUBLE_SAVINGS, JOB_PACKAGE, ProgramConfig, get_program
 from ..rules.required_docs import DocRequirement, upload_slots
 from ..rules.scoring import ScoreSheet, score_application
@@ -95,7 +96,7 @@ NEXT_STEPS: dict[str, list[str]] = {
     DOUBLE_SAVINGS: NEXT_STEPS_DEFAULT,
     JOB_PACKAGE: [
         "전북청년허브센터가 항목별 제출서류를 검토합니다.",
-        "선착순에 따라 지원대상자를 안내하고, 서류가 미비하면 7일 내 보완을 안내합니다.",
+        "서류 보완 요청을 받으면 마이페이지에서 대상 서류와 기한을 확인해 주세요.",
         "미보완 시 지원대상에서 제외되고 후순위자가 선정됩니다.",
         "보완서류 검토 후 최종 지원대상자를 안내하고, 월별 취합해 10일 내 본인 명의 계좌로 지급합니다.",
     ],
@@ -326,7 +327,8 @@ def _warnings(app: Application, documents: list[Any]) -> list[str]:
         )
     else:
         notes.append(
-            f"서류 미비 시 {supplement['days']}일 내 보완 안내가 발송됩니다."
+            f"보완 요청을 받으면 요청 시각부터 {supplement['days']}일 이내에 마이페이지에서 서류를 제출해 주세요."
+            if app.program_code == JOB_PACKAGE else f"서류 미비 시 {supplement['days']}일 내 보완 안내가 발송됩니다."
         )
     unassigned = sum(1 for d in documents if d.slot_key == UNASSIGNED_SLOT)
     if unassigned:
@@ -416,12 +418,8 @@ def _first_come(app: Application, program: ProgramConfig) -> dict[str, Any] | No
 def _supplement(
     app: Application, program: ProgramConfig, review: Review | None
 ) -> dict[str, Any] | None:
-    """서류 보완 안내와 기한 카운트다운 (E12).
-
-    두배적금은 보완 자체가 없어 None이다. 취업패키지는 "7일 내 서류 보완안내 /
-    미보완시 지원대상자 제외 및 후순위자 선정"이므로, 남은 일수를 숫자로 보여줘야
-    한다. 기한이 지나면 후순위자에게 자리가 넘어간다는 사실도 같이 적는다.
-    """
+    if app.program_code == JOB_PACKAGE:
+        return supplement_view(review, supplement_for_application(app))
     policy = supplement_for_application(app)
     if not policy["allowed"]:
         return None
@@ -480,6 +478,8 @@ def final_check(application_id: int) -> dict[str, Any]:
     supplement = supplement_for_application(app)
     documents = list_documents(application_id)
     blockers = _blockers(app)
+    rejected = (program.code == JOB_PACKAGE and app.status == STATUS_DECIDED
+                and rejection_of(app, _load_review(application_id)) is not None)
     return {
         "application_no": app.application_no,
         "program_code": program.code,
@@ -487,9 +487,9 @@ def final_check(application_id: int) -> dict[str, Any]:
         "allows_supplement": supplement["allowed"],
         "supplement_days": supplement["days"],
         "selection": program.selection,
-        "first_come": _first_come(app, program),
+        "first_come": None if rejected else _first_come(app, program),
         "subsidy": (
-            subsidy_estimate(application_id) if program.has_subsidy_items else None
+            subsidy_estimate(application_id) if program.has_subsidy_items and not rejected else None
         ),
         "status": app.status,
         "can_submit": not blockers and app.status == STATUS_DRAFT,
@@ -678,13 +678,11 @@ def _run_review(app: Application) -> Review:
         "PASS": "자동 승인", "FAIL": "반려/보완요청 안내", "NEEDS_REVIEW": "담당자 재검토 필요",
     }[final_status]
 
-    # 보완이 허용되는 사업에서 미비가 남은 채로 접수되면, 그 순간부터 기한이 돈다.
-    # (추진체계: 지원대상자 및 서류보완 안내(1차) → 7일 내 서류 보완안내)
+    # 취업지원의 보완 기한은 담당자가 대상과 사유를 지정해 요청할 때만 시작한다.
     supplement_deadline: datetime | None = None
     supplement = supplement_for_application(app)
-    # Routine manual receipt review is not a detected deficiency and must not
-    # start an automatic supplementation deadline by itself.
-    if supplement["allowed"] and _merge_statuses(non_receipt_final_status, *additional_statuses) != "PASS":
+    if (app.program_code != JOB_PACKAGE and supplement["allowed"]
+            and _merge_statuses(non_receipt_final_status, *additional_statuses) != "PASS"):
         supplement_deadline = datetime.now() + timedelta(days=supplement["days"] or 0)
 
     return Review(
@@ -746,6 +744,10 @@ def _append_household_link(
             "matched_members": shared,
         })
     payload["reasons"] = reasons
+    _require_household_review(review, payload)
+
+
+def _require_household_review(review: Review, payload: dict[str, Any]) -> None:
     review.final_status = _merge_statuses(review.final_status, "NEEDS_REVIEW")
     review.stage2_status = _merge_statuses(review.stage2_status, "NEEDS_REVIEW")
     payload["final_status"] = review.final_status
@@ -763,7 +765,16 @@ def _link_overlapping_households(app: Application, current_review: Review) -> No
         current_docs = list(s.exec(
             select(Document).where(Document.application_id == app.id)
         ).all())
-        current_members = qualification_members([document_fact(d) for d in current_docs])
+        facts = [document_fact(d) for d in current_docs]
+        if missing_household_source(facts):
+            payload = dict(current_review.review_payload_json or {})
+            reasons = list(payload.get("reasons") or [])
+            warning = household_source_warning()
+            if not any(row.get("code") == warning["code"] for row in reasons):
+                reasons.append(warning)
+            _require_household_review(current_review, {**payload, "reasons": reasons})
+            return
+        current_members = qualification_members(facts)
         if not current_members:
             return
         candidates = list(s.exec(
@@ -880,6 +891,8 @@ def status(application_id: int) -> dict[str, Any]:
             select(Review).where(Review.application_id == application_id)
         ).first()
 
+    rejection = rejection_of(app, review)
+    rejected = program.code == JOB_PACKAGE and rejection is not None
     if app.status == STATUS_DRAFT:
         current = -1
     elif app.status == STATUS_DECIDED:
@@ -900,7 +913,8 @@ def status(application_id: int) -> dict[str, Any]:
         for c in list_consents(application_id)
     ]
 
-    steps = PROGRESS_STEPS_BY_PROGRAM.get(program.code, PROGRESS_STEPS)
+    # 취업지원의 마지막 단계는 지급이다. 반려 건은 진행표 대신 최종 반려 안내를 보낸다.
+    steps = [] if rejected else PROGRESS_STEPS_BY_PROGRAM.get(program.code, PROGRESS_STEPS)
     return {
         "application_no": app.application_no,
         "program_code": program.code,
@@ -914,7 +928,7 @@ def status(application_id: int) -> dict[str, Any]:
             {"label": label, "state": _step_state(i, current)}
             for i, label in enumerate(steps)
         ],
-        "result_notice": (
+        "result_notice": "" if rejected else (
             "선착순 사업입니다. 접수 순서대로 심사하며 예산 소진 시 조기 마감되고, "
             "선정 결과는 문자·전화로 개별 안내됩니다."
             if program.is_first_come
@@ -922,15 +936,15 @@ def status(application_id: int) -> dict[str, Any]:
             "최종 선정 여부만 결과발표 시 확인할 수 있습니다."
         ),
         # 선착순 순번과 보완 기한. 두배적금은 둘 다 None이다(점수제·보완 불가).
-        "first_come": _first_come(app, program),
-        "supplement": _supplement(app, program, review),
+        "first_come": None if rejected else _first_come(app, program),
+        "supplement": None if rejected else _supplement(app, program, review),
         "subsidy": (
-            subsidy_estimate(application_id) if program.has_subsidy_items else None
+            subsidy_estimate(application_id) if program.has_subsidy_items and not rejected else None
         ),
         "documents": [document_dict(d) for d in documents],
         "consents": consents,
         "call_center": program.call_center,
-        "rejection": rejection_of(app, review),
+        "rejection": rejection,
     }
 
 

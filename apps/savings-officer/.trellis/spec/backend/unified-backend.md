@@ -39,7 +39,7 @@ Functions:
 
 - One process and one database: this repository's `demo/demo.db` and `demo/storage/`. Nothing is copied between repositories.
 - Both frontends' Vite proxies send `/api` to `http://localhost:8000`. No frontend code changes for the linked run.
-- Access follows [Access control](./access-control.md): the applicant frontend carries the owner cookie (`Path=/api`) issued by `POST /api/applications`; the officer frontend logs in and carries `officer_session`. Browsers share localhost cookies across ports, so one browser may hold both; each guard reads only its own cookie.
+- Access follows [Access control](./access-control.md): the applicant frontend carries the owner cookie (`Path=/api`) issued by `POST /api/applications`; the officer frontend logs in and carries `savings_officer_session`. Browsers share localhost cookies across ports, so one browser may hold both; each guard reads only its own cookie.
 - Applicant responses follow [Applicant submission](./applicant-submission.md): document `status` is `UPLOADED` or `REUPLOAD_REQUIRED`; findings are the allowlisted FAIL entries only; no review notice, read value, detected type, `ocr_confidence`, eligibility blockers, self-check detail or threshold notes.
 - Stored outcomes keep the engine's values: `Document.stage1_status`, `Document.findings_json` and `Review` rows follow [Confirmed failure filtering](./failure-filtering.md) and are never rewritten for the applicant projection.
 - Officer responses do not use applicant projections. `api/officer.py` reads `checklist_for`, `list_documents`, `list_documents_bulk`, `load_application`, `subsidy_estimate` and `form_links`.

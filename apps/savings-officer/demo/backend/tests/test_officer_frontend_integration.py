@@ -71,10 +71,14 @@ const List = load('src/pages/officer/ApplicationList.tsx').default;
 const {createElement} = localRequire('react');
 const {renderToStaticMarkup} = localRequire('react-dom/server');
 const html = {};
+const exportIds = {};
 for (const queue of ['needs_review', 'pass', 'done', 'rejected']) {
-  html[queue] = renderToStaticMarkup(createElement(List, {rows, role, initialQueue: queue, onOpen: () => {}}));
+  html[queue] = renderToStaticMarkup(createElement(List, {
+    rows, role, initialQueue: queue, onOpen: () => {},
+    renderListAction: shown => { exportIds[queue] = shown.map(row => row.application_id); return null; },
+  }));
 }
-process.stdout.write(JSON.stringify({queues: rows.map(model.queueOf), counts: model.queueCounts(rows), html}));
+process.stdout.write(JSON.stringify({queues: rows.map(model.queueOf), counts: model.queueCounts(rows), html, exportIds}));
 """
     completed = subprocess.run(["node", "-e", script], cwd=frontend,
                                input=json.dumps({"rows": rows, "role": body["role"]}),
@@ -82,6 +86,7 @@ process.stdout.write(JSON.stringify({queues: rows.map(model.queueOf), counts: mo
     rendered = json.loads(completed.stdout)
     pass_id = seeded["applications"]["pass"]["application_id"]
     review_id = seeded["applications"]["needs-review"]["application_id"]
+    assert rendered["exportIds"] == {"needs_review": [review_id], "pass": [pass_id], "done": [], "rejected": []}
     queue_of = {row["application_id"]: queue for row, queue in zip(rows, rendered["queues"])}
     assert queue_of[pass_id] == "pass"
     assert queue_of[review_id] == "needs_review"

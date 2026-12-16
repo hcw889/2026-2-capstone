@@ -39,7 +39,7 @@ def test_reused_document_id_between_access_check_and_lookup_does_not_serve_anoth
     first = new_app(client)
     mine = _post(client, first, _pdf("SYNTHETIC APPLICANT A"), "FAKE-a.pdf")
     other = new_app(client)
-    client.cookies.delete(f"applicant_access_{other}")          # 이 브라우저는 A의 쿠키만 가진다
+    client.cookies.delete(f"savings_access_{other}")          # 이 브라우저는 A의 쿠키만 가진다
     _applicant_only(client)
     with models.get_session() as session:
         assert max(row.id for row in session.exec(select(models.Document)).all()) == mine  # 번호 재사용 조건
@@ -93,7 +93,7 @@ def test_officer_still_opens_any_original(client, monkeypatch):
     aid = new_app(client)
     content = _pdf("SYNTHETIC OFFICER VIEW")
     document = _post(client, aid, content, "FAKE-officer.pdf")
-    client.cookies.delete(f"applicant_access_{aid}")
+    client.cookies.delete(f"savings_access_{aid}")
     authenticate_officer(client, monkeypatch)
     response = client.get(f"/api/files/{document}")
     assert response.status_code == 200 and response.content == content

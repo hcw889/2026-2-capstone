@@ -602,10 +602,10 @@ def test_form_files_and_paper_flow(client, tmp: Path) -> None:
         check_true("부분 작성 서식에는 저장한 값 포함", "부분 입력 주소" in partial_form1_text)
         check_true("부분 작성 서식에 입력하지 않은 연락처는 없음", "010-0000-0000" not in partial_form1_text)
         other_id = client.post("/api/applications", json={"program_code": DOUBLE_SAVINGS}).json()["id"]
-        other_token = client.cookies.get(f"applicant_access_{other_id}")
+        other_token = client.cookies.get(f"savings_access_{other_id}")
         denied_archive = client.get(
             f"/api/applications/{app_id}/forms/files/written.pdf",
-            headers={"cookie": f"applicant_access_{app_id}={other_token}"},
+            headers={"cookie": f"savings_access_{app_id}={other_token}"},
         )
         check("다른 신청자 토큰으로 작성본 PDF 접근 거부", denied_archive.status_code, 403)
 

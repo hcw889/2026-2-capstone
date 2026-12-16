@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react'
 import { requestApplicantLeave } from '../../lib/applicant-navigation.ts'
 import { routeUrl } from '../../navigation-url.ts'
 import logo from '../../assets/brand/jbyouthhub-logo.png'
+import ResumeApplication from './ResumeApplication.tsx'
 import ApplyFlow from './ApplyFlow.tsx'
 import GenericProgramFlow from './GenericProgramFlow.tsx'
 import { genericPostingId } from '../../lib/program-route.ts'
@@ -51,7 +52,7 @@ export default function ApplicantApp() {
     window.scrollTo({ top: 0 })
   }
 
-  const content = route.screen === 'program-flow' ? <GenericProgramFlow key={route.id} postingId={route.id} headerHost={headerHost} /> : route.screen === 'flow' ? <ApplyFlow headerHost={headerHost} /> : route.screen === 'info' ? (
+  const content = route.screen === 'program-flow' ? <GenericProgramFlow key={route.id} postingId={route.id} headerHost={headerHost} /> : route.screen === 'flow' ? <ResumeApplication title="전북청년 취업지원패키지"><ApplyFlow headerHost={headerHost} /></ResumeApplication> : route.screen === 'info' ? (
       <ProgramInfo
         key={route.id}
         postingId={route.id}
@@ -77,7 +78,10 @@ export default function ApplicantApp() {
           <button type="button" className="shell__home" onClick={() => requestApplicantLeave(() => go({ screen: 'finder' }, '/'))} aria-label="사업 찾기로 이동">
             <img className="shell__logo" src={logo} alt="전북지역거점 청년지원센터 전북청년허브센터" />
           </button>
-          <div className="shell__tools" ref={setHeaderHost} />
+          <div className="shell__tools" ref={setHeaderHost}>
+            {route.screen === 'finder' && <button type="button" className="btn btn--small"
+              onClick={() => go({ screen: 'flow' }, '/apply/mypage')}>취업지원 마이페이지</button>}
+          </div>
         </div>
       </header>
       <main id="main" className="shell-main" tabIndex={-1}>{content}</main>

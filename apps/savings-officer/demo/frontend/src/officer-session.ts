@@ -1,5 +1,5 @@
 /**
- * 담당자 로그인 세션. 서버가 서명한 쿠키(`officer_session`, HttpOnly)를 브라우저가
+ * 담당자 로그인 세션. 서버가 서명한 쿠키(`savings_officer_session`, HttpOnly)를 브라우저가
  * 실어 보내므로 화면은 토큰을 읽거나 저장하지 않는다. 규격은
  * `.trellis/spec/frontend/officer-documents.md`(Officer login)와 `backend/access-control.md`.
  */

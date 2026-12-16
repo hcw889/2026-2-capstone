@@ -155,6 +155,14 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
 
   useEffect(() => { void reload() }, [reload])
 
+  // 다른 창에서 보완 제출을 마치고 목록으로 돌아오면 최신 상태를 보여 준다.
+  useEffect(() => {
+    if (open || showCriteria) return
+    const refresh = () => { void reload() }
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [open, showCriteria, reload])
+
   useEffect(() => {
     const path = showCriteria
       ? `${basePath}/criteria/${YOUTH_PROGRAM}`
@@ -287,7 +295,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
           applicationId={open.id}
           role={query.role}
           initialSlotKey={open.slot}
-          onBack={() => { if (confirmOfficerLeave()) setOpen(null) }}
+          onBack={() => { if (confirmOfficerLeave()) { setOpen(null); void reload() } }}
           onReject={() => { if (confirmOfficerLeave()) setOpen({ id: open.id, slot: open.slot, reject: true }) }}
           onDecided={reload}
         />

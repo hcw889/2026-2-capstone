@@ -38,7 +38,7 @@ def submitted(owner):
 def officer_client():
     client = TestClient(app)
     assert login(client).status_code == 200
-    assert [c.name for c in client.cookies.jar] == ['officer_session']
+    assert [c.name for c in client.cookies.jar] == ['savings_officer_session']
     return client
 
 
@@ -101,16 +101,16 @@ def test_only_current_officer_session_authorizes_officer_form(security, monkeypa
     elif actor == 'owner':
         client.cookies.update(security.cookies)
     elif actor == 'forged-session':
-        client.cookies.set('officer_session', 'synthetic-forged', path='/api')
+        client.cookies.set('savings_officer_session', 'synthetic-forged', path='/api')
     elif actor in {'expired', 'revoked'}:
         assert login(client).status_code == 200
         if actor == 'expired':
             now = officer_auth.time.time()
             monkeypatch.setattr(officer_auth.time, 'time', lambda: now + officer_auth.SESSION_SECONDS + 1)
         else:
-            token = client.cookies.get('officer_session')
+            token = client.cookies.get('savings_officer_session')
             assert client.post('/api/officer/logout').status_code == 200
-            client.cookies.set('officer_session', token, path='/api')
+            client.cookies.set('savings_officer_session', token, path='/api')
     response = client.get(f'/api/officer/applications/{aid}/forms/서식1.pdf?role=province',
                           headers={'Authorization': 'Bearer province'} if actor == 'forged-role' else {})
     assert response.status_code == 401

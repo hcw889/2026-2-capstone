@@ -96,8 +96,8 @@ def read_fake(tmp, name, words):
 def test_pages(tmp):
     req = abstract_slot()
     cases = {
-        "one": ([resident_words()], "PASS", None),
-        "two": ([resident_words("1/2"), resident_words("2/2", index=1)], "PASS", None),
+        "one": ([resident_words()], "NEEDS_REVIEW", "RESIDENT_ABSTRACT_MANUAL_REVIEW"),
+        "two": ([resident_words("1/2"), resident_words("2/2", index=1)], "NEEDS_REVIEW", "RESIDENT_ABSTRACT_MANUAL_REVIEW"),
         "missing": ([resident_words("1/2")], "FAIL", "PAGES_INCOMPLETE"),
         "unread": ([resident_words("읽기불가")], "NEEDS_REVIEW", "PAGES_UNREADABLE"),
         "duplicate-missing": ([resident_words("1/2"), resident_words("1/2")], "FAIL", "PAGES_INCOMPLETE"),
@@ -182,7 +182,9 @@ def test_uncertainty(complete):
         fields.pop(field)
         review("초본 " + field, check_document(req, replace(complete, fields=fields), identity=IDENTITY), "RESIDENT_APPLICANT_UNREADABLE")
     outside = DocRequirement("work_proof", DocType.FARM_BIZ_CERT, "농업경영체증명")
-    check("본인 항목 없는 종류는 범위 밖", check_document(outside, OcrResult(DocType.FARM_BIZ_CERT, 1.0), identity=IDENTITY).status, "PASS")
+    outside_result = check_document(outside, OcrResult(DocType.FARM_BIZ_CERT, 1.0), identity=IDENTITY)
+    check("본인 항목 없는 증빙은 원본만 확인", outside_result.codes, ["MANUAL_EVIDENCE_REVIEW"])
+    check("본인 항목 없는 증빙은 담당자 확인", outside_result.status, "NEEDS_REVIEW")
 
 
 def test_insurance(tmp):
@@ -211,7 +213,7 @@ def test_api(tmp):
         authenticate_officer(client)
         app_id = new_app(client)
         check("합성 본인 인증", identify(client, app_id, IDENTITY.name, IDENTITY.birth.isoformat()).status_code, 200)
-        for marker, status in (("1/1", "PASS"), ("1/2", "FAIL"), ("미판독", "NEEDS_REVIEW")):
+        for marker, status in (("1/1", "NEEDS_REVIEW"), ("1/2", "FAIL"), ("미판독", "NEEDS_REVIEW")):
             path = make_image_pdf(tmp / "synthetic-api-pages.pdf", pages=1)
             with patch.dict(os.environ, {ENGINE_ENV: "p18-synthetic"}), \
                     patch.dict(v2ocr.ENGINES, {"p18-synthetic": lambda png, size: resident_words(marker)}), path.open("rb") as stream:
@@ -290,7 +292,9 @@ def test_issue_date_labels():
         review("B6 발급일 미판독", check_document(req, ocr, declared_issue_date=date(2026, 11, 10)), "REQUIRED_FIELD_UNREADABLE")
     outside = DocRequirement("work_proof", DocType.FARM_BIZ_CERT, "농업경영체증명",
                              min_issue_date=date(2026, 3, 3), date_basis="none")
-    check("B6 날짜 검사 제외 서류", check_document(outside, OcrResult(DocType.FARM_BIZ_CERT, 1.0)).status, "PASS")
+    outside_result = check_document(outside, OcrResult(DocType.FARM_BIZ_CERT, 1.0))
+    check("B6 날짜 검사 제외 서류는 원본만 확인", outside_result.codes, ["MANUAL_EVIDENCE_REVIEW"])
+    check("B6 수동 증빙 상태", outside_result.status, "NEEDS_REVIEW")
 
 
 def main():

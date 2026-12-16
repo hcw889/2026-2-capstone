@@ -159,7 +159,7 @@ def test_owner_and_officer_can_stream_receipt_original_pdf_and_images(client, mo
     uploaded = attachment(client, aid, "photo_1_receipt", content, f"original.{kind}")
     assert uploaded.status_code == 200, uploaded.text
     url = uploaded.json()["file_url"]
-    for allowed_cookie in (f"applicant_access_{aid}", "officer_session"):
+    for allowed_cookie in (f"youth_access_{aid}", "youth_officer_session"):
         with closing(TestClient(app)) as allowed:
             for cookie in client.cookies.jar:
                 if cookie.name == allowed_cookie:
@@ -289,7 +289,7 @@ def test_receipt_lifecycle_preserves_auth_originals_and_existing_cas_decision_au
         assert outsider.get(f"/api/files/{receipt.id}").status_code == 403
     with closing(TestClient(app)) as officer:
         for cookie in client.cookies.jar:
-            if cookie.name == "officer_session":
+            if cookie.name == "youth_officer_session":
                 officer.cookies.set(cookie.name, cookie.value, path=cookie.path)
         detail = officer.get(f"/api/officer/applications/{aid}")
         assert detail.status_code == 200, detail.text
@@ -340,7 +340,7 @@ def test_other_document_fail_is_not_downgraded_by_manual_receipts(client, monkey
         application = session.get(models.Application, aid)
     current = review._run_review(application)
     assert current.final_status == current.stage1_status == "FAIL"
-    assert current.supplement_deadline is not None
+    assert current.supplement_deadline is None
     assert any(reason["code"] == RECEIPT_REVIEW_CODE for reason in current.review_payload_json["reasons"])
 
 

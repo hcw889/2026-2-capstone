@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field as PydanticField
 from sqlmodel import select
 
-from ..models import ProgramCriteriaVersion, get_session
+from ..models import ProgramCriteriaVersion, get_session, transactional_write
 from ..rules.criteria import (
     CRITERIA_SCHEMA_VERSION,
     default_criteria,
@@ -21,12 +21,14 @@ from ..rules.criteria import (
 )
 from ..rules.programs import PROGRAMS
 from ..rules.roles import ROLE_PROVINCE
+from .intake import public_period
 
 public_router = APIRouter(prefix="/api/programs", tags=["program criteria"])
 officer_router = APIRouter(prefix="/api/officer/programs", tags=["officer criteria"])
 
 
 class CriteriaUpdate(BaseModel):
+    version: int | None = PydanticField(default=None, ge=1)
     announcement_date: str
     application_period: list[str]
     application_period_2: list[str] | None = None
@@ -160,7 +162,8 @@ def _validated(body: CriteriaUpdate, code: str) -> dict[str, Any]:
 @public_router.get("/{code}/criteria")
 def applicant_criteria(code: str) -> dict[str, Any]:
     _program(code)
-    return public_criteria(latest(code))
+    data = public_criteria(latest(code))
+    return {**data, **public_period(code, data)}
 
 
 @officer_router.get("/{code}/criteria")
@@ -178,12 +181,15 @@ def get_officer_criteria(code: str, role: str = Query(...)) -> dict[str, Any]:
 
 
 @officer_router.put("/{code}/criteria")
+@transactional_write
 def update_criteria(code: str, body: CriteriaUpdate, role: str = Query(...)) -> dict[str, Any]:
     _program(code)
     if role != ROLE_PROVINCE:
         raise HTTPException(403, "시·도 담당자만 심사 기준을 변경할 수 있습니다.")
     criteria = _validated(body, code)
     current = latest(code)
+    if body.version is not None and body.version != current.version:
+        raise HTTPException(409, "심사 기준이 변경되었습니다. 최신 설정을 다시 확인해 주세요.")
     row = ProgramCriteriaVersion(
         program_code=code,
         version=current.version + 1,

@@ -1172,7 +1172,9 @@ export default function DocumentUpload({ applicationId, onProgress, onBusyChange
   const formBlockers = blockers.filter((blocker) => blocker.goto !== 'upload')
   const uploadBlockers = blockers.filter((blocker) => blocker.goto === 'upload')
   const contextLocked = queueBusy || busyScope === 'work-context'
-  const nextBlocked = !(readiness?.can_submit || readiness?.already_submitted) || pageBusy || !!submitError || readinessFailed
+  // Even outside intake hours the owner may review a completed draft. Only the final action submits it.
+  const reviewOnly = readiness?.intake_message && blockers.length === 0
+  const nextBlocked = !(readiness?.can_submit || readiness?.already_submitted || reviewOnly) || pageBusy || !!submitError || readinessFailed
 
   const blockerRows = (rows: Blocker[]) => (
     <ul className="dupload__blocker-list">

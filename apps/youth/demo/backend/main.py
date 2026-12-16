@@ -30,9 +30,10 @@ from .api import (
     draft_messages,
     review,
     subsidy,
+    supplements,
 )
 from . import ocr_gate, upload_journal
-from .api import common
+from .api import common, resume
 from .engine_adapter import apply_runtime_overrides
 from .models import init_db
 from .generic_access import GenericApplicantAccess
@@ -105,11 +106,13 @@ app.add_middleware(OfficerAccess)
 app.include_router(officer_auth_router)
 
 app.include_router(applications.router)
+app.include_router(resume.router)
 app.include_router(criteria.public_router)
 app.include_router(criteria.officer_router)
 app.include_router(documents.router)
 # 취업지원패키지 지원 항목 선택 + 실비 계산(P5). 사업이 두 개가 되는 지점이다.
 app.include_router(subsidy.router)
+app.include_router(supplements.router)
 app.include_router(review.router)
 # 작성 서식 PDF 내보내기(P7, 선택). 여기도 inline 으로만 나간다.
 app.include_router(forms.router)

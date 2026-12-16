@@ -23,8 +23,10 @@ for app in "$OFFICER" "$YOUTH"; do
   if [ ! -f "$app/.env" ]; then
     # 합성 개발용 비밀값을 새로 만든다. 저장소에는 올리지 않는다(.gitignore). 운영 값이 아니다.
     pw=$("$app/.venv/bin/python" -c 'import secrets; print(secrets.token_urlsafe(12))')
+    center_pw=$("$app/.venv/bin/python" -c 'import secrets; print(secrets.token_urlsafe(18))')
     secret=$("$app/.venv/bin/python" -c 'import secrets; print(secrets.token_urlsafe(48))')
     sed -e "s|^OFFICER_PASSWORD=.*|OFFICER_PASSWORD=$pw|" -e "s|^OFFICER_SESSION_SECRET=.*|OFFICER_SESSION_SECRET=$secret|" \
+        -e "s|^CENTER_ADMIN_PASSWORD=.*|CENTER_ADMIN_PASSWORD=$center_pw|" \
         -e "s|^JBAI_ALLOW_REAL_DOCS=.*|JBAI_ALLOW_REAL_DOCS=false|" "$app/.env.example" > "$app/.env"
     chmod 600 "$app/.env"
     print "   $app/.env 생성 (담당자 비밀번호 = 그 파일의 OFFICER_PASSWORD)"

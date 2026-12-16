@@ -20,7 +20,9 @@ export function SupplementStatus({ supplement, policy }: { supplement: OfficerSu
       <strong>{text}</strong>
       {supplement?.notice && <p>{supplement.notice}</p>}
       {supplement?.targets && supplement.targets.length > 0 && <ul className="supplement-status__targets">
-        {supplement.targets.map((target) => <li key={target.slot_key}><b>{target.label}</b> {target.reason}</li>)}
+        {supplement.targets.map((target) => <li key={target.slot_key}><b>{target.label}</b> {target.reason}{' '}
+          {target.file_url && <a href={target.file_url} target="_blank" rel="noopener noreferrer">보완 원본 보기</a>}
+        </li>)}
       </ul>}
     </div>
   </div>

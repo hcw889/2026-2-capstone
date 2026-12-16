@@ -171,7 +171,7 @@ def _add_app(
             expected_doc_type=str(DocType.NHIS_QUALIFICATION),
             file_path=f"/fake/{app_no}.pdf",
             file_format="pdf",
-            ocr_json={"confidence": .95, "fields": {"가구원목록": json.dumps(members, ensure_ascii=False)}},
+            ocr_json={"tier": "fixture", "confidence": .95, "fields": {"가구원목록": json.dumps(members, ensure_ascii=False)}},
             stage1_status="PASS",
         ))
         session.add(Review(
@@ -189,7 +189,7 @@ def _add_app(
 
 
 def test_overlapping_households_link_both_applications(tmp: Path) -> None:
-    print("\n[2] 같은 사업·연도 가구원 중복은 양쪽 재검토로 연결")
+    print("\n[2] 같은 사업·연도 가구원 중복은 새 심사에 기록하고 기존 판단은 보존")
     first_members = [
         {"성명": "가상공통인물", "생년월일": "1980-01-02"},
         {"성명": "가상첫번째", "생년월일": "2000-02-03"},
@@ -221,7 +221,7 @@ def test_overlapping_households_link_both_applications(tmp: Path) -> None:
     previous_payload = _review_payload(previous.id or 0)
     current_links = current_review.review_payload_json["related_applications"]
     check("성명만 같고 생년월일이 다르면 연결 안 함", [row["application_no"] for row in current_links], ["P13-A"])
-    check("양쪽 신청서 링크 상호 참조", current_links[0]["application_no"], "P13-A")
+    check("새 심사에서 기존 신청 번호 참조", [row.get("application_id") for row in current_links], [previous.id])
     check("기존 심사 payload 불변", previous_payload.get("related_applications", []), [])
     check("겹친 가구원만 근거에 포함", current_review.review_payload_json["household_overlap_details"][0]["members"], [first_members[0]])
     check("주소는 비교 근거에 포함 안 됨", "주소" in json.dumps(current_review.review_payload_json, ensure_ascii=False), False)
