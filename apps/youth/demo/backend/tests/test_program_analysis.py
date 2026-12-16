@@ -13,6 +13,7 @@ from demo.backend.ocr.base import OcrResult
 from demo.backend.rules.doc_types import DocType
 from demo.backend.tests.test_generic_programs import client, fill, pdf, start, TODAY
 from demo.backend.tests.test_notice_analysis import public_pdf
+from demo.backend.tests.test_portal_uploads import assert_upload_status
 
 
 @pytest.fixture(autouse=True)
@@ -263,7 +264,7 @@ def test_manual_unknown_document_is_review_only_and_required_flag_is_preserved(c
     uploaded = client.post(f'/api/applications/{row["id"]}/documents', data={'slot_key': req['slot_key']},
         files={'file': ('any-name.pdf', pdf(), 'application/pdf')})
     assert uploaded.status_code == 200, uploaded.text
-    assert uploaded.json()['status'] == 'NEEDS_REVIEW'
+    assert_upload_status(uploaded.json(), 'NEEDS_REVIEW')
     assert reader_calls == []
     assert client.post(f'/api/applications/{row["id"]}/submit').status_code == 200
 

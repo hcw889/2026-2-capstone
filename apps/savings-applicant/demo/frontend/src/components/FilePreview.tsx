@@ -2,11 +2,12 @@
  * 올린 파일 크게 보기 — 업로드한 서류나 서명 파일을 눌렀을 때 뜨는 대화상자.
  *
  * PDF는 쪽을 세로로 이어 그리고(pdf.js), 이미지는 그대로 띄운다.
- * 확대·축소만 둔다. 저장 버튼은 두지 않는다 (원본 저장 경로를 만들지 않는 원칙).
+ * 확대·축소만 둔다. 올린 서류의 다운로드는 목록의 DownloadLink가 맡는다.
  */
 
 import { useState } from 'react'
 
+import type { PreviewKind } from '../lib/preview-kind.ts'
 import Icon from './Icon.tsx'
 import Modal from './Modal.tsx'
 import PdfPages from './PdfPages.tsx'
@@ -23,8 +24,6 @@ function initialStep(): number {
   const fitting = WIDTHS.findLastIndex((width) => width <= room)
   return Math.max(0, fitting)
 }
-
-export type PreviewKind = 'pdf' | 'image'
 
 interface Props {
   url: string

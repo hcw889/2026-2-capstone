@@ -131,9 +131,11 @@ def test_actual_selected_receipt_slots_keep_originals_without_ocr(client, monkey
         response = attachment(client, aid, slot, content, f"arbitrary-name.{kind}")
         assert response.status_code == 200, response.text
         body = response.json()
-        assert body["status"] == "NEEDS_REVIEW" and body["detected_doc_type"] is None
-        assert body["extracted"] == {} and [f["code"] for f in body["findings"]] == [RECEIPT_REVIEW_CODE]
+        assert body["status"] == "UPLOADED" and body["findings"] == []
+        assert not {"detected_doc_type", "extracted"} & set(body)
         row = receipt_document(aid, slot)
+        assert row.stage1_status == "NEEDS_REVIEW" and row.doc_type is None
+        assert [f["code"] for f in row.findings_json] == [RECEIPT_REVIEW_CODE]
         assert row.ocr_json == {"tier": RECEIPT_REVIEW_TIER, "fields": {}, "bboxes": {}}
         assert client.get(body["file_url"]).content == content
         assert (common.STORAGE.parent / row.file_path).read_bytes() == content
@@ -266,9 +268,7 @@ def test_receipt_lifecycle_preserves_auth_originals_and_existing_cas_decision_au
     monkeypatch.setattr(review, "run_pipeline", pipeline)
     final_check = client.get(f"/api/applications/{aid}/final-check").json()
     assert final_check["can_submit"]
-    assert any("결제영수증" in warning and "담당자 확인 대상" in warning
-               for warning in final_check["warnings"])
-    assert not any("더 선명한 파일" in warning for warning in final_check["warnings"])
+    assert not any("담당자" in warning or "영수증" in warning for warning in final_check["warnings"])
     response = client.post(f"/api/applications/{aid}/submit")
     assert response.status_code == 200, response.text
     assert seen

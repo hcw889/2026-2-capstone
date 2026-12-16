@@ -2,7 +2,7 @@
  * 마이페이지 (계획서 3.1절 [7]).
  *
  *   · 진행 상태 5단계: 접수 → 서류검토 → 자격심사 → 선정심사 → 결과발표
- *   · 올린 서류와 확인된 내용 재확인
+ *   · 올린 서류의 상태, 미리보기와 다운로드 (자동 판독 내용은 보이지 않는다)
  *   · 동의 이력 (수기 서명 없이도 '누가 언제 무엇에 동의했는지'가 남는다)
  *
  * 주의: **심사 점수를 표시하지 않는다** (R5.3 / 공고문 "평가결과는 공개하지 않음").
@@ -15,17 +15,16 @@
 import { useEffect, useState } from 'react'
 
 import { fetchStatus, type ApplicationStatus } from '../../api.ts'
+import DownloadLink from '../../components/DownloadLink.tsx'
 import FileLink from '../../components/FileLink.tsx'
 import Icon from '../../components/Icon.tsx'
 import Notice from '../../components/Notice.tsx'
 import PhoneLink from '../../components/PhoneLink.tsx'
 import StatusBadge from '../../components/StatusBadge.tsx'
-import DocumentReviewNotices from '../../components/DocumentReviewNotices.tsx'
-import { UPLOADED_REVIEW_NOTE } from '../../lib/document-status.ts'
 import { Skeleton, SkeletonLine } from '../../components/Skeleton.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import { friendlyError } from '../../lib/error-copy.ts'
-import { formatDate, formatDateTime } from '../../lib/format.ts'
+import { formatDateTime } from '../../lib/format.ts'
 import './my-page.css'
 
 const LOAD_ERROR_COPY = '신청 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
@@ -172,7 +171,6 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
 
           <section className="card mypage__section" aria-labelledby="mypage-docs-title">
             <h3 id="mypage-docs-title">{draft ? '올린 서류' : '제출한 서류'}</h3>
-            {data.documents.length > 0 && <p className="mypage__note">{UPLOADED_REVIEW_NOTE}</p>}
             {data.documents.length === 0 ? (
               <p className="mypage__empty">아직 올린 서류가 없습니다.</p>
             ) : (
@@ -182,35 +180,22 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
                     <th scope="col">파일</th>
                     <th scope="col">서류 종류</th>
                     <th scope="col">상태</th>
-                    <th scope="col">자동으로 읽은 내용</th>
+                    <th scope="col">다운로드</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.documents.map((doc) => {
-                    const extracted = Object.entries(doc.extracted)
                     return (
                       <tr key={doc.document_id}>
                         <td data-label="파일">
                           <FileLink url={doc.file_url} name={doc.file_name} format={doc.file_format} />
                         </td>
-                        <td data-label="서류 종류">{doc.detected_doc_type ?? '확인 전'}</td>
+                        <td data-label="서류 종류">{doc.expected_doc_type ?? '-'}</td>
                         <td data-label="상태">
                           <StatusBadge status={doc.status ?? 'UPLOADED'} />
-                          <DocumentReviewNotices document={doc} submitted={!draft} />
                         </td>
-                        <td data-label="자동으로 읽은 내용">
-                          {extracted.length > 0 ? (
-                            <dl className="dl-inline">
-                              {extracted.map(([term, value]) => (
-                                <div key={term}>
-                                  <dt>{term}</dt>
-                                  <dd>{formatDate(value)}</dd>
-                                </div>
-                              ))}
-                            </dl>
-                          ) : (
-                            <span className="mypage__none">없음</span>
-                          )}
+                        <td data-label="다운로드">
+                          <DownloadLink url={doc.file_url} name={doc.file_name} />
                         </td>
                       </tr>
                     )

@@ -122,9 +122,11 @@ def test_interview_linking(client) -> None:
 
 
 def check_manual_receipt(label: str, result: dict) -> None:
-    check(label + " 수동 검토", result["status"], "NEEDS_REVIEW")
-    check(label + " 자동 추출 없음", result["extracted"], {})
-    check(label + " 수동 검토 사유", [f["code"] for f in result["findings"]], ["RECEIPT_MANUAL_REVIEW"])
+    row = p5.stored_row(result)
+    check(label + " 수동 검토 (저장 원판정)", row.stage1_status, "NEEDS_REVIEW")
+    check(label + " 자동 추출 없음", row.ocr_json["fields"], {})
+    check(label + " 수동 검토 사유", [f["code"] for f in row.findings_json], ["RECEIPT_MANUAL_REVIEW"])
+    check(label + " 신청자에게는 업로드됨만", (result["status"], result["findings"]), ("UPLOADED", []))
 
 
 def test_receipt_amounts(client) -> None:

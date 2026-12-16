@@ -7,6 +7,7 @@ from demo.backend.api import documents
 from demo.backend.ocr.base import OcrResult
 from demo.backend.rules.doc_types import DocType
 from demo.backend.tests.test_generic_programs import client, fill, pdf, publish, start, TODAY
+from demo.backend.tests.test_portal_uploads import assert_upload_status
 
 
 def test_owner_cannot_remove_or_replace_submitted_passing_evidence(client, monkeypatch):
@@ -22,7 +23,7 @@ def test_owner_cannot_remove_or_replace_submitted_passing_evidence(client, monke
                            files={'file': ('FAKE-photo.pdf', source, 'application/pdf')})
     assert response.status_code == 200, response.text
     uploaded = response.json()
-    assert uploaded['status'] == 'PASS'
+    assert_upload_status(uploaded, 'PASS')
     assert client.post(base + '/submit').status_code == 200
     with models.get_session() as session:
         review = session.exec(select(models.Review).where(models.Review.application_id == row['id'])).one()

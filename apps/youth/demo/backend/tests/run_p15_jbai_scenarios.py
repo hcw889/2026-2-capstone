@@ -35,7 +35,7 @@ from .run_p8_localocr_scenarios import (
     make_image_pdf,
     make_text_pdf,
 )
-from .run_p9_identity_scenarios import identify, new_app
+from .run_p9_identity_scenarios import identify, new_app, stored_row
 from ..engine_adapter import apply_runtime_overrides
 from ..ocr import read_document
 from ..ocr import jbai as jbai_adapter
@@ -440,7 +440,7 @@ def test_api_privacy_cache_and_views(client, tmp: Path) -> None:
         check("(마) 같은 파일 두 번 → 전북AI 호출 횟수", counts, [2 * len(pages), 0])
         check("업로드 응답", [r.status_code for r in responses], [200, 200])
         doc = responses[-1].json()
-        check("판정(캐시 결과로도 같은 규칙: 전북AI 초본은 이력 끝 미확인 → 확인필요)", doc["status"], "NEEDS_REVIEW")
+        check("판정(캐시 결과로도 같은 규칙: 전북AI 초본은 이력 끝 미확인 → 확인필요)", stored_row(doc).stage1_status, "NEEDS_REVIEW")
 
         listed = client.get(f"/api/applications/{app_id}/documents").text
         checklist = client.get(f"/api/applications/{app_id}/required-documents").text
@@ -537,7 +537,7 @@ def test_api_privacy_cache_and_views(client, tmp: Path) -> None:
                               files={"file": (pdf.name, fh, "application/pdf")},
                               data={"slot_key": "resident_abstract", "declared_issue_date": "2026-11-10"})
         check("네트워크 끊김에도 업로드 응답", res.status_code, 200)
-        check("로컬 OCR 결과로 판정", res.json()["status"], "PASS")
+        check("로컬 OCR 결과로 판정", stored_row(res.json()).stage1_status, "PASS")
         check_true("신청자 응답에 대체 사유 없음", "전북AI" not in res.text and "jbai" not in res.text)
         view = _document_view(list_documents(other)[0], {"resident_abstract": "주민등록초본"})
         check("담당자 화면 엔진·대체 사유",

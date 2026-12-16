@@ -14,7 +14,7 @@ from engine_v2.extractors import resident_abstract
 from engine_v2.schemas.models import DocType as V2Type
 from engine_v2.tests import fail_case_samples as sample
 from demo.backend.tests.test_portal_uploads import client, new_app, upload
-from demo.backend.tests.test_portal_uploads import assert_upload_status
+from demo.backend.tests.test_portal_uploads import assert_upload_status, stored_doc_type
 from demo.backend.tests.test_p2_resident_uploads import use_own_words
 
 
@@ -63,7 +63,7 @@ def test_actual_synthetic_image_upload_fails_with_certain_codes(client,tmp_path,
     assert_upload_status(data, "FAIL")
     assert expected in {f["code"] for f in data["findings"] if f["severity"]=="FAIL"}
     if kind=="tiny":
-        assert data["detected_doc_type"] is None
+        assert stored_doc_type(data) is None
         assert "PAGES_INCOMPLETE" in {f["code"] for f in data["findings"]}
         assert stored["engine"] == "own"
     else:

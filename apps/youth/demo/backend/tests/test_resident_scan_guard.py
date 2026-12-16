@@ -7,7 +7,7 @@ case 4 for a scanned abstract that stays FAIL). 11-30: every 초본 (text layer 
 RESIDENT_ABSTRACT_MANUAL_REVIEW (test_resident_auto_pass_hold.py); the scan guard itself still applies only to OCR reads.
 """
 from demo.backend import models
-from demo.backend.tests.test_portal_uploads import client, new_app, upload
+from demo.backend.tests.test_portal_uploads import assert_upload_status, client, new_app, upload
 from demo.backend.tests.test_p2_resident_uploads import image_pdf, use_own_words
 from demo.backend.tests.test_resident_slot_type_gate import TEXT_ABSTRACT, text_pdf
 from engine_v2.tests import p2_resident_samples as sample
@@ -28,7 +28,7 @@ def _upload_scan(client, tmp_path, monkeypatch):
 
 
 def _status(response, expected):
-    assert response["status"] == expected
+    assert_upload_status(response, expected)
 
 
 def test_complete_scanned_abstract_is_reviewed_only_because_of_the_guard(client, tmp_path, monkeypatch):

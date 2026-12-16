@@ -61,6 +61,19 @@ def _stored_ocr(document: dict[str, Any]) -> dict[str, Any]:
         return dict(row.ocr_json or {})
 
 
+def _stored(document: dict[str, Any]) -> dict[str, Any]:
+    """기대값(fixtures/expected)은 저장된 원판정이다. 신청자 응답은 두 상태만 보여 주므로 여기서 함께 확인한다."""
+    with models.get_session() as session:
+        row = session.get(models.Document, document["document_id"])
+    assert row is not None
+    failed = row.stage1_status == "FAIL"
+    assert document["status"] == ("REUPLOAD_REQUIRED" if failed else "UPLOADED")
+    assert bool(document["findings"]) == failed
+    assert not {"extracted", "detected_doc_type"} & set(document)
+    return {**document, "status": row.stage1_status, "detected_doc_type": row.doc_type,
+            "findings": row.findings_json or [], "extracted": (row.ocr_json or {}).get("fields") or {}}
+
+
 def check(name: str, actual: object, expected: object) -> None:
     global _passed
     if actual == expected:
@@ -247,7 +260,7 @@ def _upload(client, app_id: int, slot: str, filename: str, declared: str = "") -
             files={"file": (filename, fh, "application/pdf")},
             data={"slot_key": slot, "declared_issue_date": declared},
         )
-    return res.json()
+    return _stored(res.json())
 
 
 def _codes(doc: dict) -> list[str]:
@@ -401,7 +414,7 @@ def s2_perfect(client, app_id: int) -> dict[str, Any]:
 
     return {
         "application_no": body["application_no"],
-        "document_statuses": [d["status"] for d in documents],
+        "document_statuses": [_stored(d)["status"] for d in documents],
         "slowest_upload_ms": max(_stored_ocr(d).get("elapsed_ms", 0) for d in documents),
         "can_submit": final["can_submit"],
         "blockers": final["blockers"],
@@ -495,7 +508,7 @@ def s7_income_over(client) -> dict[str, Any]:
     status = client.get(f"/api/applications/{app_id}/status").json()
 
     return {
-        "documents_all_pass": all(d["status"] == "PASS" for d in final["documents"]),
+        "documents_all_pass": all(_stored(d)["status"] == "PASS" for d in final["documents"]),
         "submit_status_code":submitted.status_code,
         "eligibility_code":income["code"],
         "historical_review":review.review_payload_json.get("synthetic_historical_fixture") is True,
@@ -516,7 +529,7 @@ def s8_needs_review(client) -> dict[str, Any]:
     uploads = {**S2_UPLOADS, "resident_abstract": "S8_주민등록초본_저해상도.pdf"}
     app_id = _create_ds(client, name="박철수", uploads=uploads)
     documents = client.get(f"/api/applications/{app_id}/documents").json()
-    abstract = next(d for d in documents if d["slot_key"] == "resident_abstract")
+    abstract = _stored(next(d for d in documents if d["slot_key"] == "resident_abstract"))
 
     final = client.get(f"/api/applications/{app_id}/final-check").json()
     client.post(f"/api/applications/{app_id}/submit")

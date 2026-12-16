@@ -17,6 +17,7 @@ from demo.backend.api import applications,common,documents,files,forms,postings
 from demo.backend.main import app
 from demo.backend.ocr.base import OcrResult
 from demo.backend.rules.doc_types import DocType
+from demo.backend.tests.test_portal_uploads import assert_upload_status
 
 TODAY=date(2026,11,15)
 
@@ -111,7 +112,7 @@ def test_published_program_end_to_end_uses_snapshot_and_officer_pass_queue(clien
     upload=client.post(f'/api/applications/{row["id"]}/documents',data={'slot_key':'certificate_1_exam'},
         files={'file':('renamed.pdf',pdf(),'application/pdf')})
     assert upload.status_code==200,upload.text
-    assert upload.json()['status']=='PASS',upload.json()
+    assert_upload_status(upload.json(),'PASS')
     final=client.get(f'/api/applications/{row["id"]}/final-check')
     assert final.status_code==200 and final.json()['can_submit'],final.text
     assert final.json()['first_come'] is None and final.json()['subsidy'] is None
@@ -172,7 +173,7 @@ def test_unreadable_documents_route_to_review_and_bulk_approval_is_blocked(clien
     monkeypatch.setattr(documents,'read_document',lambda path,expected:OcrResult(tier='none'))
     upload=client.post(f'/api/applications/{row["id"]}/documents',data={'slot_key':'photo_1_photo'},files={'file':('same.pdf',pdf(),'application/pdf')})
     assert upload.status_code==200,upload.text
-    assert upload.json()['status']=='NEEDS_REVIEW',upload.json()
+    assert_upload_status(upload.json(),'NEEDS_REVIEW')
     result=client.post(f'/api/applications/{row["id"]}/submit')
     assert result.status_code==200,result.text
     officer=client.get('/api/officer/applications',params={'program':f'posting_{posting["id"]}','queue':'needs_check'}).json()
@@ -187,7 +188,7 @@ def test_confirmed_document_fail_remains_submission_blocker(client,monkeypatch):
     monkeypatch.setattr(documents,'read_document',lambda path,expected:OcrResult(detected_doc_type=DocType.RESIDENT_CERTIFICATE,
         confidence=.99,image_quality=1,issue_date=TODAY, fields={'발급일': TODAY.isoformat()},tier='synthetic'))
     upload=client.post(f'/api/applications/{row["id"]}/documents',data={'slot_key':'photo_1_photo'},files={'file':('photo.pdf',pdf(),'application/pdf')})
-    assert upload.json()['status']=='FAIL',upload.json()
+    assert_upload_status(upload.json(),'FAIL')
     assert not client.get(f'/api/applications/{row["id"]}/final-check').json()['can_submit']
     assert client.post(f'/api/applications/{row["id"]}/submit').status_code==400
 

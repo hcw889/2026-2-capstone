@@ -60,11 +60,11 @@ def test_officer_document_view_never_carries_a_storage_path_from_any_stored_key(
 
 def test_applicant_document_view_never_carries_a_storage_path():
     row = _legacy_row()
-    row.ocr_json["fields"]["성명"] = f"가상인 {POSIX}"                 # 신청자에게 보이는 판독값에 섞여 있어도
+    row.ocr_json["fields"]["성명"] = f"가상인 {POSIX}"                 # 판독값에 섞여 있어도
     row.uploaded_at = models.datetime(2026, 3, 3, 9, 0, 0)
     view = common.document_dict(row)
     assert _leaks(view) == [] and view["file_name"] == "FAKE.pdf"
-    assert "판독실패" not in view["extracted"] and "fallback_reason" not in repr(view)
+    assert "extracted" not in view and "fallback_reason" not in repr(view)
 
 
 def test_windows_style_stored_file_path_shows_only_the_file_name():

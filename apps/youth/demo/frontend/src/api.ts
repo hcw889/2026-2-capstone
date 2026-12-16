@@ -172,6 +172,9 @@ export interface Finding {
 
 export type DocStatus = 'PASS' | 'FAIL' | 'NEEDS_REVIEW'
 
+/** 신청자에게 공개하는 서류 상태. 담당자 확인 필요 여부와 자동 판독값은 서버가 보내지 않으며, UPLOADED는 적합 판정이 아니다. */
+export type ApplicantDocStatus = 'UPLOADED' | 'REUPLOAD_REQUIRED'
+
 export interface UploadedDocument {
   /** Missing on older cached metadata; destructive actions must first refresh. */
   document_version?: string
@@ -182,11 +185,9 @@ export interface UploadedDocument {
   /** 원본을 브라우저 안에서 여는 주소 (인라인 스트리밍) */
   file_url: string
   expected_doc_type: string | null
-  detected_doc_type: string | null
   declared_issue_date: string | null
-  status: DocStatus | null
+  status: ApplicantDocStatus | null
   findings: Finding[]
-  extracted: Record<string, string>
   page_index: number | null
   uploaded_at: string
 }

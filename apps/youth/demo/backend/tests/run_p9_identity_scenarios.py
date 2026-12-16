@@ -29,6 +29,7 @@ from pathlib import Path
 from .security_support import authenticate_officer
 
 from . import run_p4_scenarios as p4
+from .. import models
 from .scenario_support import complete_synthetic_work, seed_blocked_historical_review
 from .run_p8_localocr_scenarios import (
     fake_abstract_words,
@@ -50,6 +51,21 @@ def check(name: str, actual: object, expected: object) -> None:
     else:
         _failed.append(name)
         print(f"  [FAIL] {name}: 기대={expected!r} 실제={actual!r}")
+
+
+def check_document_status(name: str, document: dict, original_status: str) -> None:
+    """저장된 원판정과 신청자 공개 상태(업로드됨 / 다시 올려 주세요)를 함께 확인한다."""
+    with models.get_session() as session:
+        row = session.get(models.Document, document["document_id"])
+    check(name + " (저장 원판정)", row.stage1_status, original_status)
+    check(name + " (신청자 표시)", document["status"],
+          "REUPLOAD_REQUIRED" if original_status == "FAIL" else "UPLOADED")
+
+
+def stored_row(document: dict):
+    """판독값·판독 종류·담당자 확인 사유는 신청자 응답에 없다. 저장된 행에서 확인한다."""
+    with models.get_session() as session:
+        return session.get(models.Document, document["document_id"])
 
 
 def check_true(name: str, value: object) -> None:
@@ -78,7 +94,8 @@ def upload_abstract(client, app_id: int, tmp: Path, words: list, stem: str) -> d
 
 
 def codes(doc: dict) -> list[str]:
-    return [f["code"] for f in doc.get("findings", [])]
+    """저장된 판정 사유 코드. 담당자 확인 사유는 신청자 응답에 없다."""
+    return [f["code"] for f in stored_row(doc).findings_json or []]
 
 
 def upload_fixture(client, app_id: int, tmp: Path, stem: str, slot: str) -> dict:
@@ -116,23 +133,21 @@ def test_nhis_dependent_reconciliation(client, tmp: Path) -> None:
     own_doc = upload_fixture(
         client, own, tmp, "S2_건강보험료납부확인서_적합", "nhis_payment"
     )
-    check("본인 명의 납부확인서 → 통과", own_doc["status"], "PASS")
+    check_document_status("본인 명의 납부확인서 → 통과", own_doc, "PASS")
 
     dependent = new_app(client)
     identify(client, dependent, "김전북", "1999-01-01")
     first = upload_fixture(
         client, dependent, tmp, "P9_건강보험료납부확인서_부모명의", "nhis_payment"
     )
-    check("부모 명의 납부확인서만 → 확인필요", first["status"], "NEEDS_REVIEW")
+    check_document_status("부모 명의 납부확인서만 → 확인필요", first, "NEEDS_REVIEW")
     second = upload_fixture(
         client, dependent, tmp, "P9_건강보험자격확인서_부모명의_본인포함", "nhis_qualification"
     )
     docs = client.get(f"/api/applications/{dependent}/documents").json()
     by_slot = {doc["slot_key"]: doc for doc in docs}
-    check("같은 가입자 + 가구원 본인 → 납부확인서 통과",
-          by_slot["nhis_payment"]["status"], "PASS")
-    check("같은 가입자 + 가구원 본인 → 자격확인서 통과",
-          by_slot["nhis_qualification"]["status"], "PASS")
+    check_document_status("같은 가입자 + 가구원 본인 → 납부확인서 통과", by_slot["nhis_payment"], "PASS")
+    check_document_status("같은 가입자 + 가구원 본인 → 자격확인서 통과", by_slot["nhis_qualification"], "PASS")
     check_true("피부양자 판정 사유 코드 기록",
                "NHIS_DEPENDENT_INSURED_PERSON" in codes(by_slot["nhis_payment"]))
     check_applicant_name_hidden(client, dependent, parent, [first, second])
@@ -180,7 +195,7 @@ def test_nhis_dependent_reconciliation(client, tmp: Path) -> None:
     miss_upload = upload_fixture(
         client, missing_qual, tmp, "P9_건강보험료납부확인서_부모명의", "nhis_payment"
     )
-    check("자격확인서 없음 → 확인필요", miss_upload["status"], "NEEDS_REVIEW")
+    check_document_status("자격확인서 없음 → 확인필요", miss_upload, "NEEDS_REVIEW")
     check_applicant_name_hidden(client, missing_qual, parent, [miss_upload])
 
     absent_member = new_app(client)
@@ -192,8 +207,7 @@ def test_nhis_dependent_reconciliation(client, tmp: Path) -> None:
         client, absent_member, tmp, "P9_건강보험자격확인서_부모명의_본인미포함", "nhis_qualification"
     )
     absent_docs = client.get(f"/api/applications/{absent_member}/documents").json()
-    check("가구원 목록에 본인 없음 → 확인필요",
-          absent_docs[0]["status"], "NEEDS_REVIEW")
+    check_document_status("가구원 목록에 본인 없음 → 확인필요", absent_docs[0], "NEEDS_REVIEW")
     check_applicant_name_hidden(
         client, absent_member, parent, [absent_payment, absent_qualification]
     )
@@ -203,22 +217,21 @@ def test_nhis_dependent_reconciliation(client, tmp: Path) -> None:
     reverse_qualification = upload_fixture(
         client, reverse, tmp, "P9_건강보험자격확인서_부모명의_본인포함", "nhis_qualification"
     )
-    check("자격확인서 먼저 → 확인필요", reverse_qualification["status"], "NEEDS_REVIEW")
+    check_document_status("자격확인서 먼저 → 확인필요", reverse_qualification, "NEEDS_REVIEW")
     reverse_payment = upload_fixture(
         client, reverse, tmp, "P9_건강보험료납부확인서_부모명의", "nhis_payment"
     )
     reverse_docs = client.get(f"/api/applications/{reverse}/documents").json()
     reverse_by_slot = {doc["slot_key"]: doc for doc in reverse_docs}
     check("납부확인서 나중 → 두 서류 모두 통과",
-          [reverse_by_slot[k]["status"] for k in ("nhis_payment", "nhis_qualification")],
+          [stored_row(reverse_by_slot[k]).stage1_status for k in ("nhis_payment", "nhis_qualification")],
           ["PASS", "PASS"])
     deleted = client.delete(
         f"/api/applications/{reverse}/documents/{reverse_by_slot['nhis_qualification']['document_id']}"
     , headers=document_delete_headers(reverse_by_slot['nhis_qualification']['document_id']))
     check("자격확인서 삭제", deleted.status_code, 200)
     remaining = client.get(f"/api/applications/{reverse}/documents").json()
-    check("자격확인서 삭제 뒤 납부확인서 → 확인필요",
-          remaining[0]["status"], "NEEDS_REVIEW")
+    check_document_status("자격확인서 삭제 뒤 납부확인서 → 확인필요", remaining[0], "NEEDS_REVIEW")
     check_applicant_name_hidden(
         client, reverse, parent,
         [reverse_qualification, reverse_payment, deleted.json()],
@@ -227,7 +240,7 @@ def test_nhis_dependent_reconciliation(client, tmp: Path) -> None:
     parent_abstract = new_app(client)
     identify(client, parent_abstract, "이익산", "1998-05-05")
     abstract = upload_abstract(client, parent_abstract, tmp, fake_abstract_words(), "부모명의초본")
-    check("부모 명의 초본 → 기존과 같은 부적합", abstract["status"], "FAIL")
+    check_document_status("부모 명의 초본 → 기존과 같은 부적합", abstract, "FAIL")
 
 
 # ------------------------------------------------------------------ 시나리오
@@ -269,7 +282,7 @@ def test_matching(client, tmp: Path) -> None:
     own = new_app(client)
     identify(client, own, "김전북", "1999-01-01")
     doc = upload_abstract(client, own, tmp, fake_abstract_words(), "본인초본")
-    check("본인 초본 → 판정", doc["status"], "PASS")
+    check_document_status("본인 초본 → 판정", doc, "PASS")
 
     print("\n[3-1] 올린 서류 다시 보기")
     check_true("신청자 응답에 파일 주소", doc["file_url"].startswith("/api/files/"))
@@ -283,7 +296,7 @@ def test_matching(client, tmp: Path) -> None:
     other = new_app(client)
     identify(client, other, "이익산", "1998-05-05")
     doc = upload_abstract(client, other, tmp, fake_abstract_words(), "타인초본")
-    check("타인 초본 → 판정", doc["status"], "FAIL")
+    check_document_status("타인 초본 → 판정", doc, "FAIL")
     check_true("사유: IDENTITY_MISMATCH", "IDENTITY_MISMATCH" in codes(doc))
     msg = " ".join(f["message"] + f["how_to_fix"] for f in doc["findings"])
     check_true("안내에 서류 속 이름 미노출", "김전북" not in msg)
@@ -293,7 +306,7 @@ def test_matching(client, tmp: Path) -> None:
     namesake = new_app(client)
     identify(client, namesake, "김전북", "2000-02-02")
     doc = upload_abstract(client, namesake, tmp, fake_abstract_words(), "동명이인")
-    check("동명이인(생년월일 다름) → 판정", doc["status"], "FAIL")
+    check_document_status("동명이인(생년월일 다름) → 판정", doc, "FAIL")
     check_true("생년월일이 다른 신청인 안내",
                any(f["message"] == "본인이 직접 발급받은 초본이 아닙니다. 본인 명의로 발급받아 다시 올려 주세요."
                    for f in doc["findings"]))
@@ -307,7 +320,7 @@ def test_matching(client, tmp: Path) -> None:
             if w.text == "김전북":
                 w.text = "김전복"
     doc = upload_abstract(client, shaky, tmp, words, "오독초본")
-    check("판정", doc["status"], "NEEDS_REVIEW")
+    check_document_status("판정", doc, "NEEDS_REVIEW")
     check_true("사유: IDENTITY_UNCERTAIN", "IDENTITY_UNCERTAIN" in codes(doc))
     check_true("본인 서류 아님으로 단정 안 함", "IDENTITY_MISMATCH" not in codes(doc))
 
@@ -327,7 +340,7 @@ def test_samples_and_no_identity(client, tmp: Path) -> None:
                 files={"file": (filename, fh, "application/pdf")},
                 data={"slot_key": slot, "declared_issue_date": "2026-03-05"},
             ).json()
-        check(f"{slot} (홍길동 샘플) → 판정", doc["status"], "PASS")
+        check_document_status(f"{slot} (홍길동 샘플) → 판정", doc, "PASS")
 
     print("\n[5-1] 본인인증 이름이 시연 샘플과 다름 — 샘플도 본인 대조 대상")
     different = new_app(client)
@@ -340,13 +353,13 @@ def test_samples_and_no_identity(client, tmp: Path) -> None:
     )
     sample_docs = client.get(f"/api/applications/{different}/documents").json()
     check("시연 샘플의 명의가 인증 정보와 다르면 확인필요",
-          [doc["status"] for doc in sample_docs], ["NEEDS_REVIEW", "NEEDS_REVIEW"])
+          [stored_row(doc).stage1_status for doc in sample_docs], ["NEEDS_REVIEW", "NEEDS_REVIEW"])
     check_applicant_name_hidden(client, different, "홍길동", [payment, qualification])
 
     print("\n[6] 본인인증 없이 → 대조하지 않음")
     bare = new_app(client)
     doc = upload_abstract(client, bare, tmp, fake_abstract_words(), "미인증")
-    check("판정", doc["status"], "PASS")
+    check_document_status("판정", doc, "PASS")
 
 
 def test_officer_view(client, tmp: Path) -> None:
@@ -407,7 +420,6 @@ def test_insurance4_reader_privacy(client, tmp: Path) -> None:
     print("\n[9] 4대보험 가입내역 확인서 추출·종류 판별·주민번호 폐기")
     from engine_v2.tests.test_insurance_4 import synthetic_words
     from .run_p8_localocr_scenarios import install_fake_ocr, make_image_pdf
-    from .. import models
     from sqlmodel import select
 
     app_id = new_app(client)
@@ -424,13 +436,14 @@ def test_insurance4_reader_privacy(client, tmp: Path) -> None:
         )
     check("합성 서류 업로드", uploaded.status_code, 200)
     body = uploaded.json()
-    check("본문 종류 판별", body.get("detected_doc_type"), "4대보험가입내역확인서")
-    check("신청자 허용 필드 추출", body.get("extracted", {}).get("생년월일"), "1999-01-01")
+    check_true("신청자 응답에 판독값·판독 종류 없음", not {"extracted", "detected_doc_type"} & set(body))
     check_true("사업장명칭은 신청자 응답에 없음", "가상회사주식회사" not in json.dumps(body, ensure_ascii=False))
     raw = json.dumps(body, ensure_ascii=False)
     check_true("신청자 응답에 주민번호 뒷자리 없음", "123456" not in raw)
     with models.get_session() as session:
         saved = session.exec(select(models.Document).where(models.Document.application_id == app_id)).all()
+        check("본문 종류 판별", saved[0].doc_type, "4대보험가입내역확인서")
+        check("생년월일 추출", saved[0].ocr_json["fields"].get("생년월일"), "1999-01-01")
         saved_json = json.dumps([item.ocr_json for item in saved], ensure_ascii=False)
         check_true("DB OCR 결과에 주민번호 뒷자리 없음", "123456" not in saved_json)
         parsed = json.loads(saved[0].ocr_json["fields"]["가입내역"])
@@ -441,7 +454,7 @@ def test_insurance4_reader_privacy(client, tmp: Path) -> None:
     client.put(f"/api/applications/{other}/doc-context",
                json={"work_category": "직장가입자", "workplace_count": 1})
     wrong = upload_fixture(client, other, tmp, "S2_건강보험료납부확인서_적합", "work_proof")
-    check("다른 서류 종류 판별 유지", wrong.get("detected_doc_type"), "건강보험료납부확인서")
+    check("다른 서류 종류 판별 유지", stored_row(wrong).doc_type, "건강보험료납부확인서")
     check("다른 서류 안내는 한 건", len(wrong.get("findings", [])), 1)
     check_true("다른 서류 한 줄 오분류 안내", any("건강보험료 납부확인서" in finding.get("message", "")
                                                for finding in wrong.get("findings", [])))

@@ -7,10 +7,6 @@
 .dupload__progress-hint { display: block; color: var(--color-text-subtle); font-size: var(--fs-15); }
 .dslots { display: grid; gap: var(--sp-5); padding: 0; margin: 0; list-style: none; }
 .dslot { min-width: 0; scroll-margin-top: var(--sp-6); padding: var(--sp-6); border: 1px solid var(--color-border); border-radius: var(--radius-12); background: var(--color-surface); }
-/* 확인 완료 서류는 카드 전체를 초록으로 두르고 상태 표시를 키운다. */
-.dslot--pass { border-color: var(--success-50); background: var(--success-5); box-shadow: inset 4px 0 0 var(--success-50); }
-.dslot--pass .dslot__head-meta .badge--success { padding: 6px 14px; border-color: var(--success-60); background: var(--success-60); color: var(--color-text-on-primary); font-size: var(--fs-17); font-weight: var(--fw-bold); }
-.dslot--pass .dslot__action { border-top-color: var(--success-10); }
 .dslot__head { display: flex; align-items: start; justify-content: space-between; gap: var(--sp-4); }
 .dslot__title, .dslot__head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .dslot__label { font-size: var(--fs-19); font-weight: var(--fw-bold); }
@@ -37,14 +33,9 @@
 .dresult__body { flex: 1; min-width: 0; }
 .dresult__name { min-height: var(--control-sm); max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--color-text-brand); text-align: left; font: inherit; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
 .dresult__actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.dextract { display: grid; gap: var(--sp-2); margin: var(--sp-2) 0; font-size: var(--fs-15); }
-.dextract div { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.dextract dt { color: var(--color-text-subtle); }
-.dextract dd { margin: 0; }
-.dresult__detected, .dresult__meta, .dresult__automatic { color: var(--color-text-subtle); font-size: var(--fs-15); }
+.dresult__meta, .dresult__automatic { color: var(--color-text-subtle); font-size: var(--fs-15); }
 .dfinding { margin-top: var(--sp-3); font-size: var(--fs-15); }
 .dfinding__msg { margin: 0; color: var(--danger-60); font-weight: var(--fw-bold); }
-.dresult--needs_review .dfinding__msg { color: var(--warning-60); }
 .dfinding__fix { margin: var(--sp-1) 0 0; color: var(--color-text-subtle); }
 .dinfo__section + .dinfo__section { margin-top: var(--sp-5); }
 .dinfo__section p { margin: var(--sp-2) 0 0; }

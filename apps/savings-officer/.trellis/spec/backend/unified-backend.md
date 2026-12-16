@@ -40,7 +40,7 @@ Functions:
 - One process and one database: this repository's `demo/demo.db` and `demo/storage/`. Nothing is copied between repositories.
 - Both frontends' Vite proxies send `/api` to `http://localhost:8000`. No frontend code changes for the linked run.
 - Access follows [Access control](./access-control.md): the applicant frontend carries the owner cookie (`Path=/api`) issued by `POST /api/applications`; the officer frontend logs in and carries `officer_session`. Browsers share localhost cookies across ports, so one browser may hold both; each guard reads only its own cookie.
-- Applicant responses follow [Applicant submission](./applicant-submission.md): document `status` is `UPLOADED`, `REVIEW_REQUIRED` or `REUPLOAD_REQUIRED`; findings are the allowlisted FAIL entries only and `review_notices` use static public reading guidance; no `ocr_confidence`, eligibility blockers, self-check detail or threshold notes.
+- Applicant responses follow [Applicant submission](./applicant-submission.md): document `status` is `UPLOADED` or `REUPLOAD_REQUIRED`; findings are the allowlisted FAIL entries only; no review notice, read value, detected type, `ocr_confidence`, eligibility blockers, self-check detail or threshold notes.
 - Stored outcomes keep the engine's values: `Document.stage1_status`, `Document.findings_json` and `Review` rows follow [Confirmed failure filtering](./failure-filtering.md) and are never rewritten for the applicant projection.
 - Officer responses do not use applicant projections. `api/officer.py` reads `checklist_for`, `list_documents`, `list_documents_bulk`, `load_application`, `subsidy_estimate` and `form_links`.
 - A submitted application is visible to the officer immediately (`Application.status != draft`). An officer decision is stored in `Review` and shown by `GET /api/applications/{id}/status`.
@@ -61,7 +61,7 @@ Functions:
 
 ### 5. Good / Base / Bad Cases
 
-- Good: an applicant uploads a low-quality but readable resident abstract. The stored finding is `LOW_IMAGE_QUALITY` with `NEEDS_REVIEW`, the applicant sees safe `REVIEW_REQUIRED` reading guidance and can submit, and the officer list shows the application for checking.
+- Good: an applicant uploads a low-quality but readable resident abstract. The stored finding is `LOW_IMAGE_QUALITY` with `NEEDS_REVIEW`, the applicant sees `UPLOADED` and can submit, and the officer list shows the application for checking.
 - Base: only the officer frontend runs against this backend. Officer-only work is unchanged.
 - Bad: restoring `"status": d.stage1_status` in `document_dict` to make an officer-side test pass.
 

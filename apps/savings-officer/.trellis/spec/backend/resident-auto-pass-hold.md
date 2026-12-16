@@ -32,8 +32,8 @@
 - 확정 FAIL(발급일 이전·본인 불일치·쪽 누락 등)과 그 사유 — 그대로.
 - OCR·필드 추출 값, 신뢰도, 판독 계층·대체 사유 — 그대로(전입일 등은 담당자가 원본과 대조할 값으로 남는다).
 - 다른 서류의 판정, 스캔 안전장치(`SCAN_UNVERIFIED`)와 그 밖의 초본 검증.
-- 신청자 응답 범위: 두배적금 신청자 API는 FAIL 재제출 코드만 싣는다(`UPLOADED` 그대로). youth 신청자 API는 판정과
-  code·message·how_to_fix·link·severity만 싣고 `detail`은 직렬화하지 않는다.
+- 신청자 응답 범위: 두 신청자 API 모두 확정 부적합의 사유(code·message·how_to_fix·link·severity)만 싣고 `detail`은 직렬화하지
+  않는다. 보류된 초본은 다른 업로드와 같은 `UPLOADED`로만 보인다(youth는 2026-12-16부터).
 - 시험·시드 도구 전용 고정 판독(`tier == "fixture"`): 파일 내용을 읽지 않는 시험 대역이라 보류하지 않는다. 서버가 그 계층을
   켤 수 없다는 것은 `test_fixture_ocr_isolation`(CI 필수)이 지킨다. 본인 대조도 같은 이유로 fixture를 뺀다.
 - 이 변경 전에 판정해 DB에 저장된 행은 다시 판정하지 않는다(저장 판정 불변). 합성 개발 DB만 있다.

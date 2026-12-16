@@ -435,13 +435,14 @@ def test_insurance4_reader_privacy(client, tmp: Path) -> None:
         )
     check("합성 서류 업로드", uploaded.status_code, 200)
     body = uploaded.json()
-    check("본문 종류 판별", body.get("detected_doc_type"), "4대보험가입내역확인서")
-    check("신청자 허용 필드 추출", body.get("extracted", {}).get("생년월일"), "1999-01-01")
+    check_true("신청자 응답에 판독값·판독 종류 없음", not {"extracted", "detected_doc_type"} & set(body))
     check_true("사업장명칭은 신청자 응답에 없음", "가상회사주식회사" not in json.dumps(body, ensure_ascii=False))
     raw = json.dumps(body, ensure_ascii=False)
     check_true("신청자 응답에 주민번호 뒷자리 없음", "123456" not in raw)
     with models.get_session() as session:
         saved = session.exec(select(models.Document).where(models.Document.application_id == app_id)).all()
+        check("본문 종류 판별", saved[0].doc_type, "4대보험가입내역확인서")
+        check("생년월일 추출", saved[0].ocr_json["fields"].get("생년월일"), "1999-01-01")
         saved_json = json.dumps([item.ocr_json for item in saved], ensure_ascii=False)
         check_true("DB OCR 결과에 주민번호 뒷자리 없음", "123456" not in saved_json)
         parsed = json.loads(saved[0].ocr_json["fields"]["가입내역"])
@@ -452,7 +453,8 @@ def test_insurance4_reader_privacy(client, tmp: Path) -> None:
     client.put(f"/api/applications/{other}/doc-context",
                json={"work_category": "직장가입자", "workplace_count": 1})
     wrong = upload_fixture(client, other, tmp, "S2_건강보험료납부확인서_적합", "work_proof")
-    check("다른 서류 종류 판별 유지", wrong.get("detected_doc_type"), "건강보험료납부확인서")
+    with models.get_session() as session:
+        check("다른 서류 종류 판별 유지", session.get(models.Document, wrong["document_id"]).doc_type, "건강보험료납부확인서")
     check("다른 서류 안내는 한 건", len(wrong.get("findings", [])), 1)
     check_true("다른 서류 한 줄 오분류 안내", any("건강보험료 납부확인서" in finding.get("message", "")
                                                for finding in wrong.get("findings", [])))

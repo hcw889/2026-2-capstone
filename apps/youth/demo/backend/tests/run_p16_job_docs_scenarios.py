@@ -341,7 +341,9 @@ def test_job_upload_privacy(tmp: Path) -> None:
                     files={"file": (path.name, stream, content_type)},
                     data={"slot_key": "certificate_1_exam", "declared_issue_date": "2026-04-30"})
             check(f"합성 업로드 {path.name} HTTP", response.status_code, 200)
-            check(f"합성 업로드 {path.name} 판정", response.json().get("status"), expected)
+            check(f"합성 업로드 {path.name} 신청자 표시", response.json().get("status"), "REUPLOAD_REQUIRED" if expected == "FAIL" else "UPLOADED")
+            with models.get_session() as session:
+                check(f"합성 업로드 {path.name} 저장 원판정", session.get(models.Document, response.json()["document_id"]).stage1_status, expected)
             for label, output in (("업로드", response),
                                   ("목록", client.get(f"/api/applications/{app_id}/documents")),
                                   ("체크리스트", client.get(f"/api/applications/{app_id}/required-documents"))):

@@ -377,7 +377,6 @@
 }
 
 .dfile__notice { margin-top: var(--sp-1); }
-.dfile__extract { margin-top: 2px; }
 
 .dfile__actions {
   display: flex;

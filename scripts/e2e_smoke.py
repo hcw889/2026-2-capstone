@@ -8,7 +8,7 @@ usage (저장소 루트): apps/savings-officer/.venv/bin/python scripts/e2e_smok
        초본-스캔.png    기대 NEEDS_REVIEW (실제 own ONNX OCR, 스캔 안전장치)
      다른 신청(본인인증 나다른)에 같은 글자층 초본 → 기대 FAIL (IDENTITY_MISMATCH, 확정 FAIL 그대로)
   2. 저장된 판정·사유·판독 계층을 DB에서 읽기 전용으로 확인 (apps/<앱>/demo/demo.db)
-  3. 신청자 응답 범위: 두배적금은 UPLOADED/REUPLOAD_REQUIRED만, youth는 판정과 일반 안내만 — 담당자 근거(detail)는 없다
+  3. 신청자 응답 범위: 두 사업 모두 UPLOADED/REUPLOAD_REQUIRED만 — 판독값·담당자 확인 사유·담당자 근거(detail)는 없다
   4. 원본 접근: 소유 신청자 = 올린 파일과 같은 바이트, 다른 신청자·로그인 안 한 담당자 = 거부, 로그인한 담당자 = 같은 바이트
 합성 파일은 handoff/verification/make_upload_set.py로 .run/e2e-smoke/에 만든다. 마지막 줄 E2E_SMOKE_OK 또는 E2E_SMOKE_FAILED.
 """
@@ -108,11 +108,9 @@ def run(name: str, target: dict) -> None:
         findings_text = json.dumps(body.get("findings", []), ensure_ascii=False)
         check(all("detail" not in finding for finding in body.get("findings", [])), f"{file}: 신청자 응답에 담당자 근거 없음")
         check("D10" not in findings_text and "글자층" not in findings_text, f"{file}: 신청자 안내 문구에 안전장치 설명 없음")
-        if name == "savings":
-            check(body["status"] == "REVIEW_REQUIRED" and body["findings"] == [] and bool(body["review_notices"]),
-                  f"{file}: 두배적금 신청자 상태 {body['status']}")
-        else:
-            check(body["status"] == "NEEDS_REVIEW", f"{file}: youth 신청자 상태 {body['status']}")
+        check(body["status"] == "UPLOADED" and body["findings"] == []
+              and not {"review_notices", "extracted", "detected_doc_type"} & set(body),
+              f"{file}: 신청자 상태 {body['status']}, 판독값·확인 사유 없음")
     other, other_aid = new_application(base, program, "나다른")
     body = upload(other, other_aid, WORK / "초본-글자층.pdf")
     row = stored(app, body["document_id"])

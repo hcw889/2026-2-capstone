@@ -14,7 +14,7 @@
 
 | 노출면 | 규칙 |
 |---|---|
-| 신청자 응답(`api/common.document_dict`) | 판독값은 허용 목록만(`APPLICANT_VISIBLE_FIELDS`), 판정 사유는 code·message·how_to_fix·link·severity만. 파일은 이름(basename)과 `/api/files/<id>` 주소만. 결과 전체에 `without_storage_paths` |
+| 신청자 응답(`api/common.document_dict`) | 판독값은 싣지 않음, 판정 사유는 확정 부적합만 code·message·how_to_fix·link·severity만. 파일은 이름(basename)과 `/api/files/<id>` 주소만. 결과 전체에 `without_storage_paths` |
 | 신청자 응답의 본인인증 정보(두배적금) | `applicant_identity`: 서약 서명의 저장 위치 대신 `identity-pledge.<확장자>` (youth는 전부터 API 주소로 내보낸다) |
 | 담당자 응답(`api/officer._document_view`) | `판독실패`는 `without_open_error_text`(과거 문장 → 경로 없는 문장), 그 밖의 판독값·대체 사유·판정 사유는 `without_storage_paths` |
 | youth 담당자 서식 편집 응답 | `layout`에서 `template`(서식 파일 저장 위치)을 뺀다. 파일은 `file_url`로 연다 |

@@ -18,17 +18,17 @@ import {
   type SubmitResult,
 } from '../../api.ts'
 import ConfirmDialog from '../../components/ConfirmDialog.tsx'
-import FilePreview, { type PreviewKind } from '../../components/FilePreview.tsx'
+import DownloadLink from '../../components/DownloadLink.tsx'
+import FilePreview from '../../components/FilePreview.tsx'
 import Icon from '../../components/Icon.tsx'
 import Notice from '../../components/Notice.tsx'
 import { Skeleton, SkeletonCard, SkeletonLine } from '../../components/Skeleton.tsx'
 import Spinner from '../../components/Spinner.tsx'
 import StatusBadge from '../../components/StatusBadge.tsx'
-import DocumentReviewNotices from '../../components/DocumentReviewNotices.tsx'
-import { UPLOADED_REVIEW_NOTE } from '../../lib/document-status.ts'
 import useApplicantSubmission from '../../hooks/useApplicantSubmission.ts'
 import useBeforeUnload from '../../hooks/useBeforeUnload.ts'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
+import { previewKind, type PreviewKind } from '../../lib/preview-kind.ts'
 import { friendlyError } from '../../lib/error-copy.ts'
 import { mutationError } from '../../lib/applicant-mutation.ts'
 import './final-check.css'
@@ -46,10 +46,6 @@ interface Viewing {
   url: string
   name: string
   kind: PreviewKind
-}
-
-function previewKind(name: string): PreviewKind {
-  return /\.pdf$/i.test(name) ? 'pdf' : 'image'
 }
 
 export default function FinalCheck({ applicationId, onBack, onForms, onBeforeSubmit, onSubmitted, onBusyChange }: {
@@ -194,11 +190,10 @@ export default function FinalCheck({ applicationId, onBack, onForms, onBeforeSub
           <h3 id="fcheck-docs-title">제출 서류</h3>
           <span className="fcheck__count">{uploaded.length}건</span>
         </div>
-        {uploaded.length > 0 && <p className="fcheck__note">{UPLOADED_REVIEW_NOTE}</p>}
         {uploaded.length > 0 ? (
           <ul className="fcheck__list">
             {uploaded.map(({ item, doc }) => (
-              <li key={doc.document_id}>
+              <li key={doc.document_id} className="fcheck__document">
                 <button
                   type="button"
                   className="fcheck__item"
@@ -214,7 +209,7 @@ export default function FinalCheck({ applicationId, onBack, onForms, onBeforeSub
                   </span>
                   <span className="fcheck__open"><Icon name="eye" size={18} />미리보기</span>
                 </button>
-                <DocumentReviewNotices document={doc} />
+                <DownloadLink url={doc.file_url} name={doc.file_name} />
               </li>
             ))}
           </ul>

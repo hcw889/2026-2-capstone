@@ -488,7 +488,7 @@ def test_applicant_payload() -> None:
     print("\n[8] 신청자 응답 — 담당자용 판독값 미포함")
     from datetime import datetime
 
-    from ..api.common import APPLICANT_VISIBLE_FIELDS, document_dict
+    from ..api.common import document_dict
     from ..models import Document
 
     row = Document(
@@ -499,9 +499,8 @@ def test_applicant_payload() -> None:
             "현주소시도": "전북", "주소이력건수": "9", "판독검증": "9/9 통과", "건강보험료": "200000",
         }},
     )
-    shown = document_dict(row)["extracted"]
-    check("신청자에게 보이는 판독값", sorted(shown), ["발급일", "성명"])
-    check_true("허용 목록 밖의 값 없음", set(shown) <= set(APPLICANT_VISIBLE_FIELDS))
+    shown = document_dict(row)
+    check_true("신청자 응답에 판독값 없음", "extracted" not in shown and "김전북" not in str(shown))
 
 
 def main() -> int:

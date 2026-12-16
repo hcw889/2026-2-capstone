@@ -640,11 +640,15 @@ def test_inline_only(rec, detail) -> None:
 #: forms.py에는 신청자 본인 서식 API가 있고, 담당자 원본 파일 API(files.py)와 분리돼 있다.
 #: PdfFormsWorkspace와 스타일은 신청자 작성 서식 메뉴 전용이다.
 #: DocumentUpload에는 취업패키지 면접확인서 양식 메뉴가 있다.
+#: DownloadLink는 신청자가 자기가 올린 원본을 내려받는 링크다(DocumentUpload·MyPage에서만 쓴다).
+#: 담당자 화면이 이 파일들을 불러오면 _download_feature_imports가 막는다.
 APPLICANT_FORM_FILE_ALLOWLIST = {
     "backend/api/forms.py": "신청자 본인 서식 PDF/HWP 및 면접확인서 양식 API",
     "frontend/src/forms/PdfFormsWorkspace.tsx": "신청자 서식 작성·본인 보관용 메뉴",
     "frontend/src/forms/pdf-forms-workspace.css": "신청자 서식 메뉴 아이콘 스타일",
-    "frontend/src/pages/applicant/DocumentUpload.tsx": "신청자 면접확인서 양식 메뉴",
+    "frontend/src/pages/applicant/DocumentUpload.tsx": "신청자 면접확인서 양식 메뉴, 올린 원본 내려받기",
+    "frontend/src/pages/applicant/MyPage.tsx": "신청자 본인이 제출한 원본 내려받기",
+    "frontend/src/components/DownloadLink.tsx": "신청자 본인이 올린 원본 내려받기 링크",
 }
 
 FORBIDDEN_TOKENS = ("attachment", "download")
@@ -889,19 +893,12 @@ def test_applicant_still_blind(client, ids) -> None:
     print("\n[9] 담당자 화면이 생겨도 신청자 마이페이지에는 여전히 점수가 없다 (R5.3)")
     status = client.get(f"/api/applications/{ids['A']}/status").json()
     raw = json.dumps(status, ensure_ascii=False)
-    from ..rules.facts import parse_ymd
-    expected_birth=parse_ymd(BASE_FORM1["birth"]).isoformat()
     safe_status=json.loads(raw)
-    births=[]
+    check("신청자 응답에 판독값·판독 종류 없음",
+          [key for document in safe_status["documents"] for key in ("extracted", "detected_doc_type") if key in document], [])
+    # 판본 값(무작위 16진수)에는 우연히 99가 들 수 있어 뺀다. 나머지 모든 값은 그대로 검사한다.
     for document in safe_status["documents"]:
-        extracted=document.get("extracted") or {}
-        if "생년월일" in extracted:
-            births.append(extracted["생년월일"])
-            if extracted["생년월일"]==expected_birth:
-                extracted["생년월일"]="FAKE-VERIFIED-BIRTH"
-    check("공개 판독 생년월일은 합성 본인 값",births,[expected_birth])
-    # Exempt only the asserted applicant birth; preserve the old substring
-    # assertion across every other field, including embedded score text.
+        document["file_url"]=document["file_url"].replace(document.pop("document_version"),"VERSION")
     check("총점 숫자(99) 없음", "99" in json.dumps(safe_status,ensure_ascii=False), False)
     check("점수 키 없음", any(k in status for k in ("total_score", "score_json", "score_sheet")), False)
     check("담당자 메모 없음", "구비서류 5종" in raw, False)

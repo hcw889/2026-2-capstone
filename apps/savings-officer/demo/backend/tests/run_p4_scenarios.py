@@ -895,19 +895,12 @@ def test_applicant_still_blind(client, ids) -> None:
     print("\n[9] 담당자 화면이 생겨도 신청자 마이페이지에는 여전히 점수가 없다 (R5.3)")
     status = client.get(f"/api/applications/{ids['A']}/status").json()
     raw = json.dumps(status, ensure_ascii=False)
-    from ..rules.facts import parse_ymd
-    expected_birth=parse_ymd(BASE_FORM1["birth"]).isoformat()
     safe_status=json.loads(raw)
-    births=[]
+    check("신청자 응답에 판독값·판독 종류 없음",
+          [key for document in safe_status["documents"] for key in ("extracted", "detected_doc_type") if key in document], [])
+    # 판본 값(무작위 16진수)에는 우연히 99가 들 수 있어 뺀다. 나머지 모든 값은 그대로 검사한다.
     for document in safe_status["documents"]:
-        extracted=document.get("extracted") or {}
-        if "생년월일" in extracted:
-            births.append(extracted["생년월일"])
-            if extracted["생년월일"]==expected_birth:
-                extracted["생년월일"]="FAKE-VERIFIED-BIRTH"
-    check("공개 판독 생년월일은 합성 본인 값",births,[expected_birth])
-    # Exempt only the asserted applicant birth; preserve the old substring
-    # assertion across every other field, including embedded score text.
+        document["file_url"]=document["file_url"].replace(document.pop("document_version"),"VERSION")
     check("총점 숫자(99) 없음", "99" in json.dumps(safe_status,ensure_ascii=False), False)
     check("점수 키 없음", any(k in status for k in ("total_score", "score_json", "score_sheet")), False)
     check("담당자 메모 없음", "구비서류 5종" in raw, False)

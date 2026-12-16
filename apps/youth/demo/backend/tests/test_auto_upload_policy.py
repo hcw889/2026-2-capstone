@@ -77,14 +77,15 @@ def test_same_phase2_pdf_explicit_slot_reviews_quality_without_blocking_submissi
     response = client.post(base + '/documents', data={'slot_key': 'photo_1_photo'},
                            files={'file': ('FAKE-low-resolution.pdf', low_resolution_text_layer_pdf(), 'application/pdf')})
     assert response.status_code == 200, response.text
-    assert response.json()['status'] == 'NEEDS_REVIEW'
-    assert any(f['code'] == 'LOW_IMAGE_QUALITY' for f in response.json()['findings'])
+    # 담당자 확인 사유는 신청자 응답에 싣지 않고 저장된 행에만 남는다.
+    assert response.json()['status'] == 'UPLOADED' and response.json()['findings'] == []
     assert client.get(base + '/final-check').json()['can_submit']
     assert client.post(base + '/submit').status_code == 200
     with models.get_session() as session:
         row = session.exec(select(models.Document)).one()
         assert row.ocr_json['image_quality'] == .5
         assert row.stage1_status == 'NEEDS_REVIEW'
+        assert any(f['code'] == 'LOW_IMAGE_QUALITY' for f in row.findings_json)
         assert all(item.final_status != 'FAIL' for item in session.exec(select(models.Review)).all())
 
 

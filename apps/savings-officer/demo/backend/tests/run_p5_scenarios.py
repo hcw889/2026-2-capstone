@@ -397,6 +397,12 @@ def test_checklist_assembly(client) -> None:
 # ---------------------------------------------------------------- 5. 응시일 검증
 
 
+def _stored(document):
+    """판독값은 신청자 응답에 없다. 저장된 행에서 확인한다."""
+    with models.get_session() as session:
+        return session.get(models.Document, document["document_id"])
+
+
 def test_exam_date_required(client) -> None:
     print("\n[5] 응시확인서·성적표 — 응시일 표기가 없으면 부적합")
 
@@ -415,11 +421,11 @@ def test_exam_date_required(client) -> None:
 
     ok = _upload(client, app_id, "certificate_1_exam", "S10_응시확인서_적합.pdf")
     check_document_status('응시일 있는 응시확인서', ok, 'PASS')
-    check("응시일 판독", ok["extracted"].get("응시일"), "2026-03-22")
+    check("응시일 판독", _stored(ok).ocr_json["fields"].get("응시일"), "2026-03-22")
 
     transcript = _upload(client, app_id, "certificate_1_exam", "S10_성적표_적합.pdf")
     check_document_status('성적표도 같은 자리에 인정된다 (택1)', transcript, 'PASS')
-    check("판독된 서류", transcript["detected_doc_type"], "성적표")
+    check("판독된 서류", _stored(transcript).doc_type, "성적표")
 
     wrong = _upload(client, app_id, "certificate_1_exam", "S10_면접확인서_1회차.pdf")
     check_document_status('엉뚱한 서류는 여전히 부적합', wrong, 'FAIL')
@@ -428,7 +434,7 @@ def test_exam_date_required(client) -> None:
     print("\n  -- 결제영수증은 금액을 읽어 실비 계산의 근거로 남긴다")
     receipt = _upload(client, app_id, "certificate_1_receipt", "S10_결제영수증_응시료43000.pdf")
     check_document_status('영수증 판정', receipt, 'PASS')
-    check("판독된 결제금액", receipt["extracted"].get("결제금액"), "43000")
+    check("판독된 결제금액", _stored(receipt).ocr_json["fields"].get("결제금액"), "43000")
 
     mismatch_app = create_job_application(client, selections=[
         {"item_type": "photo", "count": 1, "receipts": [17000]},

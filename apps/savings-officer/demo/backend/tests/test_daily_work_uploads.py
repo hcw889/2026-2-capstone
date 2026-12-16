@@ -8,7 +8,7 @@ import pytest
 from demo.backend.ocr import read_document
 from demo.backend.rules.doc_types import DocType
 from demo.backend.tests.test_portal_uploads import client, new_app, upload
-from demo.backend.tests.test_portal_uploads import assert_upload_status, stored_findings
+from demo.backend.tests.test_portal_uploads import assert_upload_status, stored_doc_type, stored_findings
 from demo.backend.tests.test_p2_resident_uploads import image_pdf, use_own_words
 from engine_v2.pipeline.preprocess import PageSource
 from engine_v2.tests import fail_case_samples as sample
@@ -100,7 +100,7 @@ def test_four_page_text_pdf_renaming_and_wrong_expected_preserve_daily_results(c
     aid=new_daily_app(client)
     for filename in ("FAKE-opaque.pdf","FAKE-other-document-name.pdf"):
         response,stored=upload(client,aid,path,"work_proof",filename=filename)
-        assert response["detected_doc_type"]==str(DocType.DAILY_WORK_RECORD)
+        assert stored_doc_type(response)==str(DocType.DAILY_WORK_RECORD)
         assert_upload_status(response, "PASS")
         assert all(finding["severity"]!="FAIL" for finding in response["findings"])
         assert stored["fields"]==direct.fields
@@ -146,7 +146,7 @@ def test_incomplete_period_or_disagreeing_copies_remain_upload_review(client,tmp
     if image:
         use_own_words(monkeypatch,shaped(defect=defect,image=True))
     response,stored=upload(client,new_daily_app(client),path,"work_proof")
-    assert response["detected_doc_type"]==str(DocType.DAILY_WORK_RECORD)
+    assert stored_doc_type(response)==str(DocType.DAILY_WORK_RECORD)
     assert_upload_status(response, "NEEDS_REVIEW")
     assert all(finding["severity"]!="FAIL" for finding in response["findings"])
     assert stored["confidence"]<=.4
