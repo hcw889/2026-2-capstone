@@ -35,6 +35,14 @@ applicant responses. Only existing certain failure kinds can block submission.
 An unrecognized document gets an additive manual slot, skips OCR and always
 requires review, including merged-document assignment. It cannot become PASS.
 
+Candidate identifiers match `[A-Za-z][A-Za-z0-9_]{0,79}`. The save validator
+(`validate_analysis`) rejects any other identifier with 422, and an unrecognized
+document's identifier becomes its frozen applicant slot key `other_<id>`. Never
+embed printed text in an identifier: an unrecognized document hashes its printed
+name with the page and line (`document_other_<12 hex>`) and keeps the name only
+in `original_label`. Every candidate `analyze_notice` produces must save once
+confirmed; `test_program_analysis.py` covers this for unrecognized documents.
+
 The old file-replacement endpoint must not erase version 2 evidence. Old metadata
 PATCH endpoints cannot bypass the confirmed analysis: publication checks for any
 mismatch between posting fields and the reviewed draft.
