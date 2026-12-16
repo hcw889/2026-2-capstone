@@ -25,7 +25,7 @@ test('judged time uses the upload timestamp down to the minute', () => {
 
 test('one line joins the reading source and the judged time', () => {
   assert.equal(readingSourceLine({ ocr_tier: 'fixture', ocr_engine: 'fixture', uploaded_at: '2026-11-26T15:50:00' }),
-    '판독 방식: 시연용 고정 판독(견본 전용, 11-26 저녁 이전) · 판정한 때: 2026-11-26 15:50')
-  assert.equal(readingSourceLine({ ocr_tier: null, ocr_engine: null, uploaded_at: '2026-11-27T13:20:00' }), '판정한 때: 2026-11-27 13:20')
+    '판독 방식: 시연용 고정 판독(견본 전용, 11-26 저녁 이전) · 판정일시: 2026-11-26 15:50')
+  assert.equal(readingSourceLine({ ocr_tier: null, ocr_engine: null, uploaded_at: '2026-11-27T13:20:00' }), '판정일시: 2026-11-27 13:20')
   assert.equal(readingSourceLine({ ocr_tier: null, ocr_engine: null, uploaded_at: '' }), null)
 })

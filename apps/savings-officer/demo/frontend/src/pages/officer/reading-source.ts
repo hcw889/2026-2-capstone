@@ -1,5 +1,5 @@
 /**
- * 판독 결과 칸의 '판독 방식 · 판정한 때' 한 줄 (묶음 B5, 2026-12-15).
+ * 판독 결과 칸의 '판독 방식 · 판정일시' 한 줄 (묶음 B5, 2026-12-15).
  *
  * 같은 견본인데 날짜에 따라 결과가 달랐던 일(11-26 저녁 견본 고정 판독을 끈 뒤 실제 판독)을 담당자가
  * 화면에서 바로 알 수 있게, 응답에 이미 있는 ocr_tier·ocr_engine·uploaded_at을 담당자가 읽는 말로 옮긴다.
@@ -41,6 +41,6 @@ export function judgedAtLabel(uploadedAt: string | null | undefined): string | n
 export function readingSourceLine(doc: { ocr_tier: string | null; ocr_engine: string | null; uploaded_at: string | null }): string | null {
   const source = readingSourceLabel(doc.ocr_tier, doc.ocr_engine)
   const at = judgedAtLabel(doc.uploaded_at)
-  const parts = [source && `판독 방식: ${source}`, at && `판정한 때: ${at}`].filter((part): part is string => Boolean(part))
+  const parts = [source && `판독 방식: ${source}`, at && `판정일시: ${at}`].filter((part): part is string => Boolean(part))
   return parts.length ? parts.join(' · ') : null
 }
