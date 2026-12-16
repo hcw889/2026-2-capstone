@@ -36,7 +36,7 @@
 - `review.py`의 `_run_review(app)`로 값만 계산하고(새 Review 행 없음), `update_review`로 기존 행의
   `final_status, stage1_status, stage2_status, score_json, total_score, tiebreak_json, review_payload_json`만 바꾼다(revision +1).
 - 쓰지 않는 칸: 담당자 판단·메모, `supplement_*`, `Application.status`·`submitted_at`, 서식 보관본.
-- 가구 중복 연결(`_link_overlapping_households`)은 제출 때만 돈다. 다시 올리기로 건강보험 서류가 바뀔 때 다시 돌릴지는 팀장 의견을 받는다(B 메모).
+- 가구 중복 확인(`_link_overlapping_households`)도 재판정 때 새 서류로 다시 돌린다(이 신청의 payload만 바뀜).
 
 ### 2-2. 지키는 것
 

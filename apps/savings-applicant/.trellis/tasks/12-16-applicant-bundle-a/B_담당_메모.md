@@ -21,9 +21,9 @@
 | 새 판단 함수 `rules/resubmission.py` | — | 위 조건을 한 곳에서 계산. `current_intake()`·`supplement_state()`를 import해 씀 |
 
 - 그대로 409: 기간을 켜지 않은 경우(그래서 `test_submitted_document_immutability.py` 기대값은 안 바뀝니다), 접수 전·마감 뒤, 보류·승인·반려, 보완 요청 있음, 서류 삭제, 병합 업로드, 근로유형(`doc-context`), 서식·동의.
-- 새 시험 `tests/test_intake_resubmission.py`를 CI 필수 목록(`.github/ci/backend.py`)에 더합니다.
+- 새 시험 `tests/test_intake_resubmission.py`를 CI 필수 목록(`apps/savings-officer/.github/ci/backend.py`, `test_intake` 옆)에 더했습니다.
 - **요청 1**: 담당자 상세에 "제출 뒤 다시 올림" 표시가 필요하면 B에서 넣어 주세요(`uploaded_at > submitted_at`로 알 수 있습니다). 없어도 시연은 됩니다.
-- **요청 2**: 다시 올리기로 건강보험 서류가 바뀌면 가구 중복 연결(`_link_overlapping_households`)을 다시 돌려야 하는지 의견 부탁드립니다. 답 전에는 돌리지 않고 위험으로 적습니다.
+- **알림(요청 2였던 것)**: 재판정 때 가구 중복 확인(`_link_overlapping_households`)도 새 서류로 다시 돌립니다. 이 신청의 payload만 바뀌고 다른 신청·심사는 그대로입니다(spec review-integrity). 돌리지 않으면 제출 때 붙은 같은 가구 경고가 사라져서 이렇게 했습니다. 시험: `test_rejudge_keeps_household_links_and_leaves_other_reviews_alone`.
 - 담당자가 상세를 열어 둔 사이 신청자가 다시 올리면 revision이 올라가 담당자 저장이 409가 됩니다(기존 CAS 규칙). 새로 읽으면 새 서류·판정이 보입니다.
 
 ## 3. 알려 드릴 것 — 이어 쓰기 (A3)

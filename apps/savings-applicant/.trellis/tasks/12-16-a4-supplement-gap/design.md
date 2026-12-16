@@ -31,7 +31,7 @@ def resubmission_window(app: Application, review: Review | None, intake: dict, n
   2. 지금 행을 읽어 `update_review(session, id, row.revision, final_status, stage1_status, stage2_status, score_json, total_score, tiebreak_json, review_payload_json)`.
   3. 쓰지 않는 칸: `officer_decision`·메모·판단 시각, `supplement_*`, `Application.status`·`submitted_at`, 서식 보관본(`written_forms_archive_*`).
 - revision +1이므로 담당자가 열어 둔 상세에서 저장하면 409(기존 CAS 규칙)로 새로 읽게 된다.
-- 가구 중복 연결(`_link_overlapping_households`): 제출 때만 돈다. 건강보험 서류가 바뀌면 다시 돌려야 하는지 **팀장 의견**(B 메모 요청 2). 답이 오기 전에는 돌리지 않고 위험으로 적는다.
+- 가구 중복 확인(`_link_overlapping_households`)도 재판정 때 새 서류로 다시 돌린다(구현 중 확인). 이 신청의 payload만 바꾸고 다른 신청·심사는 건드리지 않는다(spec review-integrity). 돌리지 않으면 제출 때 붙은 같은 가구 경고가 새 payload에서 사라진다.
 - `upload_assessment.py`·`engine*`·`ocr`는 고치지 않는다. 판정 입력은 처음 업로드와 같다.
 
 ## 4. 신청자 응답 (BE `/status`)
@@ -53,7 +53,7 @@ def resubmission_window(app: Application, review: Review | None, intake: dict, n
 
 ## 6. 시험
 
-- 새 BE `tests/test_intake_resubmission.py`(CI 필수 목록 `.github/ci/backend.py`에 추가 — 팀장 파일이라 알림):
+- 새 BE `tests/test_intake_resubmission.py`(CI 필수 목록 `apps/savings-officer/.github/ci/backend.py`에 `test_intake` 옆으로 추가 — 팀장 파일이라 알림):
   - 허용: 기간 켬+open+submitted+보완 없음 → 200, 판정 저장, 이전 행·파일 삭제, 새 번호, Review 재계산(판정 칸 변경, 담당자 판단·메모·보완 칸 보존, revision +1)
   - 막힘 409: 기간 끔, upcoming, closed, reviewing, decided, 보완 open/expired/submitted, 삭제, 병합, doc-context, 서식 PATCH, 동의 POST
   - 경쟁: 판독 중 마감·담당자 판단 → 저장 안 함, 파일 정리

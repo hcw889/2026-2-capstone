@@ -79,3 +79,9 @@ Wrong: disable the frontend button or reject only after writing/assessing a file
 Correct: reject at the input boundary and prove permanent state remains unchanged.
 Wrong: claim existing auto documents are repaired. Correct: report their remaining
 risk separately without changing stored data or engine rules.
+
+## Intake-period re-upload after submission (bundle A4, 12-17)
+
+A submitted document stays immutable (`_require_draft`, 409) except for one path: the single-slot `POST /documents` uses `_require_writable`, which also passes when `rules/resubmission.resubmission_window` is open — double savings, status `submitted`, a center-enabled intake whose phase is `open`, no officer decision, and no supplement request ever made on the Review. With intake disabled the lock is unchanged (`test_submitted_document_immutability`). Delete, merged upload, doc-context, forms, consents and signatures keep `_require_draft`.
+
+The re-upload uses the normal upload path unchanged (journal, new row before `_replace_existing`, OCR isolation, recheck after the read). In the same write transaction `review.rejudge_submitted` recomputes `_run_review` plus `_link_overlapping_households` for this application only and writes `final_status, stage1_status, stage2_status, score_json, total_score, tiebreak_json, review_payload_json` with `update_review` (revision +1). Officer decision/memo, supplement fields, application status, `submitted_at` and the written-form archive are untouched. `/status` exposes `resubmission: {open, ends_at}` and nothing else new. Tests: `tests/test_intake_resubmission.py`. The supplement flow (`officer-supplement.md`) is separate: an open, expired or submitted supplement closes this path.
