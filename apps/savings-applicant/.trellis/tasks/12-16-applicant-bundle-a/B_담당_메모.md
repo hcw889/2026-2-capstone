@@ -1,29 +1,30 @@
-# B 담당(팀장)에게 — 묶음 A 계획 메모 (2026-12-16)
+# B 담당(팀장)에게 — 묶음 A 계획 메모 (2026-12-16, A4는 12-17 수정)
 
 묶음 A 신청자 화면 계획을 최신 main(`e38e02d`, PR #77 포함)으로 다시 세웠습니다. 확인 부탁드릴 것만 적습니다.
 
 ## 1. models.py — 바꿀 것 없음
 
 - A3(같은 사람 찾기): 새 칸 없이 `Application.identity_json` 안에 `match_key`(성명·생년월일·휴대폰 전체 번호의 SHA-256)를 더합니다. 응답에는 내지 않습니다.
-- A4(보완): 기존 `Document`·`Review` 칸만 씁니다. `SupplementFile` 표는 그대로 둡니다(새로 쓰지 않음).
+- A4(신청 기간 안 다시 올리기): 기존 `Document`·`Review` 칸만 씁니다. 보완(`SupplementFile`)은 그대로입니다.
 
-## 2. 동의가 필요한 것 — 보완 방식 변경 (A4)
+## 2. 동의가 필요한 것 — 신청 기간 안 서류 다시 올리기 (A4, 12-17 수정)
 
-신청자(사용자) 결정: **보완 파일이 그 칸의 최종 제출 서류가 되고, 처음 업로드와 같은 판정을 거치며, 이전 서류는 삭제**합니다.
-PR #77의 "따로 저장, 판정 없음"과 다르므로 아래를 바꿔도 될지 확인 부탁드립니다.
+**보완 기능은 PR #77 그대로 둡니다.** 12-16에 드린 "보완 파일로 교체·재판정" 제안은 철회합니다. `api/supplements.py`, `rules/supplement.py`, `test_officer_supplement_request.py`는 고치지 않습니다.
 
-| 바꾸는 곳 | 지금(PR #77) | 바꾼 뒤 |
+대신 A4는 계약 4절의 미정 항목 "접수 기간 안에 신청자 스스로 고치기"를 엽니다(사용자 결정 12-17).
+
+| 바꾸는 곳 | 지금 | 바꾼 뒤 |
 |---|---|---|
-| `api/documents.py` 업로드 | 제출한 신청은 409 | 보완 `open` + 요청 대상 칸이면 받음(판정·I1·I2·새 번호 그대로). 이전 서류는 교체 경로대로 삭제 |
-| `api/supplements.py` `POST /api/applications/{id}/supplement` | 파일 여러 개를 받아 `SupplementFile`에 저장 | `requested_at`만 받음. 대상 칸마다 요청 뒤에 올린 서류가 있는지 확인 → 같은 Review 행 재심사 + `supplement_submitted_at`, revision +1 (한 트랜잭션) |
-| 재심사 | 없음 | `_run_review`로 새 값 계산 → `update_review`로 판정·점수·`review_payload_json`만 갱신. **담당자 판단·메모·기한·요청 칸은 그대로** |
-| `supplement_targets_json` | 제출 때 `file_id` 추가 | 제출 때 대상별 `document_id`를 새 서류 번호로 갱신 |
-| 시험 `test_officer_supplement_request.py::test_only_requested_originals_can_be_submitted_after_intake_closes` | 보완 중에도 `POST /documents` 409, `SupplementFile` 저장, `documents` 불변 기대 | 대상 칸 업로드는 200, 대상 아닌 칸·기한 뒤·제출 뒤는 409, 제출 뒤 판정 갱신을 기대하도록 고침(새 시험 파일로 나누고 기존 시험은 바뀐 정책에 맞춰 고침) |
+| `api/documents.py` 단일 칸 업로드 | 제출한 신청은 409 | **관리자가 켠 신청 기간이 진행 중**이고, 상태가 `submitted`(담당자 판단 전)이며, 보완 요청이 없을 때(`supplement_state == none`)만 받음. 판정·I1·I2·새 번호는 기존 업로드 그대로. 이전 서류는 기존 교체 경로대로 삭제 |
+| 신청 단위 판정 | 제출 때 한 번 | 다시 올릴 때마다 `_run_review`로 값만 계산 → `update_review`로 같은 Review 행의 판정·점수·`review_payload_json`만 갱신(revision +1). **담당자 판단·메모·보완 칸·신청 상태는 그대로** |
+| 신청자 `/status` | — | `resubmission: {open, ends_at}` 추가(하위 호환, 점수 없음) |
+| 새 판단 함수 `rules/resubmission.py` | — | 위 조건을 한 곳에서 계산. `current_intake()`·`supplement_state()`를 import해 씀 |
 
-- 담당자 화면: `file_id`가 없으면 '보완 원본 보기' 링크가 안 생길 뿐 깨지지 않습니다. 이미 PR #77 방식으로 받은 보완은 그대로 열립니다.
-- **요청 1**: 담당자 상세의 서류 목록에 "보완으로 바뀐 서류" 표시가 필요하면 B에서 넣어 주세요(`supplement_targets_json`의 `document_id`로 알 수 있습니다). 없어도 시연은 됩니다.
-- **요청 2**: 보완으로 건강보험 서류가 바뀌면 가구 중복 연결(`_link_overlapping_households`)을 다시 돌려야 하는지 의견 부탁드립니다.
-- 신청자 보완 안내 문구(`rules/supplement.py` `applicant_supplement_view`의 open 문구)에 "기한 안에 보완하지 않으면 서류 미비로 선발에서 제외됩니다."를 더하려 합니다. B 파일이라 직접 고쳐도 될지, B에서 고쳐 주실지 알려 주세요.
+- 그대로 409: 기간을 켜지 않은 경우(그래서 `test_submitted_document_immutability.py` 기대값은 안 바뀝니다), 접수 전·마감 뒤, 보류·승인·반려, 보완 요청 있음, 서류 삭제, 병합 업로드, 근로유형(`doc-context`), 서식·동의.
+- 새 시험 `tests/test_intake_resubmission.py`를 CI 필수 목록(`.github/ci/backend.py`)에 더합니다.
+- **요청 1**: 담당자 상세에 "제출 뒤 다시 올림" 표시가 필요하면 B에서 넣어 주세요(`uploaded_at > submitted_at`로 알 수 있습니다). 없어도 시연은 됩니다.
+- **요청 2**: 다시 올리기로 건강보험 서류가 바뀌면 가구 중복 연결(`_link_overlapping_households`)을 다시 돌려야 하는지 의견 부탁드립니다. 답 전에는 돌리지 않고 위험으로 적습니다.
+- 담당자가 상세를 열어 둔 사이 신청자가 다시 올리면 revision이 올라가 담당자 저장이 409가 됩니다(기존 CAS 규칙). 새로 읽으면 새 서류·판정이 보입니다.
 
 ## 3. 알려 드릴 것 — 이어 쓰기 (A3)
 
@@ -35,5 +36,5 @@ PR #77의 "따로 저장, 판정 없음"과 다르므로 아래를 바꿔도 될
 ## 4. 일정
 
 - PR-1(신청자 화면: A1 서식 오류, A2 동의 즉시 저장, A5 문답형 자가진단): 12-17 오전.
-- PR-2(A4 보완 교체, A3 이어 쓰기): 위 2절 동의를 받은 뒤 12-17 오후 리허설 전. A3가 늦으면 A4만 먼저 냅니다.
-- 리허설 순서: 보완 허용(새 기준 버전) → 그 뒤 새 신청 제출 → 시군 보완 요청 → 신청자 다시 올리기 → 보완 제출 → 담당자 상세에서 새 서류·판정 확인.
+- PR-2(A4 신청 기간 안 다시 올리기, A3 이어 쓰기): 위 2절 동의를 받은 뒤. A3가 늦으면 A4만 먼저 냅니다.
+- 리허설 순서: 센터 관리자로 신청 기간 켜기 → 신청 제출 → 마이페이지에서 서류 다시 올리기 → 담당자 상세에서 새 서류·판정 확인. 보완은 B 흐름 그대로 한 번 돌립니다.
