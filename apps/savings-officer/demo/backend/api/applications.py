@@ -18,7 +18,8 @@ from sqlmodel import select
 
 from ..owner_cookie import migrate_owner, set_owner
 from ..models import transactional_write, preserve_file_on_rollback
-from ..models import STATUS_DRAFT, Application, Consent, get_session
+from ..models import STATUS_DRAFT, Application, Consent, Document, SubsidyItem, get_session
+from ..identity_match import find_existing, match_key
 from ..forms.signature_scan import signature_scan_paths
 from ..forms.email import is_valid_email, normalize_email
 from ..rules.criteria import latest as latest_criteria
@@ -202,6 +203,7 @@ def applicant_identity(identity: dict[str, Any] | None) -> dict[str, Any]:
     저장된 값(DB)은 그대로이고, 서버 안에서 파일을 찾는 코드는 저장된 값을 직접 읽는다.
     """
     data = dict(identity or {})
+    data.pop("match_key", None)  # 같은 사람 찾기용 해시(identity_match.py). 신청자에게도 내지 않는다.
     stored = data.get("pledge_signature_path")
     if isinstance(stored, str):
         data["pledge_signature_path"] = "identity-pledge" + Path(stored.replace("\\", "/")).suffix.lower()
@@ -288,12 +290,17 @@ def patch(application_id: int, body: PatchRequest) -> dict[str, Any]:
 
 @router.post("/{application_id}/identity")
 @transactional_write
-def verify_identity(application_id: int, body: IdentityRequest) -> dict[str, Any]:
+def verify_identity(application_id: int, body: IdentityRequest, request: Request = None,
+                    response: Response = None) -> dict[str, Any]:
     """본인인증 (데모).
 
     실서비스는 로그인할 때 PASS·간편인증으로 성명·생년월일·CI를 받는다. 데모는 그 단계를
     흉내 내어 입력값을 그대로 인증 결과로 쓴다 — 실연동 시 바꾸는 곳은 이 함수 하나다.
     인증 결과는 신청 건마다 한 번만 정한다. 바꾸려면 새 신청으로 시작한다.
+
+    같은 사람(identity_match.py)의 두배적금 신청이 이미 있으면 새 신청을 만들지 않는다(묶음 A3): 방금 만든 빈 신청을 지우고,
+    찾은 신청에 새 소유자 토큰을 만들어 이 기기에 쿠키로 준다. 앞 기기의 쿠키는 그때부터 403이다(마지막으로 본인인증한 기기만
+    쓴다). 응답의 ``resumed``에는 번호·신청번호·상태만 담는다.
     """
     name = re.sub(r"\s+", "", body.name)
     if not name:
@@ -320,6 +327,24 @@ def verify_identity(application_id: int, body: IdentityRequest) -> dict[str, Any
         if app.identity_json:
             raise HTTPException(409, "이미 본인인증을 마친 신청입니다. 다른 사람으로 신청하려면 새로 시작해 주세요.")
 
+        birth_iso = birth.isoformat()
+        masked_phone = f"{phone[:3]}-****-{phone[-4:]}"
+        key = match_key(name, birth_iso, phone)
+        existing = find_existing(s, app.program_code, key, name=name, birth_iso=birth_iso, masked_phone=masked_phone,
+                                 exclude_id=app.id) if app.program_code == "double_savings" else None
+        if existing is not None and _is_blank(s, app) and request is not None and response is not None:
+            s.delete(app)
+            token = secrets.token_urlsafe(32)
+            existing.applicant_access_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+            s.add(existing)
+            s.commit()
+            s.refresh(existing)
+            set_owner(response, request, existing.id, token)
+            response.headers["Cache-Control"] = "private, no-store"
+            return {"identity": applicant_identity(existing.identity_json), "form1": existing.form1_json,
+                    "resumed": {"id": existing.id, "application_no": existing.application_no,
+                                "status": existing.status}}
+
         SIGNATURES.mkdir(parents=True, exist_ok=True)
         target = SIGNATURES / f"{app.application_no}_identity_pledge.{ext}"
         preserve_file_on_rollback(target)
@@ -327,8 +352,9 @@ def verify_identity(application_id: int, body: IdentityRequest) -> dict[str, Any
 
         app.identity_json = {
             "name": name,
-            "birth": birth.isoformat(),
-            "phone": f"{phone[:3]}-****-{phone[-4:]}",
+            "birth": birth_iso,
+            "phone": masked_phone,
+            "match_key": key,
             "method": IDENTITY_METHOD,
             "verified_at": datetime.now().isoformat(timespec="seconds"),
             "pledge_signature_path": str(target.relative_to(STORAGE.parent)),
@@ -339,7 +365,17 @@ def verify_identity(application_id: int, body: IdentityRequest) -> dict[str, Any
         s.add(app)
         s.commit()
         s.refresh(app)
-        return {"identity": applicant_identity(app.identity_json), "form1": app.form1_json}
+        return {"identity": applicant_identity(app.identity_json), "form1": app.form1_json, "resumed": None}
+
+
+def _is_blank(session, app: Application) -> bool:
+    """본인인증 전에 아무것도 담지 않은 신청인가. 이때만 지우고 같은 사람의 신청으로 잇는다(그 밖에는 지금처럼 새 신청에 인증)."""
+    if app.form1_json or app.self_check_json or app.form5_json or app.doc_context_json:
+        return False
+    for table in (Document, Consent, SubsidyItem):
+        if session.exec(select(table).where(table.application_id == app.id)).first() is not None:
+            return False
+    return True
 
 
 @router.post("/{application_id}/self-check")
