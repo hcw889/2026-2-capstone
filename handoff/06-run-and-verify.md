@@ -96,7 +96,7 @@ apps/savings-officer/.venv/bin/python scripts/e2e_smoke.py        # 기대 마�
 | 같은 글자층 초본을 **다른 신원(나다른)**의 신청에 | FAIL, `IDENTITY_MISMATCH` (확정 FAIL은 보류하지 않음) | `pdftext` |
 | (참고) 같은 **스캔** 초본을 다른 신원의 신청에 | NEEDS_REVIEW, `IDENTITY_UNCERTAIN` + 스캔 사유 + 보류 — 부적합이 아님 | `localocr`/`own`, 신뢰도 0.4: 판독이 불확실하면 본인 불일치를 확정하지 않고 담당자 확인으로 보낸다(설계) |
 
-그리고 신청자 응답 범위(두배적금: `UPLOADED`만, youth: 판정과 일반 안내만 — 담당자 근거 없음), 원본 접근(소유 신청자·로그인한 담당자 = 올린 파일과
+그리고 신청자 응답 범위(두 사업 모두 `UPLOADED`/`REUPLOAD_REQUIRED`만 — 판독값·담당자 확인 사유·담당자 근거 없음), 원본 접근(소유 신청자·로그인한 담당자 = 올린 파일과
 같은 바이트, 다른 신청자·로그인 안 한 담당자 = 거부)을 확인합니다.
 
 ### 화면으로 신청 한 건 따라 하기 (두배적금)
