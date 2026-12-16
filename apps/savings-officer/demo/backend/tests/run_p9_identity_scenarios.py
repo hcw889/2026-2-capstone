@@ -73,7 +73,9 @@ def new_app(client) -> int:
 
 
 def identify(client, app_id: int, name: str, birth: str, **over):
-    body = {"name": name, "birth": birth, "phone": "010-1234-5678", "pledge": True,
+    # A3(12-17): 같은 성명·생년월일·휴대폰이면 앞 신청으로 이어지므로, 신청마다 가운데 번호를 달리 해 따로 둔다.
+    # 뒤 네 자리는 그대로라 가린 번호(010-****-5678)는 바뀌지 않는다.
+    body = {"name": name, "birth": birth, "phone": f"010-{app_id % 10000:04d}-5678", "pledge": True,
             "signature_data_url": SIG, **over}
     return client.post(f"/api/applications/{app_id}/identity", json=body)
 
