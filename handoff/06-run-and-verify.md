@@ -4,7 +4,8 @@
 
 모든 명령은 **이 저장소 하나만 받은 상태**에서, 저장소 루트를 기준으로 씁니다(다른 저장소를 받지 않습니다). **합성 데이터**만 씁니다.
 실서류·주민번호·운영 DB를 개발 사본에 넣지 않습니다. 외부 전송 기능(전북AI OCR·LLM)은 `scripts/`가 항상 끕니다.
-검증 환경: CPython 3.14.6 / macOS 26.6.2 / arm64, Node 26.13.1 / npm 11.20.0. 다른 OS·Python 버전은 미검증입니다.
+검증 환경: CPython 3.14.6 / macOS 26.6.2 / arm64, Node 26.13.1 / npm 11.20.0. Linux(Ubuntu)에서의 준비물·설치·확인 범위는
+[30 Linux에서 설치·실행](30-linux-install-and-run.md)에 따로 적었습니다. 그 밖의 OS는 미검증입니다.
 
 ## 1. 설치
 
@@ -21,8 +22,9 @@ scripts/setup.sh
 | `apps/savings-officer/.env`, `apps/youth/.env` | `.env.example` 복사 + `OFFICER_PASSWORD`·`OFFICER_SESSION_SECRET`에 **임의 값** 생성(권한 600, Git 무시). 합성 개발용이며 운영 값이 아니다 |
 | 세 프런트 `apps/*/demo/frontend/node_modules` | `npm ci`(잠금 파일 그대로) |
 
-hash lock은 macOS arm64 전용입니다. 다른 OS에서는 `ONIT_UNLOCKED=1 scripts/setup.sh`가 `demo/backend/requirements.txt`·`engine_v2/requirements.txt`로
-설치하지만 그 조합은 검증되지 않았습니다. Python 실행 파일이 `python3.14`가 아니면 `PYTHON=/경로/python scripts/setup.sh`.
+hash lock은 macOS arm64 전용입니다. 다른 OS에서는 `ONIT_UNLOCKED=1 scripts/setup.sh`가 각 앱의 `.github/ci/requirements.txt`
+(`demo/backend/requirements.txt` + CI와 같은 pytest·numpy·opencv 판)·`engine_v2/requirements.txt`로 설치합니다. Linux에서 확인한 범위는
+[30](30-linux-install-and-run.md)에 있습니다. Python 실행 파일이 `python3.14`가 아니면 `PYTHON=/경로/python scripts/setup.sh`.
 
 ### 주요 설정 (전체 목록과 설명: 각 앱 `.env.example`)
 
@@ -190,7 +192,7 @@ python3 -m unittest discover -s scripts/tests -v
 새 실행의 `gold.json`·해시·소스 버전을 함께 보관합니다. 측정된 원본 인스턴스의 해시는 공개 정답 목록에 남아 있습니다.
 판정 개선에 이 표본을 사용하면 이후에는 독립 평가셋으로 부르지 말고 새 표본을 고정해야 합니다.
 
-Linux에서는 `git`, `zsh`, Python, 필요한 공유 라이브러리와 해시 잠금이 없는 별도 설치가 필요합니다. 이번 검증은 Linux arm64의 Python 핵심 경로와
+Linux에서는 `git`, `zsh`, Python, 필요한 공유 라이브러리와 해시 잠금이 없는 별도 설치가 필요합니다(Ubuntu 절차는 [30](30-linux-install-and-run.md)). 이번 검증은 Linux arm64의 Python 핵심 경로와
 ONNX이며 Linux 전체 개발환경·프런트·배포 승인이 아닙니다. 프로세스 종료 시험을 컨테이너에서 실행하면 `docker run --init`처럼 자식을 수거하는
 init가 필요합니다. init 없는 컨테이너에서 이미 종료된 좀비가 `kill(pid, 0)`에 보이는 것을 살아 있는 OCR 작업자로 오인하지 않습니다.
 원래 강제 종료 시험은 수정하지 않고 init 환경에서 통과했습니다.

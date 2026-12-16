@@ -34,6 +34,7 @@
 | 5 | [04 안전장치와 설계 불변식](04-safety-and-invariants.md) | 왜 '확인필요'가 나오는지, 고칠 때 깨면 안 되는 규칙 |
 | 6 | [05 API·권한·CAS·무결성](05-api-auth-and-integrity.md) | 접근 통제, 담당자 결정 충돌 방지, 파일·DB 쓰기 순서 |
 | 7 | [06 실행과 검증](06-run-and-verify.md) | 설치, 모델 내려받기·해시 확인, 합성 데모, 전체 회귀 |
+| Linux | [30 Linux에서 설치·실행](30-linux-install-and-run.md) | Ubuntu에서 준비물·설치·시험·실행, Linux에서 확인한 범위, 서버로 계속 띄울 때 알아 둘 것 |
 | 8 | [07 진단과 복구](07-diagnostics-and-recovery.md) | 상태 확인, 사유 코드 사전, 강제 종료 뒤 복구 |
 | 9 | [08 남은 제한과 정책 결정](08-limitations-and-decisions.md) | 시스템이 보증하지 않는 것, 결정이 필요한 것 |
 | 10 | [09 전달 자료와 수령 체크리스트](09-delivery-and-receipt.md) | 무엇을 어디서 받는지, 무엇이 아직 없는지(R1–R12) |
@@ -79,7 +80,7 @@ officer와 youth는 **공통 OCR 기술**(PDF 판독 경계, PP-OCRv5 ONNX 판�
 | OCR 모델 `rec.onnx` | `cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b` |
 | OCR 사전 `korean_dict.txt` | `a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7` |
 | 통합 전 capstone | `82c774d` — 브랜치 `history` (옛 `preserve/capstone-pre-monorepo-20261130`, 동일 SHA) |
-| 검증 환경 | CPython 3.14.6 / macOS 26.6.2 / arm64, Node 26.13.1 / npm 11.20.0 |
+| 검증 환경 | CPython 3.14.6 / macOS 26.6.2 / arm64, Node 26.13.1 / npm 11.20.0 (Linux 확인 범위: [30](30-linux-install-and-run.md)) |
 | 최신 서비스 감사 전체 pytest (2026-12-02) | officer **5848 passed / 2 skipped**, youth **4526 passed / 2 skipped**. 프런트363개·타입·build·lint, 실제 ONNX/API, 독립 UI·두 탭 삭제 충돌 재검수 통과. [24](24-service-completeness-audit.md)·[공개 결과](verification/service-audit-20261201/results.json) |
 | 이전 전체 pytest (own 모델·합성 글꼴 있음, 2026-12-01 동기화 당시) | `savings-officer` **5836 passed / 2 skipped**, `youth` **4516 passed / 2 skipped**, 실패 0. skip은 각 앱에 없는 기능. 최종 코드·범위·증거는 [23](23-final-review-sync.md), 이전 회귀·개선 기록은 [17](17-final-regression-audit.md)·[16](16-field-quality-improvements.md) |
 
@@ -88,7 +89,7 @@ officer와 youth는 **공통 OCR 기술**(PDF 판독 경계, PP-OCRv5 ONNX 판�
 
 ## 4. 처음 하루에 할 일
 
-1. `scripts/setup.sh` → `scripts/fetch-models.sh` → `scripts/verify-models.sh` ([06 §1~2](06-run-and-verify.md)).
+1. `scripts/setup.sh` → `scripts/fetch-models.sh` → `scripts/verify-models.sh` ([06 §1~2](06-run-and-verify.md), Linux는 [30](30-linux-install-and-run.md)).
 2. `python3 scripts/check_sources.py`가 `SOURCES_OK`(출처·공통 OCR 일치·모델 고정값)를 내는지 본다.
 3. `scripts/test-all.sh --onnx`(CI 필수 시험·프런트·실제 ONNX) → [06 §4](06-run-and-verify.md#4-회귀-시험).
 4. `scripts/run-savings.sh`·`scripts/run-youth.sh`로 띄우고 `apps/savings-officer/.venv/bin/python scripts/e2e_smoke.py`, 이어서 화면에서 신청 한 건을 따라 한다 → [06 §3](06-run-and-verify.md#3-합성-데이터로-실행).
