@@ -50,7 +50,13 @@ const needsCheck = (row: OfficerRow) => queueOf(row) === 'needs_check'
 function StatusChip({ row }: { row: OfficerRow }) {
   const tone = row.decision ?? (row.ai_status ?? 'none').toLowerCase()
   const label = row.decision ? row.decision_label : row.ai_status_label
-  return <span className={`alist__chip alist__chip--${tone}`}>{label}</span>
+  const supplement = row.supplement_state === 'open' ? `보완 D-${row.supplement_days_left}`
+    : row.supplement_state === 'expired' ? '보완 기한 지남'
+    : row.supplement_state === 'submitted' ? '보완 제출' : null
+  return <>
+    <span className={`alist__chip alist__chip--${tone}`}>{label}</span>
+    {supplement && <span className={`alist__chip alist__supplement alist__supplement--${row.supplement_state}`}>{supplement}</span>}
+  </>
 }
 
 interface Props {
@@ -420,7 +426,7 @@ export default function ApplicationList({
                     </td>
                     <td className="alist__name">{row.name}</td>
                     <td className="alist__time">{formatDayTime(row.submitted_at)}</td>
-                    <td><StatusChip row={row} />{!row.decision && !!row.check_count && <span className="alist__checks">확인 {row.check_count}건</span>}</td>
+                    <td><div className="alist__statuses"><StatusChip row={row} />{!row.decision && !!row.check_count && <span className="alist__checks">확인 {row.check_count}건</span>}</div></td>
                     <td className="alist__more" onClick={(event) => event.stopPropagation()}>
                       {(generic || needsCheck(row)) && (
                         <button

@@ -1,9 +1,7 @@
 """Cookie ownership guard shared by every application version."""
 from __future__ import annotations
 
-from hashlib import sha256
 import asyncio
-import hmac
 from typing import Any
 from weakref import WeakKeyDictionary, WeakValueDictionary
 
@@ -16,6 +14,7 @@ from .application_writes import async_application_write
 from .generic_programs import is_generic
 from .api.files import AUTHORIZED_APPLICATION
 from .officer_auth import is_officer
+from .owner_cookie import is_owner, legacy_owner, set_owner, LEGACY
 
 _INTEGER = TypeAdapter(int)
 
@@ -104,16 +103,14 @@ class GenericApplicantAccess:
             # only beneath forms/files. A public blank-asset request can widen
             # that same credential's scope after proving it matches the stored
             # hash. No credential is created or recovered for a missing token.
-            name = f'applicant_access_{application.id}'
-            token = request.cookies.get(name, '')
-            expected = application.applicant_access_hash or ''
-            upgrade = (parts[4:6] == ['forms', 'files'] and token and expected
-                       and hmac.compare_digest(sha256(token.encode('utf-8')).hexdigest(), expected))
-            if upgrade:
+            name = f"{LEGACY}{application.id}"
+            token = legacy_owner(application, request)
+            if parts[4:6] == ['forms', 'files'] and token:
                 cookies = Response()
-                attributes = {'httponly': True, 'secure': request.url.scheme == 'https', 'samesite': 'lax'}
-                cookies.set_cookie(name, token, path='/api', max_age=5 * 365 * 24 * 60 * 60, **attributes)
-                cookies.set_cookie(name, token, path=f'/api/applications/{application.id}/forms/files', max_age=0, **attributes)
+                set_owner(cookies, request, application.id, token)
+                # 이 경로 아래에만 남은 옛 쿠키를 지운다. /api의 타 사업 쿠키는 건드리지 않는다.
+                cookies.delete_cookie(name, path=f'/api/applications/{application.id}/forms/files',
+                                      httponly=True, secure=request.url.scheme == 'https', samesite='lax')
                 cookie_headers = [(key, value) for key, value in cookies.raw_headers if key == b'set-cookie']
                 async def migration_send(message: dict[str, Any]) -> None:
                     if message['type'] == 'http.response.start' and 200 <= message['status'] < 300:
@@ -132,10 +129,7 @@ class GenericApplicantAccess:
         if officer_view and is_officer(request):
             await self.app(scope, receive, send)
             return
-        token = request.cookies.get(f'applicant_access_{application.id}', '') if application else ''
-        expected = application.applicant_access_hash or '' if application else ''
-        actual = sha256(token.encode('utf-8')).hexdigest() if token else ''
-        if not application or not token or not expected or not hmac.compare_digest(actual, expected):
+        if not is_owner(application, request):
             response = JSONResponse({'detail': '신청자 본인만 접근할 수 있습니다.'}, status_code=403,
                                     headers={'Cache-Control': 'private, no-store'})
             await response(scope, receive, send)

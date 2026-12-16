@@ -67,6 +67,24 @@ def test_default_double_savings_criteria_refuse_and_keep_the_no_supplement_view(
     assert review_row(aid).supplement_requested_at is None
 
 
+def test_province_supplement_settings_preserve_existing_cases_and_block_stale_save(security):
+    aid = submitted(security)
+    officer = officer_client()
+    url = "/api/officer/programs/double_savings/criteria?role="
+    before = officer.get(url + "province").json()["current"]
+    body = {**before, "supplement": {"allowed": True, "days": 7}}
+    assert officer.put(url + "city", json=body).status_code == 403
+    saved = officer.put(url + "province", json=body)
+    assert saved.status_code == 200, saved.text
+    after = saved.json()
+    assert after["version"] == before["version"] + 1
+    assert after["supplement"]["allowed"] and after["supplement"]["days"] == 7
+    for key in before.keys() - {"version", "changed_at", "changed_role", "supplement"}:
+        assert after[key] == before[key]
+    assert officer.put(url + "province", json=before).status_code == 409
+    assert not detail(officer, aid)["supplement_policy"]["allowed"]
+
+
 def test_enabled_request_stores_targets_deadline_and_advances_revision_only(security):
     aid = submitted(security)
     enable_supplement(aid, days=7)
@@ -215,5 +233,79 @@ def test_applicant_responses_never_carry_officer_request_columns(security):
     for path in (f"/api/applications/{aid}", f"/api/applications/{aid}/status"):
         response = security.get(path)
         assert response.status_code == 200, response.text
-        for private in ("supplement_targets_json", "supplement_requested_role", "supplement_history_json", "합성 보완 사유"):
+        if path.endswith("/status"):
+            supplement = response.json()["supplement"]
+            assert [t["reason"] for t in supplement["targets"]] == ["합성 보완 사유 1", "합성 보완 사유 2"]
+            assert all(set(t) == {"label", "slot_key", "reason"} for t in supplement["targets"])
+        for private in ("supplement_targets_json", "supplement_requested_role", "supplement_history_json"):
             assert private not in response.text, (path, private)
+
+
+def test_only_requested_originals_can_be_submitted_after_intake_closes(security):
+    import pymupdf
+    from sqlmodel import select
+    from demo.backend.api.intake import current_intake
+
+    aid = submitted(security)
+    enable_supplement(aid)
+    officer = officer_client()
+    path = f"/api/applications/{aid}"
+    data = detail(officer, aid)
+    targets = two_targets(data)
+    keys = [t["slot_key"] for t in targets]
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((20, 20), "TEST SUPPLEMENT")
+        content = pdf.tobytes()
+
+    def upload(at, slots=keys, payload=content, client=security):
+        return client.post(path + "/supplement", data={"slot_keys": slots, "requested_at": at},
+                           files=[("files", ("FAKE.pdf", payload, "application/pdf")) for _ in slots])
+
+    assert security.get(path + "/status").json()["supplement"] is None
+    assert upload("before").status_code == 409
+    with models.get_session() as session:
+        now = datetime.now()
+        session.add(models.SavingsIntakeVersion(version=1, enabled=True, starts_at=now-timedelta(days=4),
+                                                ends_at=now-timedelta(days=2), changed_at=now, changed_by="FAKE"))
+        session.commit()
+    assert current_intake()["phase"] == "closed"
+    assert request(officer, aid, {"expected_revision": data["revision"], "role": "city", "targets": targets}).status_code == 200
+    status = security.get(path + "/status").json()["supplement"]
+    stamp = status["requested_at"]
+    assert status["state"] == "open" and status["days_left"] == 7
+    assert upload(stamp, client=officer).status_code == 403
+    assert upload(stamp, keys[:1]).status_code == 400
+    assert upload(stamp, [keys[0], "other"]).status_code == 400
+    assert upload(stamp, [keys[0], keys[0]]).status_code == 400
+    assert upload(stamp, payload=b"bad file").status_code == 400
+    assert upload("stale").status_code == 409
+    assert security.post(path + "/documents", data={"slot_key": keys[0]},
+                         files={"file": ("FAKE.pdf", content, "application/pdf")}).status_code == 409
+    with models.get_session() as session:
+        assert not session.exec(select(models.SupplementFile)).all()
+    result = upload(stamp)
+    assert result.status_code == 200, result.text
+    assert upload(stamp).status_code == 409
+    public = security.get(path + "/status").json()["supplement"]
+    assert public["state"] == "submitted" and "file_url" not in str(public)
+    done = detail(officer, aid)
+    assert done["revision"] == data["revision"] + 2
+    assert done["decision"] == data["decision"] and done["documents"] == data["documents"]
+    for target in done["supplement"]["targets"]:
+        url = target["file_url"]
+        original = officer.get(url)
+        assert original.content == content and original.headers["content-disposition"] == "inline"
+        assert security.get(url).status_code == 401
+        assert officer.get(url.replace(f"/{aid}/", "/9999/")).status_code == 404
+    assert request(officer, aid, {"expected_revision": done["revision"], "role": "city", "targets": targets}).status_code == 200
+    assert upload(stamp).status_code == 409
+    latest = security.get(path + "/status").json()["supplement"]
+    assert latest["state"] == "open" and latest["requested_at"] != stamp
+    with models.get_session() as session:
+        row = session.exec(select(models.Review).where(models.Review.application_id == aid)).one()
+        assert row.supplement_history_json[0]["targets"][0]["file_id"]
+        row.supplement_deadline = datetime.now() - timedelta(seconds=1)
+        session.add(row)
+        session.commit()
+    assert upload(latest["requested_at"]).status_code == 409
+    assert security.get(path + "/status").json()["supplement"]["state"] == "expired"

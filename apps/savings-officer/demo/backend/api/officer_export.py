@@ -3,7 +3,7 @@
 이 파일은 P4 허용 목록(`tests/run_p4_scenarios.py` `OFFICER_SHEET_ALLOWLIST`)에 올라 있다.
 '담당자는 원본 서류를 화면에서만 본다' 원칙을 신청 목록 표에 한해서만 넓힌다.
 - 원본 서류와 파일 주소는 담지 않는다. 아래 SHEET_COLUMNS에 적은 열만 xlsx로 준다.
-- 범위(역할·시군·읍면동)와 정렬은 담당자 목록 API(`api/officer.py` `list_applications`)를 그대로 쓴다.
+- 담당자 목록 API로 관할을 확인한 뒤 화면이 보낸 신청 ID 순서로만 저장한다.
 - 열과 역할은 도청 결정 전 기본값이다. 성명·계좌번호·연락처 같은 신청서 입력값은 넣지 않는다.
   도청이 정하면 SHEET_COLUMNS와 SHEET_ROLES만 바꾼다.
 """
@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..rules.programs import DOUBLE_SAVINGS
 from ..rules.roles import ROLE_CITY, ROLE_PROVINCE, get_role
@@ -65,13 +66,32 @@ def sheet_rows(role: str, region: str | None, town: str | None) -> list[dict[str
         page += 1
 
 
+class VisibleRow(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    application_id: int = Field(gt=0)
+    revision: int | None
+
+
+@router.post("/application-sheet.xlsx")
+def visible_application_sheet(
+    visible: list[VisibleRow], role: str = Query(ROLE_PROVINCE),
+    region: str | None = None, town: str | None = None,
+) -> Response:
+    """Only row identities and versions travel from the screen. All cell values come from the server."""
+    return _sheet_response(role, region, town, visible)
+
+
 @router.get("/application-sheet.xlsx")
 def application_sheet(
     role: str = Query(ROLE_PROVINCE, description="city | province"),
     region: str | None = None,
     town: str | None = None,
 ) -> Response:
-    """담당자 신청 목록 표(xlsx). 담당자 로그인이 필요하다(`/api/officer` 아래라 미들웨어가 보호)."""
+    """기존 전체 관할 목록 조회용. 화면의 엑셀 저장은 POST로 보이는 행을 지정한다."""
+    return _sheet_response(role, region, town, None)
+
+
+def _sheet_response(role: str, region: str | None, town: str | None, visible: list[VisibleRow] | None) -> Response:
     try:
         role_config = get_role(role)
     except ValueError as exc:
@@ -79,6 +99,14 @@ def application_sheet(
     if role_config.key not in SHEET_ROLES:
         raise HTTPException(403, f"'{role_config.name}' 역할에서는 신청 목록 표를 저장할 수 없습니다.")
     rows = sheet_rows(role_config.key, region, town)
+    if visible is not None:
+        scoped = {row["application_id"]: row for row in rows}
+        rows = []
+        for item in visible:
+            row = scoped.pop(item.application_id, None)
+            if row is None or row["revision"] != item.revision:
+                raise HTTPException(409, "목록이 변경되었습니다. 새로고침한 뒤 다시 저장해 주세요.")
+            rows.append(row)
     content = build_xlsx(
         "두배적금 신청 목록",
         [title for title, _ in SHEET_COLUMNS],

@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-COOKIE_NAME = 'officer_session'
+COOKIE_NAME = 'youth_officer_session'
 SESSION_SECONDS = 8 * 60 * 60
 UNCONFIGURED = '관리자가 .env 에 OFFICER_PASSWORD 를 설정해야 합니다'
 router = APIRouter(prefix='/api/officer', tags=['officer authentication'])
@@ -40,7 +40,9 @@ def configuration_error() -> str | None:
 
 
 def _signature(value: str, secret: str) -> str:
-    return hmac.new(secret.encode('utf-8'), value.encode('ascii'), sha256).hexdigest()
+    # 배포 설정에서 서명 키가 같더라도 상대 사업의 세션은 인정하지 않는다.
+    payload = (COOKIE_NAME + '\0' + value).encode('ascii')
+    return hmac.new(secret.encode('utf-8'), payload, sha256).hexdigest()
 
 
 def session_expiry(request: Request) -> int | None:

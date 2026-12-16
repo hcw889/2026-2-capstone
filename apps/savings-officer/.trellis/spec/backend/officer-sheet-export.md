@@ -8,10 +8,10 @@
 - `xlsx_sheet.build_xlsx(sheet_name: str, header: Sequence[str], rows: Sequence[Sequence[Any]]) -> bytes`; `xlsx_sheet.column_letter(index: int) -> str`.
 - `GET /api/officer/application-sheet.xlsx?role=&region=&town=` → `200` with `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="application-sheet.xlsx"; filename*=UTF-8''<두배적금_신청목록_YYYYMMDD.xlsx>`, `Cache-Control: private, no-store`.
 - `officer_export.SHEET_COLUMNS: tuple[(title, row -> value), ...]`, `officer_export.SHEET_ROLES = {"city", "province"}`, `officer_export.sheet_rows(role, region, town) -> list[dict]`.
-- Frontend: `fetchOfficerSheet(query: OfficerListQuery): Promise<{ blob, name }>`, `sheet-file.ts` `canSaveSheet(role)`, `sheetFileName(header)`; `SheetExportButton` (only file that saves a Blob).
+- Frontend: `fetchOfficerSheet(query: OfficerListQuery, shown: OfficerRow[])` sends a POST to the same path with an ordered list of `{application_id, revision}`. Only `SheetExportButton` saves a Blob.
 
 ## 3. Contracts
-- Rows come from `list_applications` itself (`program=double_savings`, default sort, every page of 200), so the sheet has exactly the officer list's scope and order for the same role, region and town.
+- The GET returns the full authorized scope from `list_applications` (every page of 200). The UI POST selects rows from that same scope by ID in display order after tab, search, date and sort. A missing, duplicate, out-of-scope or stale row fails the entire request with 409. An empty array yields headers only.
 - Columns (default until the institution decides): 신청번호, 시군, 읍면동, 접수일시 (`YYYY-MM-DD HH:MM`), AI 판정, 점수, 미비 서류 수, 처리 상태 (`미처리` when none), 보완 상태 (`보완 요청 중` / `보완 기한 지남` / `보완 제출` / blank). Values are taken only from the list row dict; no originals, file URLs, names, accounts or contacts.
 - xlsx: one sheet, bold frozen header, estimated column widths; text cells are `inlineStr` (a leading `=` never becomes a formula), numbers are numeric cells, `None` is an empty cell, illegal XML control characters are removed, everything else is escaped. No new dependency.
 - P4: `_scan` skips `APPLICANT_FORM_FILE_ALLOWLIST` and `OFFICER_SHEET_ALLOWLIST`; the officer allowlist holds exactly `backend/api/officer_export.py` and `frontend/src/pages/officer/SheetExportButton.tsx`. Keep it separate from the applicant list, otherwise `_download_feature_imports` flags the officer console importing the button. The review-session inline check (P4 [6]) is unchanged.

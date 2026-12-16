@@ -35,6 +35,7 @@ from ..rules.doc_check import check_document
 from ..rules.doc_types import DocType
 from ..rules.criteria import for_application, read_criteria
 from ..rules.programs import get_program
+from .intake import public_period
 from ..rules.required_docs import (
     ACCEPTED_FORMATS,
     WORK_CATEGORIES,
@@ -129,8 +130,7 @@ def _checklist_response(app: Application) -> dict[str, Any]:
             "allows_supplement": criteria["supplement"]["allowed"],
             "supplement_days": criteria["supplement"]["days"],
             "announcement_date": criteria["announcement_date"],
-            "application_period": criteria["application_period"],
-            "application_period_2": criteria.get("application_period_2"),
+            **public_period(program.code, criteria),
             "criteria_version": criteria_version.version,
             "paper_forms": criteria["paper_forms"],
             "nhis_payment_months": criteria["nhis_payment_months"],

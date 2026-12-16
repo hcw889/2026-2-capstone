@@ -187,3 +187,26 @@ def test_migration_interruption_rolls_back_all_ddl_and_preserves_legacy_rows(tmp
         assert c.execute('SELECT id,application_id,officer_memo,officer_decision,revision FROM review').fetchone()==(7,42,'FAKE legacy memo','reject',1)
         assert dict(c.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger'"))==dict(models.REVIEW_WRITE_GUARDS)
     engine.dispose()
+
+
+@pytest.mark.parametrize("verdict", ["PASS", "FAIL"])
+def test_legacy_household_requires_original_without_linking_unverified_people(isolated, verdict):
+    from demo.backend.api.officer import review_detail
+    add(1, status="submitted", reviewed=True)
+    current = add(2, status="submitted", reviewed=True)
+    with models.get_session() as session:
+        doc = session.exec(select(models.Document).where(models.Document.application_id == 2)).one()
+        doc.ocr_json = {k: v for k, v in doc.ocr_json.items() if k != "tier"}
+        session.add(doc)
+        session.commit()
+    before = snapshot(isolated)
+    review = models.Review(application_id=2, final_status=verdict, stage2_status="PASS")
+    for _ in range(2):
+        _link_overlapping_households(current, review)
+    assert review.final_status == ("FAIL" if verdict == "FAIL" else "NEEDS_REVIEW")
+    assert not review.review_payload_json.get("related_applications")
+    assert [r["code"] for r in review.review_payload_json["reasons"]] == ["HOUSEHOLD_SOURCE_UNVERIFIED"]
+    reasons = review_detail(2, role="province")["ai"]["reasons"]
+    assert any(r["code"] == "HOUSEHOLD_SOURCE_UNVERIFIED" for r in reasons)
+    assert "가상공통" not in str(reasons)
+    assert before == snapshot(isolated)

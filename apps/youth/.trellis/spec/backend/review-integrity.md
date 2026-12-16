@@ -35,7 +35,7 @@ Legacy P4/P6 scenario writes must send the exact revision from an authorized off
 
 P16 must distinguish an observed issue-date field from receipt/interview event aliases: missing required issue labels remain NEEDS_REVIEW. Keep separate explicit-issue positive controls. P18 uncertain OCR dates produce LOW_OCR_CONFIDENCE review without fabricated definite date-bound violation codes; at the confidence threshold real bound violations still FAIL. Do not change runtime policies to satisfy obsolete scenarios.
 
-Youth P5/P6/P12 receipt upload scenarios must expect manual review with no automatic fields. Prove configured OCR callbacks remain unused, even for mismatch/unavailable/old-date inputs. Isolate `api.common.STORAGE` together with documents/applications/files so the required-original check observes the same synthetic files. Manual receipt reasons alone do not start supplementation; independent unreadable documents still do. The retained P16 low-level reader is separate from canonical upload orchestration.
+Youth P5/P6/P12 receipt upload scenarios must expect manual review with no automatic fields. Prove configured OCR callbacks remain unused, even for mismatch/unavailable/old-date inputs. Isolate `api.common.STORAGE` together with documents/applications/files so the required-original check observes the same synthetic files. For job_package, only an officer request with explicit documents and reasons starts the supplementation period. The retained P16 low-level reader is separate from canonical upload orchestration.
 
 
 ## IU-01 conditional document identity (2026-12-02)

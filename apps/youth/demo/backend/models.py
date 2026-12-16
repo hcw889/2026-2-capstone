@@ -253,9 +253,16 @@ class Review(SQLModel, table=True):
     review_payload_json: dict[str, Any] = Field(
         default_factory=dict, sa_column=Column(JSON)
     )
-    #: 서류 보완 기한. 보완이 허용되는 사업(취업패키지 7일)에서만 채워진다.
-    #: 두배적금은 보완 자체가 없으므로 항상 None이다.
+    #: 취업지원은 담당자가 요청한 시점부터 기한을 계산한다.
     supplement_deadline: Optional[datetime] = None
+    supplement_targets_json: Optional[list[Any]] = Field(default=None, sa_column=Column(JSON))
+    supplement_requested_at: Optional[datetime] = None
+    #: 요청한 역할(town·city·province). 화면 범위일 뿐 계정별 권한이 아니다.
+    supplement_requested_role: Optional[str] = None
+    #: 신청자가 보완을 제출한 시각 — 신청자 쪽(묶음 A)이 쓴다.
+    supplement_submitted_at: Optional[datetime] = None
+    #: 다시 요청할 때 앞 요청을 옮겨 두는 감사 기록.
+    supplement_history_json: Optional[list[Any]] = Field(default=None, sa_column=Column(JSON))
     #: 담당자 판단 — 여기부터는 officer 태스크가 채운다.
     officer_role: Optional[str] = None
     officer_decision: Optional[str] = None
@@ -264,6 +271,16 @@ class Review(SQLModel, table=True):
     reject_notice: Optional[str] = None
     decided_at: Optional[datetime] = None
     created_at: datetime = Field(default_factory=datetime.now)
+
+
+class SupplementFile(SQLModel, table=True):
+    """최초 제출 원본과 분리하고 보완 제출 기록과 함께 커밋한다."""
+
+    id: str = Field(primary_key=True)
+    application_id: int = Field(foreign_key="application.id", index=True)
+    slot_key: str
+    media_type: str
+    payload: bytes
 
 
 class ProgramPosting(SQLModel, table=True):

@@ -48,8 +48,9 @@ interface Viewing {
   kind: PreviewKind
 }
 
-export default function FinalCheck({ applicationId, onBack, onForms, onBeforeSubmit, onSubmitted, onBusyChange }: {
+export default function FinalCheck({ applicationId, intakeOpen, onBack, onForms, onBeforeSubmit, onSubmitted, onBusyChange }: {
   applicationId: number
+  intakeOpen: boolean
   /** 3단계 서류 업로드로 돌아간다. */
   onBack: () => void
   /** 2단계 서식 작성으로 돌아간다. */
@@ -89,7 +90,11 @@ export default function FinalCheck({ applicationId, onBack, onForms, onBeforeSub
       .then((next) => { if (alive) { setData(next); setLoadError('') } })
       .catch((problem: unknown) => { if (alive) setLoadError(friendlyError(problem, LOAD_FAILED_COPY)) })
     return () => { alive = false }
-  }, [load, reload])
+  }, [load, reload, intakeOpen])
+
+  useEffect(() => {
+    if (!intakeOpen) setConfirming(false)
+  }, [intakeOpen])
 
   const submit = async () => {
     if (busy) return
@@ -150,7 +155,7 @@ export default function FinalCheck({ applicationId, onBack, onForms, onBeforeSub
     .filter((item) => item.documents.length > 0)
     .flatMap((item) => item.documents.map((doc) => ({ item, doc })))
   const blockers = check.blockers
-  const canSubmit = check.can_submit && !check.already_submitted
+  const canSubmit = intakeOpen && check.can_submit && !check.already_submitted
   const goTo = (blocker: Blocker) => (blocker.goto === 'upload' ? onBack() : onForms())
 
   return (
@@ -266,7 +271,7 @@ export default function FinalCheck({ applicationId, onBack, onForms, onBeforeSub
 
       {viewing && <FilePreview url={viewing.url} name={viewing.name} kind={viewing.kind} onClose={() => setViewing(null)} />}
 
-      {confirming && (
+      {confirming && canSubmit && (
         <ConfirmDialog
           size="md"
           title="신청을 제출하시겠습니까?"

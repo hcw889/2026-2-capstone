@@ -38,7 +38,7 @@ def claim_synthetic_application(client: Any, application_id: int) -> None:
         application.applicant_access_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
         session.add(application)
         session.commit()
-    client.cookies.set(f'applicant_access_{application_id}', token, path='/api')
+    client.cookies.set(f'savings_access_{application_id}', token, path='/api')
 
 
 def document_delete_headers(document_id: int) -> dict[str, str]:

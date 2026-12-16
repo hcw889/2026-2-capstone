@@ -65,7 +65,7 @@ def test_integer_aliases_and_wrong_cookie_cannot_bypass_generic_owner_guard(clie
     for alternate in (str(owner['id']),f'+{owner["id"]}',f'0{owner["id"]}',f'{owner["id"]}.0'):
         result=outsider.get(f'/api/applications/{alternate}/forms/layouts/{form["form_no"]}')
         assert result.status_code==403,(alternate,result.text)
-    outsider.cookies.set(f'applicant_access_{owner["id"]}','synthetic-wrong-cookie',path='/api')
+    outsider.cookies.set(f'youth_access_{owner["id"]}','synthetic-wrong-cookie',path='/api')
     assert outsider.get(f'/api/applications/{owner["id"]}').status_code==403
     builtin=client.post('/api/applications',json={'program_code':'job_package'}).json()
     assert outsider.get(f'/api/applications/{builtin["id"]}').status_code==403

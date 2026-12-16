@@ -19,6 +19,7 @@ if revision.is_file():
 paths = [f'demo/backend/tests/test_{name}.py' for name in names]
 paths += ['engine_v2/tests/test_make_job_docs.py', 'engine_v2/tests/test_resident_issue_label.py']
 if not (root / 'demo/backend/api/generic_officer.py').exists():
+    paths.append('demo/backend/tests/test_intake.py')
     paths += ['engine_v2/tests/test_classify_recovery_diag.py::test_consent_stage_reproduces_production_and_flags_print_differences']
 for path in paths:
     if not (root / path.split("::", 1)[0]).is_file(): raise SystemExit(f'Required test missing: {path}')

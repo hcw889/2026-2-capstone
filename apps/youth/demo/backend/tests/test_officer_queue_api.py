@@ -617,3 +617,146 @@ def test_rejected_count_is_the_reject_part_of_done_under_the_same_filters(client
     assert listing(client, queue="pass")["rejected"] == 1
     assert ids(listing(client, queue="done", status="reject")) == [made["rejected"]]
     assert listing(client, q="없는이름")["rejected"] == 0
+
+
+def test_final_job_rejection_stops_payment_and_supplement_without_erasing_history(client):
+    from datetime import timedelta
+    from demo.backend.tests.security_support import claim_synthetic_application
+
+    aid = add_application(43)
+    deadline = datetime.now() + timedelta(days=7)
+    with models.get_session() as session:
+        session.add(models.SubsidyItem(application_id=aid, item_type="interview", count_index=1,
+                                       granted_amount=50000))
+        session.add(models.Review(application_id=aid, final_status="NEEDS_REVIEW",
+                                  supplement_requested_at=datetime.now(), supplement_deadline=deadline,
+                                  supplement_targets_json=[{"slot_key": "resident_abstract", "label": "초본", "reason": "합성 사유"}]))
+        session.commit()
+    claim_synthetic_application(client, aid)
+    path = f"/api/applications/{aid}"
+    decide(client, aid, decision="hold", memo="FAKE 보류")
+    held = client.get(path + "/status").json()
+    assert held["rejection"] is None and held["subsidy"]["total_granted"] == 50000
+    assert held["supplement"]["days_left"] == 7 and held["supplement"]["targets"]
+
+    decide(client, aid, decision="reject", memo="FAKE 내부 메모", notice="합성 반려 안내")
+    rejected = client.get(path + "/status").json()
+    assert rejected["rejection"]["notice"] == "합성 반려 안내"
+    assert rejected["progress"] == [] and not rejected["result_notice"]
+    assert rejected["first_come"] is rejected["supplement"] is rejected["subsidy"] is None
+    assert "FAKE 내부 메모" not in str(rejected)
+    assert client.get(path + "/final-check").json()["subsidy"] is None
+    assert stored_review(aid).supplement_deadline == deadline
+
+    decide(client, aid, decision="approve", memo="FAKE 재심")
+    approved = client.get(path + "/status").json()
+    assert approved["rejection"] is None
+    assert approved["progress"][-1] == {"label": "지원금 지급", "state": "current"}
+    assert approved["subsidy"]["total_granted"] == 50000
+
+
+def test_officer_requested_supplement_round_trip(client):
+    from datetime import timedelta
+    import pymupdf
+    from demo.backend.tests.security_support import claim_synthetic_application
+
+    aid = add_application(53)
+    with models.get_session() as session:
+        session.add(models.SubsidyItem(application_id=aid, item_type="interview", count_index=1, granted_amount=50000))
+        session.add(models.Review(application_id=aid, final_status="NEEDS_REVIEW",
+                                  supplement_deadline=datetime.now() + timedelta(days=7)))
+        session.commit()
+    item = f"{LIST}/{aid}"
+    path = f"/api/applications/{aid}"
+    detail = lambda: client.get(item).json()
+    row = lambda: listing(client, queue="needs_check")["rows"][0]
+    request = lambda **kwargs: client.post(item + "/supplement-request", json=kwargs)
+    initial = detail()
+    assert initial["supplement"] is None and row()["supplement_state"] == "none"
+    assert row()["supplement_deadline"] is None and initial["supplement_policy"]["can_request"]
+    targets = [{"slot_key": slot["slot_key"], "reason": "  합성 제출 요청  "}
+               for slot in initial["supplement_policy"]["slots"][:2]]
+    assert len(targets) == 2
+    for invalid in ([], targets * 2, [dict(targets[0], reason=" ")], [dict(targets[0], slot_key="unknown")]):
+        assert request(expected_revision=1, targets=invalid).status_code == 400
+    assert request(role="town", expected_revision=1, targets=targets).status_code == 403
+    assert request(targets=targets).status_code == 428
+    assert request(expected_revision=2, targets=targets).status_code == 409
+    assert request(expected_revision=1, targets=targets).json()["revision"] == 2
+    assert request(expected_revision=2, targets=targets).status_code == 409
+    assert not detail()["supplement_policy"]["can_request"]
+    assert row()["supplement_days_left"] == 7 and row()["decision"] is None
+    review = stored_review(aid)
+    assert review.supplement_deadline - review.supplement_requested_at == timedelta(days=7)
+    assert client.post(path + "/supplement").status_code == 403
+    claim_synthetic_application(client, aid)
+    status = lambda: client.get(path + "/status").json()["supplement"]
+    pending = status()
+    assert pending["state"] == "open" and pending["targets"][0]["reason"] == "합성 제출 요청"
+    with pymupdf.open() as pdf:
+        pdf.new_page()
+        original = pdf.tobytes()
+
+    def upload(data=original, slots=targets, stamp=pending["requested_at"]):
+        return client.post(path + "/supplement",
+                           data={"requested_at": stamp, "slot_keys": [t["slot_key"] for t in slots]},
+                           files=[("files", ("test.pdf", data, "application/pdf")) for _ in slots])
+
+    assert upload(slots=targets[:1]).status_code == 400
+    assert upload(slots=[targets[0]] * 2).status_code == 400
+    assert upload(data=b"FAKE").status_code == 400
+    assert upload(stamp="stale").status_code == 409
+    assert stored_review(aid).revision == 2
+    result = upload()
+    assert result.status_code == 200, result.text
+    assert upload().status_code == 409
+    assert row()["supplement_state"] == status()["state"] == "submitted"
+    assert row()["decision"] is None and detail()["revision"] == 3
+    assert "file_url" not in status()["targets"][0]
+    url = detail()["supplement"]["targets"][0]["file_url"]
+    assert client.get(url).content == original
+    assert client.get(url.replace(f"/{aid}/", "/999/")).status_code == 404
+    assert request(expected_revision=3, targets=targets).status_code == 200
+    assert upload().status_code == 409
+    with models.get_session() as session:
+        latest = session.exec(select(models.Review).where(models.Review.application_id == aid)).one()
+        assert latest.supplement_history_json[0]["submitted_at"]
+        latest.supplement_deadline = datetime.now() - timedelta(seconds=1)
+        session.add(latest)
+        session.commit()
+    assert row()["supplement_state"] == status()["state"] == "expired"
+    assert upload(stamp=status()["requested_at"]).status_code == 409
+    assert detail()["supplement_policy"]["can_request"]
+    decide(client, aid, decision="approve", memo="FAKE")
+    assert status() is None
+    assert request(expected_revision=stored_review(aid).revision, targets=targets).status_code == 409
+    client.cookies.clear()
+    assert client.get(url).status_code == 401
+
+
+@pytest.mark.parametrize("allowed, days", [(False, None), (True, 3)])
+def test_supplement_respects_application_criteria(client, allowed, days):
+    from datetime import timedelta
+    from demo.backend.rules import criteria
+
+    aid = add_application(54, ai="PASS")
+    with models.get_session() as session:
+        snapshot = criteria.for_application(session.get(models.Application, aid))
+        snapshot.criteria_json = {**snapshot.criteria_json, "supplement": {"allowed": allowed, "days": days}}
+        session.add(snapshot)
+        session.commit()
+    item = f"{LIST}/{aid}"
+    policy = client.get(item + "?role=city").json()["supplement_policy"]
+    assert policy["can_request"] == allowed
+    request = client.post(item + "/supplement-request", json={
+        "role": "city", "expected_revision": 1,
+        "targets": [{"slot_key": "resident_abstract", "reason": "합성 보완 사유"}],
+    })
+    current = stored_review(aid)
+    if allowed:
+        assert request.status_code == 200
+        assert current.supplement_deadline - current.supplement_requested_at == timedelta(days=days)
+        assert listing(client, queue="pass")["rows"][0]["supplement_days_left"] == days
+    else:
+        assert request.status_code == 409
+        assert current.supplement_requested_at is current.supplement_deadline is None

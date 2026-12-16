@@ -425,7 +425,7 @@ interface MockEntry {
   reasons: Reason[]
   docs: MockDoc[]
   selections: JobSelection[]
-  supplementDeadline: string | null
+  supplement: ReviewDetailData["supplement"]
   memo: string | null
   decidedAt: string | null
 }
@@ -1143,8 +1143,7 @@ function makeJobEntry(
     reasons,
     docs,
     selections,
-    // 「7일 내 서류 보완안내 · 미보완시 지원대상자 제외 및 후순위자 선정」.
-    supplementDeadline: aiStatus === 'PASS' ? null : daysAfter(submitted, JOB_SUPPLEMENT_DAYS),
+    supplement: null,
     memo,
     decidedAt: decision ? daysAfter(submitted, between(random, 1, 5)) : null,
   }
@@ -1249,7 +1248,11 @@ export function mockOfficerList(query: OfficerListQuery): OfficerList {
     queues,
     rejected,
     total, page, page_size: pageSize, page_count: Math.max(1, Math.ceil(total / pageSize)),
-    rows: rows.slice((page - 1) * pageSize, page * pageSize).map((e) => ({ ...e.row, check_count: checkCount(e), decided_at: e.decidedAt, reject_notice: null })),
+    rows: rows.slice((page - 1) * pageSize, page * pageSize).map((e) => {
+      const supplement = supplementView(e)
+      return { ...e.row, check_count: checkCount(e), decided_at: e.decidedAt, reject_notice: null,
+        supplement_state: supplement?.state, supplement_days_left: supplement?.days_left }
+    }),
   }
 }
 
@@ -1468,24 +1471,30 @@ function subsidyEstimate(entry: MockEntry): ReviewDetailData['subsidy'] {
   }
 }
 
-/** 7일 보완 기한 카운트다운. 1차(4~5월) 건은 이미 기한이 지났다. */
 function supplementView(entry: MockEntry): ReviewDetailData['supplement'] {
-  if (!entry.supplementDeadline) return null
-  const seconds = (Date.parse(`${entry.supplementDeadline}Z`) - Date.now()) / 1000
+  if (!entry.supplement || ['approve', 'reject'].includes(entry.row.decision ?? '')) return null
+  const seconds = (Date.parse(entry.supplement.deadline) - Date.now()) / 1000
   return {
-    days: JOB_SUPPLEMENT_DAYS,
-    deadline: entry.supplementDeadline,
-    days_left: Math.max(0, Math.ceil(seconds / 86_400)),
-    hours_left: Math.max(0, Math.floor(seconds / 3600)),
-    expired: seconds <= 0,
-    targets: entry.docs
-      .filter((d) => d.status !== 'PASS')
-      .map((d) => ({ label: d.label, reason: d.findings[0]?.message ?? '확인이 필요합니다.' })),
-    notice:
-      seconds <= 0
-        ? '보완 기한이 지났습니다. 미보완 시 지원대상에서 제외하고 후순위자를 선정합니다.'
-        : '7일 내 보완 안내 대상입니다. 미보완 시 후순위자로 교체됩니다.',
+    ...entry.supplement, state: seconds <= 0 ? 'expired' : 'open',
+    days_left: Math.max(0, Math.ceil(seconds / 86400)),
+    hours_left: Math.max(0, Math.floor(seconds / 3600)), expired: seconds <= 0,
+    notice: seconds <= 0 ? '보완 기한이 지났습니다.' : '신청자의 보완 서류 제출을 기다리고 있습니다.',
   }
+}
+
+export function mockSupplementRequest(id: number, targets: { slot_key: string; reason: string }[], role: string, revision: number) {
+  const entry = byId.get(id)
+  const detail = mockReviewDetail(id, role)
+  if (!entry || !detail.supplement_policy?.can_request || revision !== detail.revision) throw new Error('최신 상태를 확인해 주세요.')
+  const now = new Date()
+  const localTime = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
+  entry.supplement = {
+    requested_at: localTime(now), deadline: localTime(new Date(now.getTime() + JOB_SUPPLEMENT_DAYS * 86400000)),
+    submitted_at: null, state: 'open', days: JOB_SUPPLEMENT_DAYS, days_left: JOB_SUPPLEMENT_DAYS,
+    hours_left: JOB_SUPPLEMENT_DAYS * 24, expired: false, notice: '',
+    targets: targets.map(t => ({ ...t, label: entry.docs.find(d => d.slotKey === t.slot_key)!.label })),
+  }
+  entry.row.revision = revision + 1
 }
 
 export function mockReviewDetail(applicationId: number, roleKey: string): ReviewDetailData {
@@ -1501,10 +1510,16 @@ export function mockReviewDetail(applicationId: number, roleKey: string): Review
     ai: {
       final_status: entry.row.ai_status, final_status_label: entry.row.ai_status_label,
       stage1_status: entry.row.ai_status, stage2_status: outOfRegion ? 'FAIL' : 'PASS',
-      recommended_action: entry.row.ai_status === 'PASS' ? '자동 승인' : entry.row.ai_status === 'FAIL' ? '7일 내 서류 보완 안내' : '담당자 확인 필요',
+      recommended_action: entry.row.ai_status === 'PASS' ? '자동 승인' : entry.row.ai_status === 'FAIL' ? '반려 또는 보완 요청 검토' : '담당자 확인 필요',
       reasons: entry.reasons,
     },
     subsidy: subsidyEstimate(entry), supplement: supplementView(entry),
+    supplement_policy: {
+      days: JOB_SUPPLEMENT_DAYS,
+      can_request: ['province', 'city'].includes(roleKey) && !['approve', 'reject'].includes(entry.row.decision ?? '')
+        && supplementView(entry)?.state !== 'open',
+      slots: entry.docs.map((doc, i) => ({ slot_key: doc.slotKey, label: doc.label, document_id: applicationId * 100 + i })),
+    },
     documents: entry.docs.map((d, i) => toOfficerDocument(entry, d, i)), forms: [],
     eligibility: [
       { key: 'residence', label: '① 거주지 — 전북특별자치도 내 거주 청년', ok: !outOfRegion, basis: '주민등록초본 주소 ' + (abstract?.fields['주소'] ?? entry.address) },

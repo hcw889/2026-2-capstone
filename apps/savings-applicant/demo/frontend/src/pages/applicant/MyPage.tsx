@@ -14,7 +14,7 @@
 
 import { useEffect, useState } from 'react'
 
-import { fetchStatus, type ApplicationStatus } from '../../api.ts'
+import { fetchStatus, submitSupplement, type ApplicationStatus, type SupplementInfo } from '../../api.ts'
 import DownloadLink from '../../components/DownloadLink.tsx'
 import FileLink from '../../components/FileLink.tsx'
 import Icon from '../../components/Icon.tsx'
@@ -43,6 +43,30 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const showSkeleton = useDelayedFlag(!data && !error)
+
+  // 접수 후 다른 창에서 요청이 오면 이미 열린 마이페이지에서도 제출 칸을 연다.
+  useEffect(() => {
+    if (!data || data.status === 'draft' || data.status === 'decided') return
+    let active = true
+    let pending = false
+    const refresh = async () => {
+      if (pending || document.hidden) return
+      pending = true
+      try {
+        const status = await fetchStatus(applicationId)
+        if (active) setData(status)
+      } catch {
+        // 일시적인 통신 오류로 선택해 둔 파일을 지우지 않는다.
+      } finally { pending = false }
+    }
+    const timer = window.setInterval(refresh, 15000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [applicationId, attempt, data])
 
   useEffect(() => {
     let active = true
@@ -145,29 +169,8 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
             {data.result_notice && <Notice tone="neutral">{data.result_notice}</Notice>}
           </section>
 
-          {/* 설정된 보완 기한과 확인할 서류를 안내한다. */}
-          {data.supplement && (
-            <Notice
-              tone={data.supplement.expired ? 'danger' : 'warning'}
-              icon="clock"
-              title={data.supplement.expired ? '서류 보완 기한이 지났습니다' : `서류 보완 기한이 ${data.supplement.days_left}일 남았습니다`}
-            >
-              <p>
-                보완 기한 {formatDateTime(data.supplement.deadline)}
-                {!data.supplement.expired && ` (약 ${data.supplement.hours_left}시간 남음)`}
-              </p>
-              <p>{data.supplement.notice}</p>
-              {data.supplement.targets.length > 0 && (
-                <ul>
-                  {data.supplement.targets.map((target) => (
-                    <li key={`${target.label}:${target.reason}`}>
-                      <strong>{target.label}</strong> — {target.reason}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Notice>
-          )}
+          {data.supplement && <SupplementPanel key={data.supplement.requested_at + data.supplement.state}
+            request={data.supplement} applicationId={applicationId} refresh={retry} />}
 
           <section className="card mypage__section" aria-labelledby="mypage-docs-title">
             <h3 id="mypage-docs-title">{draft ? '올린 서류' : '제출한 서류'}</h3>
@@ -231,5 +234,60 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
         </>
       )}
     </div>
+  )
+}
+
+function SupplementPanel({ request, applicationId, refresh }: {
+  request: SupplementInfo; applicationId: number; refresh: () => void
+}) {
+  const [files, setFiles] = useState<Record<string, File>>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const submitted = request.state === 'submitted'
+  const open = request.state === 'open'
+  const ready = request.targets.length > 0 && request.targets.every(target => files[target.slot_key])
+  const send = async () => {
+    if (!open || !ready || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await submitSupplement(applicationId, request, files)
+      refresh()
+    } catch (e) {
+      setError(friendlyError(e, '보완 서류를 제출하지 못했습니다. 신청 현황을 확인해 주세요.'))
+      setBusy(false)
+    }
+  }
+  return (
+    <section className={`mypage__supplement mypage__supplement--${request.state}`} aria-label="서류 보완">
+      <div className="mypage__countdown">
+        <strong>{submitted ? '보완 제출 완료' : request.expired ? '보완 기한 지남' : `보완 요청 · D-${request.days_left}`}</strong>
+        <span>{submitted && request.submitted_at ? formatDateTime(request.submitted_at) : `${formatDateTime(request.deadline)}까지`}</span>
+      </div>
+      {open && request.days_note && <small>보완 기간 {request.days}일 ({request.days_note})</small>}
+      <p role="status">{request.notice}</p>
+      {request.targets.map(({ slot_key, label, reason }) => (
+        <div key={slot_key} className="mypage__target">
+          <strong>{label}</strong>
+          <p>{reason}</p>
+          {open && <input type="file" accept=".pdf,.png,.jpg,.jpeg" aria-label={`${label} 보완 파일`} disabled={busy}
+            onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              const next = { ...files }
+              if (file) next[slot_key] = file
+              else delete next[slot_key]
+              setFiles(next)
+              setError('')
+            }} />}
+        </div>
+      ))}
+      {open && <>
+        <small>PDF·JPG·PNG 파일을 서류당 1개씩 올려 주세요. 파일당 20MB, 전체 50MB까지 가능합니다.</small>
+        <button type="button" className="btn btn--primary" disabled={!ready || busy} onClick={() => void send()}>
+          {busy ? '제출 중…' : '보완 제출'}
+        </button>
+        {error && <p role="alert">{error} <button type="button" className="btn" onClick={refresh}>신청 현황 확인</button></p>}
+      </>}
+    </section>
   )
 }

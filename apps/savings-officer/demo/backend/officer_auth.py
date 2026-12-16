@@ -1,7 +1,7 @@
 """Password authentication for the local officer workspace.
 
 Roles remain presentation scopes selected after login; they are not credentials.
-Session tokens contain only issue/expiry times and a random identifier.
+Center sessions use a separate signing key and a signed prefix on the random identifier.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-COOKIE_NAME = 'officer_session'
+COOKIE_NAME = 'savings_officer_session'
 SESSION_SECONDS = 8 * 60 * 60
 UNCONFIGURED = '관리자가 .env 에 OFFICER_PASSWORD 를 설정해야 합니다'
 router = APIRouter(prefix='/api/officer', tags=['officer authentication'])
@@ -40,10 +40,21 @@ def configuration_error() -> str | None:
 
 
 def _signature(value: str, secret: str) -> str:
-    return hmac.new(secret.encode('utf-8'), value.encode('ascii'), sha256).hexdigest()
+    # 배포 설정에서 서명 키가 같더라도 상대 사업의 세션은 인정하지 않는다.
+    payload = (COOKIE_NAME + '\0' + value).encode('ascii')
+    return hmac.new(secret.encode('utf-8'), payload, sha256).hexdigest()
 
 
-def session_expiry(request: Request) -> int | None:
+def _center_password() -> str:
+    password = os.environ.get('CENTER_ADMIN_PASSWORD', '')
+    return password if password.strip() and password != _configuration()[0] else ''
+
+
+def _center_key(secret: str, password: str) -> str:
+    return hmac.new(secret.encode(), b'center-admin\0' + password.encode(), sha256).hexdigest()
+
+
+def session_expiry(request: Request, *, require_center: bool = False) -> int | None:
     """Validate the signed token without returning or logging its contents."""
     if configuration_error():
         return None
@@ -56,6 +67,14 @@ def session_expiry(request: Request) -> int | None:
         issued_at, expires_at = int(issued), int(expires)
         now = time.time()
         _, secret = _configuration()
+        if nonce.startswith('center-'):
+            password = _center_password()
+            if not password:
+                return None
+            secret = _center_key(secret, password)
+            nonce = nonce.removeprefix('center-')
+        elif require_center:
+            return None
         if not hmac.compare_digest(_signature(value, secret), signature):
             return None
         if expires_at - issued_at != SESSION_SECONDS or issued_at > now or expires_at <= now or len(nonce) != 32:
@@ -95,15 +114,22 @@ def login(body: LoginBody, request: Request) -> JSONResponse:
         if until > now:
             raise HTTPException(429, '로그인을 잠시 후 다시 시도해 주세요.', headers={'Retry-After': str(max(1, int(until - now + 1))), 'Cache-Control': 'no-store'})
         password, secret = _configuration()
-        correct = hmac.compare_digest(sha256(body.password.encode('utf-8')).digest(), sha256(password.encode('utf-8')).digest())
-        if not correct:
+        center_password = _center_password()
+        supplied = sha256(body.password.encode()).digest()
+        correct = hmac.compare_digest(supplied, sha256(password.encode()).digest())
+        center = bool(center_password) and hmac.compare_digest(supplied, sha256(center_password.encode()).digest())
+        if not (correct or center):
             count += 1
             _failures[client] = (count, now + 60 if count >= 5 else 0)
             raise HTTPException(401, '비밀번호가 올바르지 않습니다.', headers={'Cache-Control': 'no-store'})
         _failures.pop(client, None)
     issued = int(now)
     expires = issued + SESSION_SECONDS
-    value = f'{issued}.{expires}.{secrets.token_hex(16)}'
+    nonce = secrets.token_hex(16)
+    if center:
+        secret = _center_key(secret, center_password)
+        nonce = 'center-' + nonce
+    value = f'{issued}.{expires}.{nonce}'
     response = JSONResponse({'authenticated': True, 'expires_at': expires}, headers={'Cache-Control': 'no-store'})
     response.set_cookie(COOKIE_NAME, f'{value}.{_signature(value, secret)}', max_age=SESSION_SECONDS,
                         path='/api', httponly=True, samesite='lax', secure=request.url.scheme == 'https')

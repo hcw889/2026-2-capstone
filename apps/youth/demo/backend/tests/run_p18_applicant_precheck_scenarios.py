@@ -48,11 +48,11 @@ def review(name, result, code):
     check(name + " 재촬영 안내", all(bool(f.how_to_fix) for f in result.findings), True)
 
 
-def quality_rejection(name, result):
-    check(name + " 상태", result.status, "FAIL")
+def quality_review(name, result):
+    check(name + " 상태", result.status, "NEEDS_REVIEW")
     check(name + " 사유", "LOW_IMAGE_QUALITY" in result.codes, True)
-    check(name + " 확정 화질 FAIL", any(f.code == "LOW_IMAGE_QUALITY" and f.severity == "FAIL" for f in result.findings), True)
-    check(name + " PDF 재발급 안내", any("PDF로 받아" in f.how_to_fix for f in result.findings if f.code == "LOW_IMAGE_QUALITY"), True)
+    check(name + " 담당자 화질 확인", any(f.code == "LOW_IMAGE_QUALITY" and f.severity == "NEEDS_REVIEW" for f in result.findings), True)
+    check(name + " 제출 후 원본 확인 안내", any("이대로 제출" in f.how_to_fix for f in result.findings if f.code == "LOW_IMAGE_QUALITY"), True)
 
 
 def resident_words(marker="1/1", *, name=IDENTITY.name, birth="1999-01-01", index=0):
@@ -96,8 +96,8 @@ def read_fake(tmp, name, words):
 def test_pages(tmp):
     req = abstract_slot()
     cases = {
-        "one": ([resident_words()], "PASS", None),
-        "two": ([resident_words("1/2"), resident_words("2/2", index=1)], "PASS", None),
+        "one": ([resident_words()], "NEEDS_REVIEW", "RESIDENT_ABSTRACT_MANUAL_REVIEW"),
+        "two": ([resident_words("1/2"), resident_words("2/2", index=1)], "NEEDS_REVIEW", "RESIDENT_ABSTRACT_MANUAL_REVIEW"),
         "missing": ([resident_words("1/2")], "FAIL", "PAGES_INCOMPLETE"),
         "unread": ([resident_words("읽기불가")], "NEEDS_REVIEW", "PAGES_UNREADABLE"),
         "duplicate-missing": ([resident_words("1/2"), resident_words("1/2")], "FAIL", "PAGES_INCOMPLETE"),
@@ -176,7 +176,7 @@ def test_uncertainty(complete):
     history = DocRequirement("nhis_acquisition_loss", DocType.NHIS_ACQUISITION_LOSS, "자격득실확인서", recent_years=5)
     review("조회기간 미판독", check_document(history, OcrResult(DocType.NHIS_ACQUISITION_LOSS, 1.0, fields={"자격이력자료": "읽기실패"})), "NHIS_HISTORY_PERIOD_UNREADABLE")
     review("조회기간 자료 없음", check_document(history, OcrResult(DocType.NHIS_ACQUISITION_LOSS, 1.0)), "NHIS_HISTORY_PERIOD_UNREADABLE")
-    quality_rejection("저화질", check_document(req, replace(complete, image_quality=engine_config.IMAGE_QUALITY_THRESHOLD - 0.01), identity=IDENTITY))
+    quality_review("저화질", check_document(req, replace(complete, image_quality=engine_config.IMAGE_QUALITY_THRESHOLD - 0.01), identity=IDENTITY))
     for field in ("초본신청인성명", "초본신청인생년월일"):
         fields = dict(complete.fields)
         fields.pop(field)
@@ -211,7 +211,7 @@ def test_api(tmp):
         authenticate_officer(client)
         app_id = new_app(client)
         check("합성 본인 인증", identify(client, app_id, IDENTITY.name, IDENTITY.birth.isoformat()).status_code, 200)
-        for marker, status in (("1/1", "PASS"), ("1/2", "FAIL"), ("미판독", "NEEDS_REVIEW")):
+        for marker, status in (("1/1", "NEEDS_REVIEW"), ("1/2", "FAIL"), ("미판독", "NEEDS_REVIEW")):
             path = make_image_pdf(tmp / "synthetic-api-pages.pdf", pages=1)
             with patch.dict(os.environ, {ENGINE_ENV: "p18-synthetic"}), \
                     patch.dict(v2ocr.ENGINES, {"p18-synthetic": lambda png, size: resident_words(marker)}), path.open("rb") as stream:

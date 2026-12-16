@@ -11,7 +11,7 @@ routes over HTTP. This backend serves the applicant frontend of
 officer request crosses this boundary.
 
 Ported from `26-2-youth` (`officer_auth.py`, `generic_access.py`, task
-`11-18-access-control`). `officer_auth.py` is an unchanged copy. `applicant_access.py`
+`11-18-access-control`). Savings adds a center-admin session for intake changes. `applicant_access.py`
 drops youth's generic programs, public blank assets, narrow-cookie migration and
 per-application write lock.
 
@@ -23,11 +23,11 @@ Backend:
   - `router` (prefix `/api/officer`): `POST /login` body `{"password": str}` (max 4,096 chars), `GET /session`, `POST /logout`.
   - `configuration_error() -> str | None`, `session_expiry(request) -> int | None`, `is_officer(request) -> bool`.
   - `OfficerAccess` (ASGI middleware). Module state: `_failures`, `_revoked` (process memory).
-  - Constants: `COOKIE_NAME = "officer_session"`, `SESSION_SECONDS = 28800`, `UNCONFIGURED`.
+  - Constants: `COOKIE_NAME = "savings_officer_session"`, `SESSION_SECONDS = 28800`, `UNCONFIGURED`.
 - `demo/backend/applicant_access.py`
   - `ApplicantAccess` (ASGI middleware), `DENIED = "신청자 본인만 접근할 수 있습니다."`.
 - `demo/backend/main.py`: `add_middleware(ApplicantAccess)` then `add_middleware(OfficerAccess)`, both after `CORSMiddleware`; `include_router(officer_auth_router)`.
-- `demo/backend/api/applications.py` `create`: cookie `applicant_access_{id}` with `path="/api"`.
+- `demo/backend/api/applications.py` `create`: cookie `savings_access_{id}` with `path="/api"`.
 
 Run command (repository root):
 
@@ -45,13 +45,18 @@ Test helpers (`demo/backend/tests/security_support.py`, identical to youth):
 | Route | Who may call | Otherwise |
 |---|---|---|
 | `GET /api/health`, `GET /api/programs`, `GET /api/programs/{code}`, `GET /api/programs/{code}/criteria` | anyone | — |
-| `POST /api/applications` | anyone; the response sets the owner cookie | — |
+| `GET /api/programs/double_savings/intake` | anyone, without history or permissions | — |
+| `PUT /api/officer/programs/double_savings/intake` | signed center-admin session and current version | 403 for regular officers, 409 for stale versions |
+| `POST /api/applications` | anyone during intake, response sets the owner cookie | 409 outside the active savings window |
 | every method under `/api/applications/{id}` (32 routes on 2026-11-19) | the owner cookie of that application | 403 `DENIED` |
 | `GET /api/files/{document_id}` | the owner of the document's application, or a logged-in officer | 403 `DENIED` |
 | every path equal to or under `/api/officer` (including future and unknown paths) | a logged-in officer; `POST /api/officer/login` is exempt | 401; 503 when unconfigured |
 
-- Owner cookie: `applicant_access_{id}=<token_urlsafe(32)>; Path=/api; HttpOnly; SameSite=Lax; Max-Age=5 years`, `Secure` on https. Only `sha256(token)` is stored, in `Application.applicant_access_hash`. Comparison uses `hmac.compare_digest`.
-- Officer cookie: `officer_session=<issued>.<expires>.<32 hex nonce>.<HMAC-SHA256>`; `Path=/api; HttpOnly; SameSite=Lax; Max-Age=28800`, `Secure` on https. Logout puts the token digest on the revocation list until it expires.
+- Owner cookie: `savings_access_{id}=<token_urlsafe(32)>; Path=/api; HttpOnly; SameSite=Lax; Max-Age=5 years`, `Secure` on https. Only `sha256(token)` is stored, in `Application.applicant_access_hash`. Comparison uses `hmac.compare_digest`.
+- Older `applicant_access_{id}` cookies are accepted only when their token hash matches that specific application. After a successful owner read or matching identity lookup the browser receives the same credential under the service-specific name. Ports on the same hostname share cookies with youth.
+- `GET /api/applicant/resume` shows availability and intake only. `POST /api/applicant/resume` checks stored demo identity fields for cookie-owned submitted applications and returns matching identifiers and submission times. It never creates a grant or writes an application.
+- Officer cookie: `savings_officer_session=<issued>.<expires>.<32 hex nonce>.<HMAC-SHA256>`; `Path=/api; HttpOnly; SameSite=Lax; Max-Age=28800`, `Secure` on https. Logout puts the token digest on the revocation list until it expires.
+- The same login accepts a distinct, nonempty `CENTER_ADMIN_PASSWORD`. Center sessions prefix the nonce with `center-` and sign with a separate key derived from the server secret and center password. Changes to either invalidate those sessions. Display roles never grant write access. Intake versions record the shared center role, not an individual identity.
 - Environment: `OFFICER_PASSWORD` and `OFFICER_SESSION_SECRET` are both required for any officer route, login included. The applicant routes do not read them.
 - The route identifier is parsed with `TypeAdapter(int)`, the same lax integer conversion FastAPI applies to the path parameter. `+5`, `05`, `5.0`, ` 5` and `1_0` all name an application number, so the cookie is matched under the number the router will load.
 - A missing, non-integer, non-positive or unknown number returns the same 403 as a wrong cookie. Responses never reveal whether an application or document exists.
@@ -126,7 +131,7 @@ Wrong — checking the officer role header as authentication:
 if request.headers.get("authorization") == "Bearer province": ...
 ```
 
-Correct — `OfficerAccess` checks the signed `officer_session` cookie for the whole `/api/officer` namespace before any router runs; routers read the role only to choose the screen scope.
+Correct — `OfficerAccess` checks the signed `savings_officer_session` cookie for the whole `/api/officer` namespace before any router runs; routers read the role only to choose the screen scope.
 
 
 ## IU-01 conditional document identity (2026-12-02)

@@ -122,13 +122,23 @@ export interface FirstComeInfo {
 }
 
 /** 서류 보완 기한 (E12). 보완이 없는 사업에서는 null. */
+export type SupplementState = 'none' | 'open' | 'expired' | 'submitted'
+export interface SupplementSlot { slot_key: string; label: string; document_id: number | null }
+export interface SupplementPolicy {
+  can_request: boolean
+  days: number
+  slots: SupplementSlot[]
+}
 export interface SupplementInfo {
+  state: Exclude<SupplementState, 'none'>
+  requested_at: string
+  submitted_at: string | null
   days: number | null
   deadline: string
   days_left: number
   hours_left: number
   expired: boolean
-  targets: { label: string; reason: string }[]
+  targets: { slot_key: string; label: string; reason: string; file_url?: string }[]
   notice: string
 }
 
@@ -354,6 +364,15 @@ async function form<T>(path: string, body: FormData): Promise<T> {
   }
   return res.json() as Promise<T>
 }
+
+export interface ResumeOption { id: number; application_no: string; submitted_at: string | null }
+export const fetchResumeOptions = () => json<{ available: boolean; can_start: boolean }>(
+  '/api/applicant/resume', { cache: 'no-store', signal: AbortSignal.timeout(10000) },
+)
+export const findSubmittedApplications = (identity: { name: string; birth: string; phone_end: string }) =>
+  json<ResumeOption[]>('/api/applicant/resume', {
+    method: 'POST', body: JSON.stringify(identity), cache: 'no-store', signal: AbortSignal.timeout(10000),
+  })
 
 export const fetchPrograms = () => json<Program[]>('/api/programs')
 
@@ -662,6 +681,8 @@ export interface OfficerRole {
 }
 
 export interface OfficerRow {
+  supplement_state?: SupplementState
+  supplement_days_left?: number | null
   revision?: number | null
   application_id: number
   application_no: string
@@ -898,6 +919,7 @@ export interface ReviewDetailData {
   subsidy: SubsidyEstimate | null
   /** 7일 보완 기한. 보완이 없는 사업이거나 보완 대상이 아니면 null. */
   supplement: SupplementInfo | null
+  supplement_policy?: SupplementPolicy | null
   documents: OfficerDocument[]
   /** 신청자가 작성한 서식을 원본 서식 모양 그대로 내보낸 PDF. 없으면 빈 배열. */
   forms: FormExport[]
@@ -1015,6 +1037,26 @@ export const fetchApplicationReasons = async (applicationId: number, role: strin
   return mocks?.isMockId(applicationId)
     ? mocks.mockApplicationReasons(applicationId)
     : json<ApplicationReasons>(`/api/officer/applications/${applicationId}/reasons?${query({ role })}`)
+}
+
+export async function postSupplementRequest(id: number, targets: { slot_key: string; reason: string }[], role: string, expectedRevision: number) {
+  requireReviewRevision(expectedRevision)
+  const mocks = mockMode().blocked ? null : await loadOfficerMocks()
+  if (mocks?.isMockId(id)) return mocks.mockSupplementRequest(id, targets, role, expectedRevision)
+  return json(`/api/officer/applications/${id}/supplement-request`, {
+    method: 'POST', body: JSON.stringify({ targets, role, expected_revision: expectedRevision }),
+    signal: AbortSignal.timeout(15000),
+  })
+}
+
+export function submitSupplement(id: number, request: SupplementInfo, files: Record<string, File>) {
+  const body = new FormData()
+  body.set('requested_at', request.requested_at)
+  for (const { slot_key } of request.targets) {
+    body.append('slot_keys', slot_key)
+    body.append('files', files[slot_key])
+  }
+  return form(`/api/applications/${id}/supplement`, body)
 }
 
 export const postDecision = async (

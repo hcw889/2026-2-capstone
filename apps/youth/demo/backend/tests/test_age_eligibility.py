@@ -52,7 +52,7 @@ def test_both_programs_enforce_inclusive_range_and_checklist_matches_final_reaso
     if program_code == JOB_PACKAGE:
         assert review.score_json == {}
         assert not any(key.startswith("INCOME") for key in reasons)
-        assert (review.supplement_deadline is not None) is (expected != "PASS")
+        assert review.supplement_deadline is None
 
 
 @pytest.mark.parametrize("program_code", [DOUBLE_SAVINGS, JOB_PACKAGE])

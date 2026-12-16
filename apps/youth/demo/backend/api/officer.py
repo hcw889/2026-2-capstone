@@ -17,7 +17,7 @@ SQL ORDER BY로 표현하기 어려운 복합 키인데다, 데모 규모에서�
 
 import math
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -54,6 +54,11 @@ from ..rules.programs import (
     ProgramConfig,
 )
 from ..rules.required_docs import upload_slots
+from ..rules.criteria import supplement_for_application
+from ..rules.supplement import (
+    FINAL_DECISIONS, MAX_REASON_LENGTH, MAX_TARGETS, STATE_OPEN, SUPPLEMENT_REQUEST_ROLES,
+    history_entry, supplement_summary, supplement_state, supplement_view,
+)
 from ..rules.roles import (
     DECISION_APPROVE,
     DECISION_HOLD,
@@ -499,6 +504,7 @@ def _row(
         "application_id": app.id,
         "application_no": app.application_no,
         "criteria_version": app.criteria_version,
+        **supplement_summary(entry.review),
         "name": entry.name,
         "region": entry.region,
         "town": entry.town,
@@ -926,6 +932,8 @@ def _supplement_view(
     "7일 내 서류 보완안내 / 미보완시 지원대상자 제외 및 후순위자 선정"이 사업계획서
     원문이다. 담당자가 이 건을 언제까지 붙들고 있어야 하는지가 숫자로 보여야 한다.
     """
+    if app.program_code == JOB_PACKAGE:
+        return supplement_view(review, supplement_for_application(app), officer=True)
     if not program.allows_supplement or review is None or review.supplement_deadline is None:
         return None
     deadline = review.supplement_deadline
@@ -1009,8 +1017,10 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
         ).first()
 
     entry = Entry(app, review)
-    labels = {r.slot_key: r.label for r in checklist_for(app)}
-    documents = [_document_view(d, labels) for d in list_documents(application_id)]
+    checklist = checklist_for(app)
+    labels = {r.slot_key: r.label for r in checklist}
+    originals = list_documents(application_id)
+    documents = [_document_view(d, labels) for d in originals]
 
     score = mask_data(review.score_json or {}) if review else {}
     score = project_score_uncertainty(score, documents)
@@ -1030,6 +1040,14 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
     current_reasons = project_historical_reasons(
         project_reasons(payload.get("reasons", []), documents)
         + _incoming_household_warnings(app), eligibility, documents)
+    # 과거 심사는 변경하지 않고 담당자 조회 시 대조 누락을 알린다.
+    if entry.program.selection == "scored":
+        from ..rules.household import household_source_warning, missing_household_source
+        source_warning = household_source_warning()
+        if missing_household_source([{"doc_type": d["detected_doc_type"], "fallback_reason": d["ocr_fallback_reason"]}
+                                     for d in documents]) and not any(
+                row.get("code") == source_warning["code"] for row in current_reasons):
+            current_reasons.append(source_warning)
     evidence_review = any(row.get("unverified_ocr_source") for row in eligibility + current_reasons)
 
     return {
@@ -1074,6 +1092,8 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
             subsidy_estimate(application_id) if entry.program.has_subsidy_items else None
         ),
         "supplement": _supplement_view(app, entry.program, review),
+        "supplement_policy": _supplement_policy(app, review, role_config, checklist, originals)
+        if app.program_code == JOB_PACKAGE else None,
         "documents": documents,
         # 작성 서식(P7, 선택). 업로드 서류와 같은 뷰어에서 나란히 본다 — 여기도
         # 인라인이라 다운로드 0회가 유지된다. 준비가 안 됐으면 빈 목록이다.
@@ -1337,3 +1357,115 @@ def decide_bulk(body: BulkDecisionRequest) -> dict[str, Any]:
         for app_id in body.application_ids
     ]
     return {"processed": len(results), "results": results}
+
+
+def _supplement_policy(app: Application, review: Review | None, role: OfficerRole,
+                       checklist, originals: list[Document]) -> dict[str, Any]:
+    policy = supplement_for_application(app)
+    can_request = bool(
+        policy["allowed"] and review and role.key in SUPPLEMENT_REQUEST_ROLES
+        and review.officer_decision not in FINAL_DECISIONS
+        and supplement_state(review, datetime.now()) != STATE_OPEN
+    )
+    current = {d.slot_key: d.id for d in originals}
+    return {
+        "allowed": policy["allowed"], "days": policy["days"], "can_request": can_request,
+        "request_roles": sorted(SUPPLEMENT_REQUEST_ROLES),
+        "slots": [
+            {"slot_key": req.slot_key, "label": req.label, "document_id": current.get(req.slot_key)}
+            for req in upload_slots(checklist)
+        ] if can_request else [],
+    }
+
+
+class SupplementTargetBody(BaseModel):
+    model_config = {"extra": "forbid"}
+    slot_key: str
+    reason: str = ""
+
+
+class SupplementRequestBody(BaseModel):
+    model_config = {"extra": "forbid"}
+    expected_revision: StrictInt | None = Field(default=None, ge=1, le=MAX_EXPECTED_REVISION)
+    role: str = ROLE_PROVINCE
+    targets: list[SupplementTargetBody] = Field(default_factory=list)
+
+
+def _supplement_conflict(code: str, message: str) -> HTTPException:
+    return HTTPException(409, {"code": code, "message": message})
+
+
+def _validated_targets(app: Application, targets: list[SupplementTargetBody]) -> list[dict[str, Any]]:
+    """화면과 같은 한도로 다시 확인한다. 서류 칸은 이 신청의 체크리스트 업로드 칸만 받는다."""
+    if not targets:
+        raise HTTPException(400, "보완할 서류를 하나 이상 골라 주세요.")
+    if len(targets) > MAX_TARGETS:
+        raise HTTPException(400, f"한 번에 {MAX_TARGETS}개 서류까지 요청할 수 있습니다.")
+    slots = {req.slot_key: req for req in upload_slots(checklist_for(app))}
+    current = {d.slot_key: d.id for d in list_documents(app.id or 0)}
+    seen: set[str] = set()
+    stored: list[dict[str, Any]] = []
+    for target in targets:
+        key = target.slot_key.strip()
+        if key in seen:
+            raise HTTPException(400, "같은 서류를 두 번 고를 수 없습니다.")
+        seen.add(key)
+        req = slots.get(key)
+        if req is None:
+            raise HTTPException(400, "이 신청의 서류 칸이 아닙니다.")
+        reason = target.reason.strip()
+        if not reason:
+            raise HTTPException(400, f"{req.label}의 보완 사유를 적어 주세요.")
+        if len(reason) > MAX_REASON_LENGTH:
+            raise HTTPException(400, f"보완 사유는 {MAX_REASON_LENGTH}자 이내로 적어 주세요.")
+        stored.append({"slot_key": key, "label": req.label, "reason": reason, "document_id": current.get(key)})
+    return stored
+
+
+@transactional_write
+def _apply_supplement_request(
+    application_id: int, role: OfficerRole, targets: list[SupplementTargetBody], expected_revision: int | None
+) -> dict[str, Any]:
+    with get_session() as s:
+        app = s.get(Application, application_id)
+        if app is None or app.status == STATUS_DRAFT:
+            raise HTTPException(404, "심사할 수 있는 신청 건이 아닙니다.")
+        review = s.exec(select(Review).where(Review.application_id == application_id)).first()
+        if review is None:
+            raise HTTPException(400, "심사 결과가 없어 보완을 요청할 수 없습니다.")
+        if app.program_code != JOB_PACKAGE:
+            raise _supplement_conflict("SUPPLEMENT_NOT_ALLOWED", "이 사업에는 취업지원 보완을 요청할 수 없습니다.")
+        policy = supplement_for_application(app)
+        days = policy.get("days")
+        if not policy["allowed"] or type(days) is not int or not 1 <= days <= 365:
+            raise _supplement_conflict("SUPPLEMENT_NOT_ALLOWED", "이 신청의 심사 기준에는 담당자 보완 요청이 없습니다.")
+        if review.officer_decision in FINAL_DECISIONS:
+            raise _supplement_conflict("SUPPLEMENT_AFTER_DECISION", "승인·반려한 신청에는 보완을 요청할 수 없습니다.")
+        now = datetime.now()
+        if supplement_state(review, now) == STATE_OPEN:
+            raise _supplement_conflict("SUPPLEMENT_ALREADY_OPEN", "이미 진행 중인 보완 요청이 있습니다.")
+        stored = _validated_targets(app, targets)
+        history = list(review.supplement_history_json or [])
+        if review.supplement_requested_at is not None:
+            history.append(history_entry(review))
+        values = dict(
+            supplement_targets_json=stored, supplement_requested_at=now, supplement_requested_role=role.key,
+            supplement_deadline=now + timedelta(days=days), supplement_submitted_at=None,
+            supplement_history_json=history,
+        )
+        revision = update_review(s, application_id, expected_revision, **values)
+        s.commit()
+
+    return {"application_id": application_id, "revision": revision}
+
+
+@router.post("/applications/{application_id}/supplement-request")
+def request_supplement(application_id: int, body: SupplementRequestBody) -> dict[str, Any]:
+    """기존 판단과 신청 상태를 유지하면서 서류별 사유와 기한을 기록한다."""
+    try:
+        role = get_role(body.role)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    if role.key not in SUPPLEMENT_REQUEST_ROLES:
+        raise HTTPException(403, f"'{role.name}' 역할에서는 보완을 요청할 수 없습니다.")
+    return _apply_supplement_request(application_id, role, body.targets, body.expected_revision)

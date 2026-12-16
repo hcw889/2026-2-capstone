@@ -36,7 +36,7 @@ def test_supplement_projects_only_public_repair_targets(monkeypatch, program_cod
 
     result = review_api._supplement(app, get_program(program_code), review)
 
-    if case in {"review-only", "hidden-fail"}:
+    if program_code == DOUBLE_SAVINGS or case in {"review-only", "hidden-fail"}:
         assert result is None
     else:
         assert result["deadline"] == deadline.isoformat(timespec="seconds")

@@ -491,7 +491,7 @@ def test_s10_end_to_end(client) -> int:
     check("남은 지원규모", body["first_come"]["remaining"], 899)
     check("제출 응답의 지원금", body["subsidy"]["total_granted"], 193000)
     check_true("선착순 안내 문구", "선착순" in body["notice"])
-    check_true("보완 안내가 다음 절차에 있다", any("7일" in s for s in body["next_steps"]))
+    check_true("보완 안내가 다음 절차에 있다", any("보완 요청" in s and "마이페이지" in s for s in body["next_steps"]))
 
     with models.get_session() as s:
         review = s.exec(
@@ -533,7 +533,7 @@ def test_supplement_countdown(client) -> int:
     print("\n[7] 7일 보완 기한 카운트다운 (E12)")
 
     uploads = dict(S10_UPLOADS)
-    # 저해상도 초본 → 판독 신뢰도 0.6 → 확인필요. 제출은 되지만 보완 대상이다.
+    # 저해상도 초본 → 판독 신뢰도 0.6 → 확인필요. 제출해도 자동으로 보완 기한이 생기지 않는다.
     uploads["resident_abstract"] = "S8_주민등록초본_저해상도.pdf"
     app_id = create_job_application(client, selections=S10_SELECTION, uploads=uploads)
 
@@ -543,12 +543,20 @@ def test_supplement_countdown(client) -> int:
     body = client.post(f"/api/applications/{app_id}/submit").json()
     check("두 번째 접수 순번", body["first_come"]["position"], 2)
 
-    supplement = body["supplement"]
+    check("확인필요 판정만으로는 기한이 없다", body["supplement"], None)
+    path = f"/api/officer/applications/{app_id}"
+    detail = client.get(path).json()
+    response = client.post(path + "/supplement-request", json={
+        "role": ROLE_PROVINCE, "expected_revision": detail["revision"],
+        "targets": [{"slot_key": "resident_abstract", "reason": "글자가 선명한 초본을 다시 올려 주세요."}],
+    })
+    check("담당자 보완 요청", response.status_code, 200)
+    supplement = client.get(f"/api/applications/{app_id}/status").json()["supplement"]
     check_true("보완 기한이 잡혔다", supplement)
     check("보완 일수", supplement["days"], 7)
     check("남은 일수", supplement["days_left"], 7)
     check("기한 만료 아님", supplement["expired"], False)
-    check("담당자 확인 대상은 신청자에게 지목하지 않는다", supplement["targets"], [])
+    check("직접 요청한 서류만 안내", [t["slot_key"] for t in supplement["targets"]], ["resident_abstract"])
     print(f"         기한: {supplement['deadline']} · {supplement['notice']}")
 
     status = client.get(f"/api/applications/{app_id}/status").json()
@@ -612,7 +620,7 @@ def test_officer_view(client, job_ids: list[int]) -> None:
     review_detail = client.get(
         f"/api/officer/applications/{job_ids[1]}", params={"role": ROLE_PROVINCE}
     ).json()
-    check("확인필요 건에는 보완 기한", review_detail["supplement"]["days_left"], 7)
+    check("요청한 건에는 보완 기한", review_detail["supplement"]["days_left"], 7)
     check("AI 판정", review_detail["ai"]["final_status"], "NEEDS_REVIEW")
 
     print("\n  -- 원본은 여전히 인라인으로만 나간다 (P4 DoD 유지)")

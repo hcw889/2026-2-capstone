@@ -7,6 +7,7 @@ import {
   createApplication,
   fetchApplication,
   fetchApplicationConsents,
+  fetchIntake,
   fetchPrograms,
   fetchStatus,
   patchApplication,
@@ -15,6 +16,7 @@ import {
   type ApplicationRow,
   type ConsentPayload,
   type Identity,
+  type Intake,
   type Program,
   type SubmitResult,
 } from '../../api.ts'
@@ -51,6 +53,15 @@ type Stage =
   | 'final'
   | 'complete'
   | 'mypage'
+
+function IntakeNotice({ intake }: { intake: Intake }) {
+  const open = intake.phase === 'open'
+  const title = open ? '접수 중' : intake.phase === 'upcoming' ? '접수 예정' : '접수 마감'
+  return <Notice tone={open ? 'info' : 'warning'} role="status" title={title}>
+    {intake.starts_at.replace('T', ' ')} ~ {intake.ends_at.replace('T', ' ')} (한국 시간)
+    {!open && <p>접수 기간에만 새 신청과 최종 제출이 가능합니다.</p>}
+  </Notice>
+}
 
 function savedPage(): { appId: number; stage: Stage; previous: Stage } | null {
   const params = currentParams()
@@ -141,9 +152,10 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
   const initialUrlWrite = useRef(true)
   const [restoring, setRestoring] = useState(true)
   const initialization = useRef<Promise<void> | null>(null)
-  const createdDraft = useRef<ApplicationRow | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [program, setProgram] = useState<Program | null>(null)
+  const [intake, setIntake] = useState<Intake | null>(null)
+  const [intakeFailed, setIntakeFailed] = useState(false)
   const [appId, setAppId] = useState<number | null>(null)
   const [appNo, setAppNo] = useState('')
   const [stage, setStage] = useState<Stage>('identity')
@@ -190,9 +202,9 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
       const programs = await fetchPrograms()
       const picked = programs.find((item) => item.code === 'double_savings')
       if (!picked) throw new Error('두배적금 신청 설정을 불러올 수 없습니다.')
-      let application = createdDraft.current
+      let application: ApplicationRow | null = null
       const pageToRestore = savedPage() ?? initialPage
-      if (!application && pageToRestore) {
+      if (pageToRestore) {
         try {
           const saved = await fetchApplication(pageToRestore.appId)
           if (saved.program_code === picked.code) application = saved
@@ -202,9 +214,12 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
         }
       }
       const restored = application !== null && application.id === initialPage?.appId
+      if (!active) return
+      setIntake(picked.intake ?? null)
+      setIntakeFailed(false)
       if (!application) {
-        application = await createSavingsDraft()
-        createdDraft.current = application
+        setProgram(picked)
+        return
       }
       const [consents, status] = await Promise.all([
         fetchApplicationConsents(application.id), fetchStatus(application.id),
@@ -250,6 +265,47 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
     })
     return () => { active = false; initialization.current = null }
   }, [initialPage, attempt])
+
+  useEffect(() => {
+    if (!intake || restoring || submitted || error) return
+    let active = true
+    let pending = false
+    const refresh = async () => {
+      if (pending) return
+      pending = true
+      window.clearTimeout(timer)
+      try {
+        const latest = await fetchIntake()
+        if (!active) return
+        setIntakeFailed(false)
+        setIntake(latest)
+      } catch {
+        if (active) { setIntakeFailed(true); timer = window.setTimeout(refresh, 10000) }
+      } finally { pending = false }
+    }
+    let timer = window.setTimeout(refresh, intake.refresh_ms)
+    window.addEventListener('focus', refresh)
+    return () => { active = false; window.clearTimeout(timer); window.removeEventListener('focus', refresh) }
+  }, [intake, appId, restoring, submitted, error])
+
+  useEffect(() => {
+    if (stage !== 'complete' || !appId) return
+    let active = true
+    const refresh = async () => {
+      try {
+        const latest = await fetchStatus(appId)
+        if (active) setSubmitted(previous => previous && { ...previous, supplement: latest.supplement })
+      } catch { /* 마이페이지를 열 때 최신 상태를 다시 조회한다. */ }
+    }
+    void refresh()
+    const timer = window.setInterval(refresh, 15000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [appId, stage])
 
   useEffect(() => {
     if (restoring || appId === null) return
@@ -310,10 +366,10 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
     }
   }, [stage, restoring, program, error])
 
-  const save = (body: { form1?: unknown; self_check?: unknown; form5?: unknown }): Promise<void> => {
-    if (appId === null) return Promise.resolve()
+  const save = (body: { form1?: unknown; self_check?: unknown; form5?: unknown }, targetId = appId): Promise<void> => {
+    if (targetId === null) return Promise.resolve()
     // 부분 저장의 성공은 앞선 실패나 미저장 동의를 해제하지 않는다. 전체 flush에서 확인한다.
-    const next = saveQueue.current.catch(() => undefined).then(() => patchApplication(appId, body)).then(() => undefined)
+    const next = saveQueue.current.catch(() => undefined).then(() => patchApplication(targetId, body)).then(() => undefined)
     saveQueue.current = next.catch(() => undefined)
     pendingSaves.current += 1
     setSaving(true)
@@ -377,6 +433,18 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
         {showLoading && <Spinner label="신청 화면을 준비하고 있습니다." />}
       </div>
     )
+  }
+
+  if (appId === null && intake && intake.phase !== 'open') {
+    return <div className="flow flow--message">
+      <h1>{program.name} 신청</h1>
+      <IntakeNotice intake={intake} />
+      {intakeFailed && <Notice tone="warning">현재 접수 상태를 다시 확인하고 있습니다.</Notice>}
+      <button type="button" className="btn" onClick={() => { setRestoring(true); setAttempt(n => n + 1) }}>
+        <Icon name="refresh" />접수 상태 다시 확인
+      </button>
+      {program.call_center && <PhoneLink number={program.call_center} />}
+    </div>
   }
 
   const consentTypes = consentTypesOf()
@@ -565,18 +633,32 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
         </ol>
       </div>
 
+      {!submittedDone && intake?.enabled && <IntakeNotice intake={intake} />}
+      {!submittedDone && intakeFailed && <Notice tone="warning">현재 접수 상태를 다시 확인하고 있습니다.</Notice>}
       {stage !== 'forms' && navigation.error && <Notice tone="danger" role="alert">{navigation.error}</Notice>}
       <div className="flow__body" ref={body}>
         {/* ── 본인인증 (데모) ── */}
-        {stage === 'identity' && appId !== null && (
+        {stage === 'identity' && (
           <IdentityCheck
-            appId={appId}
+            ensureApplication={async () => {
+              if (appId !== null) return appId
+              // 새 탭 방문이나 조회만으로는 초안을 만들지 않는다.
+              try {
+                const draft = await createSavingsDraft()
+                setAppId(draft.id)
+                setAppNo(draft.application_no)
+                return draft.id
+              } catch (problem) {
+                if (problem instanceof ApiError && problem.status === 409) setIntake(await fetchIntake())
+                throw problem
+              }
+            }}
             identity={identity}
-            onVerified={(verified, mobile) => {
+            onVerified={(verified, mobile, verifiedId) => {
               setIdentity(verified)
               const locked = lockIdentity({ ...form1, mobile }, verified)
               setForm1(locked)
-              void save({ form1: withSavableEmail(locked, savableEmailRef) }).catch(reportSaveError)
+              void save({ form1: withSavableEmail(locked, savableEmailRef) }, verifiedId).catch(reportSaveError)
               setStage('forms')
               window.scrollTo({ top: 0 })
             }}
@@ -639,6 +721,7 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
         {stage === 'final' && appId !== null && (
           <FinalCheck
             applicationId={appId}
+            intakeOpen={!intakeFailed && (!intake || intake.phase === 'open')}
             onBack={() => jumpTo('upload')}
             onForms={() => jumpTo('forms')}
             onBusyChange={setFinalBusy}
@@ -698,11 +781,14 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
                 <p>진행 상황은 마이페이지에서 확인할 수 있습니다.</p>
               </div>
 
+              {submitted.supplement?.state === 'open' && <Notice tone="warning" title="보완 요청이 있습니다">
+                {formatDateTime(submitted.supplement.deadline)}까지 마이페이지에서 요청받은 서류를 제출해 주세요.
+              </Notice>}
               {submitted.notice && <Notice tone="neutral">{submitted.notice}</Notice>}
 
               <div className="receipt__actions">
                 <button type="button" className="btn btn--primary" onClick={() => void openMyPage()}>
-                  마이페이지에서 진행 상황 보기
+                  {submitted.supplement?.state === 'open' ? '마이페이지에서 보완 서류 제출하기' : '마이페이지에서 진행 상황 보기'}
                 </button>
                 <ApplicantFormsBulkMenu applicationId={appId} refreshKey={1} />
                 <button type="button" className="btn btn--quiet" onClick={() => window.print()}>

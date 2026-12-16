@@ -5,12 +5,13 @@
  * 일괄 처리 바는 필터 줄 자리에 떠서 표가 아래로 밀리지 않는다. 확인 필요 건은
  * 행을 펼쳐 사유를 먼저 읽을 수 있다.
  */
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { DecisionKey, DocStatus, OfficerRole, OfficerRow, OfficerScope, ReviewDetailData } from '../../api.ts'
 import { EMPTY_FILTERS, QUEUES, SORTS, generalReasons, importanceOf, matchesFilters, queueCounts, queueOf, sortRows, supplementChip, type ListFilters, type Queue, type SortKey } from './list-model.ts'
 
 interface Props {
   rows: OfficerRow[]
+  renderListAction?: (shown: OfficerRow[]) => ReactNode
   role: OfficerRole | null
   scope?: OfficerScope | null
   initialQueue?: Queue
@@ -57,7 +58,7 @@ function StatusChip({ row }: { row: OfficerRow }) {
 
 export default function ApplicationList({
   rows, role, scope = null, initialQueue = 'needs_review', initialSort = 'importance', busy = false, notice = '',
-  onOpen, onScope, onBulk, loadReasons,
+  onOpen, onScope, onBulk, loadReasons, renderListAction,
 }: Props) {
   const uid = useId()
   const [queue, setQueue] = useState<Queue>(initialQueue)
@@ -108,6 +109,7 @@ export default function ApplicationList({
   }
 
   return <div className="alist">
+    {renderListAction?.(shown)}
     <div className="alist__head">
       <div className="alist__tabs" role="tablist" aria-label="처리 단계">
         {QUEUES.map((item) => <button key={item.key} type="button" role="tab" id={`${uid}-tab-${item.key}`}

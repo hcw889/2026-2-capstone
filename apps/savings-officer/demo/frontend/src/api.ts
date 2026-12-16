@@ -202,7 +202,7 @@ export interface OfficerSupplement {
   expired: boolean
   notice: string
   state?: Exclude<SupplementState, 'none'>
-  targets?: { slot_key: string; label: string; reason: string; document_id: number | null }[]
+  targets?: { slot_key: string; label: string; reason: string; document_id: number | null; file_url?: string }[]
   requested_at?: string | null
   requested_role?: string | null
   submitted_at?: string | null
@@ -297,12 +297,16 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
  * 담당자 신청 목록 표(xlsx, 묶음 B3). 원본 서류와 파일 주소는 들어 있지 않다.
  * 범위는 목록과 같은 역할·시군·읍면동이다. 세션이 끝났으면 다른 담당자 API처럼 로그인 화면으로 돌아간다.
  */
-export async function fetchOfficerSheet(query: OfficerListQuery): Promise<{ blob: Blob; name: string }> {
+export async function fetchOfficerSheet(query: OfficerListQuery, shown: OfficerRow[]): Promise<{ blob: Blob; name: string }> {
   const params = new URLSearchParams({ role: query.role })
   if (query.region) params.set('region', query.region)
   if (query.town) params.set('town', query.town)
   const path = `/api/officer/application-sheet.xlsx?${params}`
-  const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(60000) })
+  const response = await fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(shown.map(({ application_id, revision }) => ({ application_id, revision: revision ?? null }))),
+    cache: 'no-store', signal: AbortSignal.timeout(60000),
+  })
   officerSessionResponse(path, response)
   if (!response.ok) throw await HttpError.fromResponse(response, `신청 목록 표를 만들지 못했습니다 (${response.status})`)
   return { blob: await response.blob(), name: sheetFileName(response.headers.get('content-disposition')) }
@@ -351,3 +355,32 @@ export const postBulkDecision = (ids: number[], decision: DecisionKey, memo: str
     method: 'POST', body: JSON.stringify({ role, decision, memo, application_ids: ids, expected_revisions: expectedRevisions }),
   })
 }
+
+export interface IntakeSettings {
+  version: number
+  enabled: boolean
+  starts_at: string
+  ends_at: string
+}
+export interface OfficerIntake extends IntakeSettings {
+  phase: 'upcoming' | 'open' | 'closed'
+  refresh_ms: number
+  can_edit: boolean
+  history: (IntakeSettings & { changed_at: string; changed_by: string })[]
+}
+const intakePath = '/api/officer/programs/double_savings/intake'
+const criteriaPath = '/api/officer/programs/double_savings/criteria?role=province'
+export interface OfficerCriteria {
+  version: number
+  supplement: { allowed: boolean; days: number | null }
+}
+export const fetchOfficerCriteria = () =>
+  json<{ current: OfficerCriteria }>(criteriaPath, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
+export const saveSupplementPolicy = (current: OfficerCriteria, days: number | null) =>
+  json<OfficerCriteria>(criteriaPath, {
+    method: 'PUT', signal: AbortSignal.timeout(15000),
+    body: JSON.stringify({ ...current, supplement: { allowed: days !== null, days } }),
+  })
+export const fetchOfficerIntake = () => json<OfficerIntake>(intakePath, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
+export const saveOfficerIntake = (settings: IntakeSettings) =>
+  json<OfficerIntake>(intakePath, { method: 'PUT', body: JSON.stringify(settings), signal: AbortSignal.timeout(15000) })

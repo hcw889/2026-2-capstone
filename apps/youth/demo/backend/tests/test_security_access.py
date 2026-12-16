@@ -133,7 +133,7 @@ def test_old_tokenless_application_and_integer_aliases_stay_closed(security):
     for alias in (str(identifier), f'+{identifier}', f'0{identifier}', f'{identifier}.0'):
         assert security.get(f'/api/applications/{alias}').status_code == 403
     # A cookie selected by the client cannot mint a credential for historical data.
-    security.cookies.set(f'applicant_access_{identifier}', 'synthetic-forged', path='/api')
+    security.cookies.set(f'youth_access_{identifier}', 'synthetic-forged', path='/api')
     assert security.get(f'/api/applications/{identifier}').status_code == 403
 
 
@@ -150,9 +150,9 @@ def test_login_expiry_forgery_logout_and_replay(security, monkeypatch):
     assert 'HttpOnly' in header and 'SameSite=lax' in header and 'Path=/api' in header and 'Max-Age=28800' in header
     assert security.get('/api/officer/session').status_code == 200
     assert security.get('/api/officer/applications').status_code == 200
-    token = security.cookies.get('officer_session')
+    token = security.cookies.get('youth_officer_session')
     stranger = TestClient(app)
-    stranger.cookies.set('officer_session', token[:-1] + ('a' if token[-1] != 'a' else 'b'), path='/api')
+    stranger.cookies.set('youth_officer_session', token[:-1] + ('a' if token[-1] != 'a' else 'b'), path='/api')
     assert stranger.get('/api/officer/session').status_code == 401
     real_time = officer_auth.time.time
     monkeypatch.setattr(officer_auth.time, 'time', lambda: real_time() + 28801)
@@ -160,7 +160,7 @@ def test_login_expiry_forgery_logout_and_replay(security, monkeypatch):
     monkeypatch.setattr(officer_auth.time, 'time', real_time)
     assert security.post('/api/officer/logout').status_code == 200
     assert security.get('/api/officer/session').status_code == 401
-    stranger.cookies.set('officer_session', token, path='/api')
+    stranger.cookies.set('youth_officer_session', token, path='/api')
     assert stranger.get('/api/officer/session').status_code == 401
 
 
@@ -287,8 +287,9 @@ def test_existing_narrow_cookie_migrates_same_token_via_existing_public_blank_op
     from copy import copy
     owner = TestClient(app, base_url=base_url)
     identifier = new_application(owner).json()['id']
-    name = f'applicant_access_{identifier}'
+    name = f'youth_access_{identifier}'
     original = copy(next(cookie for cookie in owner.cookies.jar if cookie.name == name))
+    original.name = f'applicant_access_{identifier}'
     original.path = f'/api/applications/{identifier}/forms/files'
     owner.cookies.clear()
     owner.cookies.jar.set_cookie(original)
@@ -303,7 +304,7 @@ def test_existing_narrow_cookie_migrates_same_token_via_existing_public_blank_op
     assert ('Secure' in header) == base_url.startswith('https:')
     assert migrated.headers['cache-control'] == 'private, no-store'
     assert owner.cookies.get(name, path='/api') == original.value
-    assert all(cookie.path != original.path for cookie in owner.cookies.jar if cookie.name == name)
+    assert all(cookie.path != original.path for cookie in owner.cookies.jar if cookie.name == original.name)
     assert owner.get(base).status_code == 200
     with models.get_session() as session:
         assert session.get(models.Application, identifier).applicant_access_hash == before
@@ -314,8 +315,9 @@ def test_public_blank_options_never_mints_credentials_without_matching_existing_
     from copy import copy
     owner = TestClient(app)
     identifier = new_application(owner).json()['id']
-    name = f'applicant_access_{identifier}'
+    name = f'youth_access_{identifier}'
     original = copy(next(cookie for cookie in owner.cookies.jar if cookie.name == name))
+    original.name = f'applicant_access_{identifier}'
     original.path = f'/api/applications/{identifier}/forms/files'
     stranger = TestClient(app)
     if credential == 'wrong':
@@ -323,7 +325,7 @@ def test_public_blank_options_never_mints_credentials_without_matching_existing_
         stranger.cookies.jar.set_cookie(original)
     elif credential == 'other-owner':
         other = new_application(stranger).json()['id']
-        other_cookie = next(cookie for cookie in stranger.cookies.jar if cookie.name == f'applicant_access_{other}')
+        other_cookie = next(cookie for cookie in stranger.cookies.jar if cookie.name == f'youth_access_{other}')
         original.value = other_cookie.value
         stranger.cookies.jar.set_cookie(original)
     elif credential == 'tokenless':
@@ -338,3 +340,88 @@ def test_public_blank_options_never_mints_credentials_without_matching_existing_
     assert response.status_code == 200
     assert 'set-cookie' not in response.headers
     assert stranger.get(base).status_code == 403
+
+
+def test_resume_requires_same_owner_and_verified_identity_without_creating_drafts(security):
+    from datetime import datetime
+    from sqlmodel import select
+    route = "/api/applicant/resume"
+    info = {"name": "합성 신청", "birth": "20000101", "phone_end": "0987"}
+    assert security.get(route).json()["available"] is False
+    saved = []
+    for number in range(2):
+        created = security.post("/api/applications", json={"program_code": "job_package"})
+        assert created.status_code == 200
+        aid = created.json()["id"]
+        assert len(security.post(route, json=info).json()) == number
+        with models.get_session() as session:
+            row = session.get(models.Application, aid)
+            row.identity_json = {"name": "합성신청", "birth": "2000-01-01", "phone": "010-****-0987"}
+            row.status = models.STATUS_SUBMITTED
+            row.submitted_at = datetime(2026, 1, number + 1)
+            session.add(row)
+            session.commit()
+        saved.append(aid)
+    check = security.get(route)
+    assert check.json() == {"available": True, "can_start": True}
+    assert check.headers["cache-control"] == "private, no-store"
+    for field, value in (("name", "다른사람"), ("birth", "20010101"), ("phone_end", "0000")):
+        assert security.post(route, json={**info, field: value}).json() == []
+    other = TestClient(app)
+    assert other.post(route, json=info).json() == []
+    other.cookies.set(f"youth_access_{saved[0]}", "not-the-owner", path="/api")
+    assert other.get(route).json()["available"] is False
+    assert other.post(route, json=info).json() == []
+    result = security.post(route, json=info)
+    assert result.headers["cache-control"] == "private, no-store"
+    assert [x["id"] for x in result.json()] == saved[::-1]
+    assert all(set(x) == {"id", "application_no", "submitted_at"} for x in result.json())
+    with models.get_session() as session:
+        assert len(session.exec(select(models.Application)).all()) == 2
+
+
+def test_officer_session_is_scoped_to_one_service_and_logout_only_clears_that_service(security, monkeypatch):
+    other_cookie = "savings_officer_session"
+    own_cookie = "youth_officer_session"
+    assert officer_auth.COOKIE_NAME == own_cookie
+    security.cookies.set(other_cookie, "other-service", path="/api")
+    security.cookies.set("officer_session", "previous-version", path="/api")
+    assert security.get("/api/officer/session").status_code == 401
+    signed = login(security)
+    assert signed.status_code == 200 and signed.headers["set-cookie"].startswith(own_cookie + "=")
+    assert security.get("/api/officer/session").status_code == 200
+    # 두 앱이 같은 비밀키를 쓰더라도 서명은 각 사업에 귀속된다.
+    with monkeypatch.context() as isolated:
+        isolated.setattr(officer_auth, "COOKIE_NAME", other_cookie)
+        foreign = TestClient(app)
+        foreign.cookies.set(other_cookie, security.cookies.get(own_cookie), path="/api")
+        assert foreign.get("/api/officer/session").status_code == 401
+    logged_out = security.post("/api/officer/logout")
+    assert logged_out.status_code == 200
+    assert logged_out.headers["set-cookie"].startswith(own_cookie + "=")
+    assert security.cookies.get(other_cookie) == "other-service"
+    assert security.get("/api/officer/session").status_code == 401
+
+
+def test_legacy_broad_owner_migrates_only_on_valid_ownership(security):
+    aid = new_application(security).json()["id"]
+    name, old = f"youth_access_{aid}", f"applicant_access_{aid}"
+    value = security.cookies.get(name)
+    assert value and not security.cookies.get(old)
+    before = security.get(f"/api/applications/{aid}").json()
+    legacy = TestClient(app, base_url="https://testserver")
+    legacy.cookies.set(old, value, domain="testserver.local", path="/api")
+    moved = legacy.get(f"/api/applications/{aid}")
+    assert moved.status_code == 200 and moved.json() == before
+    assert "Secure" in moved.headers["set-cookie"] and "HttpOnly" in moved.headers["set-cookie"]
+    assert moved.headers["cache-control"] == "private, no-store"
+    assert legacy.cookies.get(name) == value and not legacy.cookies.get(old)
+    assert legacy.get(f"/api/applications/{aid}").status_code == 200
+    stranger = TestClient(app)
+    stranger.cookies.set(old, "unrelated", path="/api")
+    denied = stranger.get(f"/api/applications/{aid}")
+    assert denied.status_code == 403 and "set-cookie" not in denied.headers
+    # 타 사업에서 쓰는 구형 쿠키가 함께 있어도 그 이름을 지우지 않는다.
+    security.cookies.set(old, "unrelated", path="/api")
+    assert "set-cookie" not in security.get(f"/api/applications/{aid}").headers
+    assert security.cookies.get(old) == "unrelated"

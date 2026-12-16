@@ -10,7 +10,6 @@ PC로 내려가는 일이 여전히 0회다.
 """
 
 from hashlib import sha256
-import hmac
 import logging
 import io
 import json
@@ -607,10 +606,8 @@ def _require_applicant_archive_access(app: Any, request: Request) -> None:
     from ..officer_auth import is_officer
     if is_officer(request):
         return
-    token = request.cookies.get(f"applicant_access_{app.id}", "")
-    actual = sha256(token.encode("utf-8")).hexdigest() if token else ""
-    expected = app.applicant_access_hash or ""
-    if not token or not expected or not hmac.compare_digest(actual, expected):
+    from ..owner_cookie import is_owner
+    if not is_owner(app, request):
         raise HTTPException(403, "신청자 본인만 작성한 서식을 받을 수 있습니다.", headers={"Cache-Control": "no-store"})
 
 

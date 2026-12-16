@@ -15,17 +15,17 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import applications, criteria, documents, files, forms, officer, officer_export, review, subsidy
+from .api import applications, criteria, documents, files, forms, intake, officer, officer_export, review, subsidy, supplements
 from .applicant_access import ApplicantAccess
 from . import ocr_gate, upload_journal
-from .api import common
+from .api import common, resume
 from .engine_adapter import apply_runtime_overrides
 from .models import init_db
 from .ocr.localocr import preload_own
 from .officer_auth import OfficerAccess
 from .officer_auth import router as officer_auth_router
 from .officer_summary import SummaryWorker, worker_enabled
-from .rules.programs import PROGRAMS, get_program
+from .rules.programs import DOUBLE_SAVINGS, PROGRAMS, get_program
 from .rules.self_check import item_numbers
 from .rules.subsidy import catalog
 
@@ -81,11 +81,14 @@ app.add_middleware(OfficerAccess)
 
 
 app.include_router(applications.router)
+app.include_router(resume.router)
+app.include_router(intake.router)
 app.include_router(criteria.public_router)
 app.include_router(criteria.officer_router)
 app.include_router(documents.router)
 # 취업지원패키지 지원 항목 선택 + 실비 계산(P5). 사업이 두 개가 되는 지점이다.
 app.include_router(subsidy.router)
+app.include_router(supplements.router)
 app.include_router(review.router)
 # 작성 서식 PDF 내보내기(P7, 선택). 여기도 inline 으로만 나간다.
 app.include_router(forms.router)
@@ -125,6 +128,12 @@ def get_program_detail(code: str) -> dict:
 def _serialize(code: str) -> dict:
     program = get_program(code)
     data = asdict(program)
+    if code == DOUBLE_SAVINGS:
+        window = intake.current_intake()
+        data["intake"] = window
+        data["apply_period"] = [window["starts_at"][:10], window["ends_at"][:10]]
+        data["detail"]["apply_open_time"] = window["starts_at"][11:]
+        data["detail"]["apply_close_time"] = window["ends_at"][11:]
     from .rules.criteria import latest, read_criteria
 
     current = read_criteria(latest(code))

@@ -90,7 +90,7 @@ def test_generated_requests_preserve_evidence_and_review_model(client, monkeypat
                         # A second real owner cookie, without the first owner's,
                         # also cannot read the original.
                         other = next(a for a in actors if a != owner)
-                        foreign_cookies = {k: v for k, v in client.cookies.items() if k == f"applicant_access_{other}"}
+                        foreign_cookies = {k: v for k, v in client.cookies.items() if k == f"youth_access_{other}"}
                         with TestClient(app) as foreign:
                             foreign.cookies.update(foreign_cookies)
                             assert foreign.get(f"/api/files/{row.id}").status_code in (403, 404), history

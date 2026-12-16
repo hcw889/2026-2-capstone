@@ -17,7 +17,7 @@
 .mypage__count { margin-left: var(--sp-2); color: var(--color-text-subtle); font-size: var(--fs-15); font-weight: var(--fw-regular); }
 .mypage__notice, .mypage__supplement { display: grid; gap: var(--sp-2); margin: 0; padding: var(--sp-4); border: 1px solid var(--info-10); border-radius: var(--radius-8); background: var(--info-5); color: var(--info-60); font-size: var(--fs-15); }
 .mypage__supplement { border-color: var(--warning-10); background: var(--warning-5); color: var(--warning-60); }
-.mypage__supplement--over { border-color: var(--danger-10); background: var(--danger-5); color: var(--danger-60); }
+.mypage__supplement--expired { border-color: var(--danger-10); background: var(--danger-5); color: var(--danger-60); }
 .mypage__countdown { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .mypage__days { font-weight: var(--fw-bold); }
 /* 동의 이력 표: 동의 여부·일시 칸은 줄바꿈 없이 폭을 고정해 줄마다 같은 자리에 온다. */
@@ -35,3 +35,9 @@
 .mpstep--current .mpstep__no::after { content: ''; width: var(--sp-3); height: var(--sp-3); border-radius: var(--radius-pill); background: var(--color-primary); }
 .mypage__rejection-text{margin:0;white-space:pre-line;line-height:1.6}
 .mypage__rejection-date{margin:var(--sp-2) 0 0;color:var(--color-text-subtle);font-size:var(--fs-15)}
+.mypage__supplement--submitted { border-color: var(--info-10); background: var(--info-5); color: var(--info-60); }
+.mypage__target { display: grid; min-width: 0; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--warning-10); overflow-wrap: anywhere; }
+.mypage__target input { width: 100%; min-width: 0; }
+.mypage__supplement > .btn { justify-self: start; }
+.mypage__supplement .mypage__countdown { flex-wrap: wrap; }
+.mypage__supplement p { margin: 0; }

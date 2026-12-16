@@ -60,6 +60,8 @@ from typing import Any, Callable
 
 from fastapi import HTTPException
 
+from . import application_writes as locks
+
 _log = logging.getLogger(__name__)
 
 #: 이 프로세스가 동시에 판독하는 문서 수. 설정값이 아니다(위 설명).
@@ -224,23 +226,15 @@ class _HostSlots:
     신청 쓰기 잠금(`application_writes`)과 같은 OS 파일 잠금이다. 잠금은 그 파일을 연 프로세스가 끝나면(강제 종료 포함)
     OS가 푼다. 잠금 파일은 지우지 않는다. 같은 호스트·같은 OS 사용자의 두배적금·youth 서버가 함께 쓴다.
 
-    **차례 양보**: 자리를 기다리는 프로세스는 50ms마다 시도하는데, 방금 읽은 프로세스는 자기 대기열의 다음 판독으로 곧바로
-    자리를 다시 잡을 수 있다(다른 프로세스는 계속 밀린다). 그래서 기다리는 쪽은 `waiting.lock`을 공유 잠금으로 쥐어 '기다리는
-    프로세스가 있다'는 것을 알리고, 방금 자리를 놓은 프로세스는 그 표시가 있으면 시도 간격의 세 배만큼 쉬었다가 다시 선다.
-    기다리는 프로세스가 없으면 쉬지 않는다(서버가 하나뿐이면 지연이 없다). 공유 잠금이 없는 OS에서는 방금 읽은
-    프로세스가 항상 그만큼 쉰다.
+    다음 판독 자리를 기다리는 동안에만 turn.lock을 잡는다. 자리가 나면 먼저 대기하던 프로세스가
+    그 자리를 확보한 뒤 차례 잠금을 놓는다. 실제 판독 동안에는 다른 빈 자리도 사용할 수 있다.
     """
 
     #: 잠금 파일 폴더. None이면 임시 폴더의 ``jeonbuk-ocr-reads-<사용자>``(호스트의 모든 서버 프로세스가 함께 쓴다).
     #: 시험은 자기 폴더로 바꿔, 같은 기기에서 돌고 있는 서버의 판독 차례와 서로 막지 않게 한다.
     directory: Path | None = None
 
-    def __init__(self) -> None:
-        self._released_at: float | None = None  # 이 프로세스가 마지막으로 자리를 놓은 때
-
     def _root(self) -> Path:
-        from . import application_writes as locks
-
         root = self.directory or Path(tempfile.gettempdir()) / f"jeonbuk-ocr-reads-{locks._user_tag()}"
         root.mkdir(mode=0o700, exist_ok=True)
         return root
@@ -248,70 +242,33 @@ class _HostSlots:
     def _open(self, index: int) -> int:
         return os.open(self._root() / f"read-{index}.lock", os.O_CREAT | os.O_RDWR, 0o600)
 
-    def _others_waiting(self) -> bool:
-        """다른 프로세스가 자리를 기다리고 있는가(공유 잠금이 있는 OS). 알 수 없으면 True(양보한다)."""
-        try:
-            import fcntl
-        except ImportError:
-            return True
-        handle = os.open(self._root() / "waiting.lock", os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # 아무도 공유 잠금을 쥐고 있지 않으면 잡힌다
-            return False
-        except OSError:
-            return True
-        finally:
-            os.close(handle)
-
-    def _announce(self) -> int | None:
-        """'이 프로세스가 자리를 기다린다'는 표시(공유 잠금)를 쥔다. 지원하지 않는 OS는 None."""
-        try:
-            import fcntl
-        except ImportError:
-            return None
-        handle = os.open(self._root() / "waiting.lock", os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            return handle
-        except OSError:  # 양보 여부를 확인하는 다른 프로세스가 잠깐 쥐고 있다: 다음 시도 때 다시 표시한다
-            os.close(handle)
-            return None
-
     def acquire(self, ticket: "OcrTicket | None") -> int:
-        from . import application_writes as locks
-
-        released = self._released_at
-        if released is not None and time.monotonic() - released < 3 * _POLL_SECONDS and self._others_waiting():
-            time.sleep(3 * _POLL_SECONDS)  # 방금 읽었고 다른 프로세스가 기다린다: 그쪽이 먼저 잡게 한다
+        turn = os.open(self._root() / "turn.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        has_turn = False
         handles: list[int] = []
-        waiting: int | None = None
         try:
-            for index in range(MAX_HOST_READS):
-                handles.append(self._open(index))
             while True:
-                for position, handle in enumerate(handles):
-                    if locks._try_lock(handle):
-                        handles.pop(position)
-                        return handle
                 if ticket is not None and ticket._stop_waiting():
                     raise _Abandoned()
-                if waiting is None:
-                    waiting = self._announce()
+                if not has_turn and locks._try_lock(turn):
+                    has_turn = True
+                    for index in range(MAX_HOST_READS):
+                        handles.append(self._open(index))
+                for position, handle in enumerate(handles):
+                    if locks._try_lock(handle):
+                        return handles.pop(position)
                 time.sleep(_POLL_SECONDS)
         finally:
+            if has_turn:
+                locks._unlock(turn)
+            os.close(turn)
             for handle in handles:
                 os.close(handle)
-            if waiting is not None:
-                os.close(waiting)
 
     def release(self, handle: int | None) -> None:
-        if handle is None:
-            return
-        from . import application_writes as locks
-
-        locks._unlock(handle)
-        os.close(handle)
-        self._released_at = time.monotonic()
+        if handle is not None:
+            locks._unlock(handle)
+            os.close(handle)
 
 
 class _ReadProcess:

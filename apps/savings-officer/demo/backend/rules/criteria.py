@@ -8,7 +8,7 @@ from typing import Any
 from sqlmodel import select
 
 from ..models import Application, ProgramCriteriaVersion, get_session
-from .programs import PROGRAMS
+from .programs import DOUBLE_SAVINGS, PROGRAMS
 from .subsidy import criteria_catalog_defaults
 
 CRITERIA_SCHEMA_VERSION = 5
@@ -172,7 +172,11 @@ def for_application(app: Application) -> ProgramCriteriaVersion:
 
 
 def supplement_for_application(app: Application) -> dict[str, Any]:
-    return read_criteria(for_application(app))["supplement"]
+    row = for_application(app)
+    # 기준이 누락된 과거 신청에는 새 버전의 보완 허용을 소급하지 않는다.
+    if app.program_code == DOUBLE_SAVINGS and app.criteria_version != row.version:
+        return default_criteria(app.program_code)["supplement"]
+    return read_criteria(row)["supplement"]
 
 
 def issue_rule_for(criteria: dict[str, Any], slot_key: str) -> dict[str, Any]:

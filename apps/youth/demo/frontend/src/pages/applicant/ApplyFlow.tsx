@@ -14,6 +14,7 @@ import {
   patchApplication,
   postConsents,
   postSelfCheck,
+  type ApplicationStatus,
   type Blocker,
   type ConsentPayload,
   type Identity,
@@ -194,16 +195,11 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
           return item ? CONSENT_OPTIONS[item.agreed ? 0 : 1] : ''
         }
         setConsent({ privacy: consentValue('privacy'), thirdParty: consentValue('third_party') })
-        if (status.status !== 'draft') {
-          let nextSteps: string[] = []
-          try { nextSteps = readReceiptSteps(window.sessionStorage.getItem(`applicant.receiptSteps.${application.id}`)) } catch { /* Receipt still uses the current server status. */ }
-          setSubmitted({ application_no: status.application_no, submitted_at: status.submitted_at,
-            status: status.status, message: '신청이 완료되었습니다.', next_steps: nextSteps,
-            first_come: status.first_come, supplement: status.supplement, subsidy: status.subsidy, notice: status.result_notice })
-        }
+        if (status.status !== 'draft') setSubmitted(receiptFromStatus(application.id, status))
         const requestedStage = restored && initialPage ? initialPage.stage : 'identity'
         // 제출을 마친 신청은 서류 업로드 화면(자동 판독 결과가 보이는 곳)을 열지 않고 접수증으로 보낸다.
         setStage(requestedStage === 'complete' && status.status === 'draft' ? 'final'
+          : status.rejection && requestedStage !== 'mypage' ? 'complete'
           : requestedStage === 'upload' && status.status !== 'draft' ? 'complete' : requestedStage)
         setStageBeforeMypage(restored && initialPage ? initialPage.previous : 'identity')
       } catch (error: unknown) {
@@ -237,6 +233,11 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
   const reportUploadProgress = useCallback((completed: number, total: number) => {
     setUploadProgress({ completed, total })
   }, [])
+  const syncReceipt = useCallback((status: ApplicationStatus) => {
+    if (appId === null || status.status === 'draft') return
+    setSubmitted(receiptFromStatus(appId, status))
+    if (status.rejection) setStageBeforeMypage('complete')
+  }, [appId])
 
   const save = (body: { form1?: unknown; self_check?: unknown }, targetId = appId): Promise<void> => {
     if (targetId === null) return Promise.resolve()
@@ -575,7 +576,7 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
       {stage === 'complete' && submitted && appId !== null && (
         <>
           <section className="receipt card" aria-labelledby="receipt-title">
-            <header className="receipt__head"><Icon name="checkCircle" size={32} /><h2 id="receipt-title">신청이 접수되었습니다</h2></header>
+            <header className="receipt__head"><Icon name="checkCircle" size={32} /><h2 id="receipt-title">{submitted.status === 'decided' ? '신청 접수증' : '신청이 접수되었습니다'}</h2></header>
             <dl className="fact-list">
               <div><dt>신청번호</dt><dd className="receipt__number">{submitted.application_no}</dd></div>
               {submitted.submitted_at && <div><dt>접수 일시</dt><dd>{formatDateTime(submitted.submitted_at)}</dd></div>}
@@ -584,6 +585,7 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
               {submitted.subsidy && submitted.subsidy.lines.length > 0 && <div><dt>지급 예정액</dt><dd>{submitted.subsidy.total_granted.toLocaleString('ko-KR')}원</dd></div>}
             </dl>
             {submitted.next_steps.length > 0 && <><h3>다음 절차</h3><ol>{submitted.next_steps.map((step) => <li key={step}>{step}</li>)}</ol></>}
+            {submitted.supplement?.state === 'open' && <p>보완 요청이 있습니다. {formatDateTime(submitted.supplement.deadline)}까지 마이페이지에서 서류를 제출해 주세요.</p>}
             {submitted.notice && <p>{submitted.notice}</p>}
             <ApplicantFormsBulkMenu applicationId={appId} refreshKey={1} />
             <div className="flow__actions"><button type="button" className="btn" onClick={() => window.print()}><Icon name="printer" />접수증 인쇄하기</button><button type="button" className="btn btn--primary" onClick={openMyPage}>마이페이지 열기</button></div>
@@ -596,10 +598,23 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
           <div className="flow__mypage-return">
             <button type="button" className="btn" onClick={() => setStage(stageBeforeMypage)}>신청 화면으로 돌아가기</button>
           </div>
-          <MyPage applicationId={appId} />
+          <MyPage applicationId={appId} onStatus={syncReceipt} />
         </>
       )}
       </div>
     </div>
   )
+}
+
+function receiptFromStatus(id: number, status: ApplicationStatus): SubmitResult {
+  let nextSteps: string[] = []
+  if (!status.rejection) {
+    try { nextSteps = readReceiptSteps(window.sessionStorage.getItem(`applicant.receiptSteps.${id}`)) } catch { /* Storage is optional. */ }
+  }
+  return {
+    application_no: status.application_no, submitted_at: status.submitted_at,
+    status: status.status, message: '신청이 완료되었습니다.', next_steps: nextSteps,
+    first_come: status.first_come, supplement: status.supplement, subsidy: status.subsidy,
+    notice: status.rejection ? '신청이 반려되었습니다. 마이페이지에서 사유를 확인해 주세요.' : status.result_notice,
+  }
 }

@@ -1006,6 +1006,14 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
     current_reasons = project_historical_reasons(
         project_reasons([readable_reason(r) for r in payload.get("reasons", [])], documents)
         + _incoming_household_warnings(app), eligibility, documents)
+    # 과거 심사는 변경하지 않고 담당자 조회 시 대조 누락을 알린다.
+    if entry.program.selection == "scored":
+        from ..rules.household import household_source_warning, missing_household_source
+        source_warning = household_source_warning()
+        if missing_household_source([{"doc_type": d["detected_doc_type"], "fallback_reason": d["ocr_fallback_reason"]}
+                                     for d in documents]) and not any(
+                row.get("code") == source_warning["code"] for row in current_reasons):
+            current_reasons.append(source_warning)
     evidence_review = any(row.get("unverified_ocr_source") for row in eligibility + current_reasons)
 
     return {

@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlmodel import select
 
+from ..owner_cookie import migrate_owner, set_owner
 from ..models import transactional_write, preserve_file_on_rollback
 from ..models import STATUS_DRAFT, Application, Consent, get_session
 from ..forms.signature_scan import signature_scan_paths
@@ -23,6 +24,7 @@ from ..forms.email import is_valid_email, normalize_email
 from ..rules.criteria import latest as latest_criteria
 from ..rules.programs import get_program
 from ..rules.self_check import evaluate
+from .intake import require_open
 
 router = APIRouter(prefix="/api/applications", tags=["applications"])
 
@@ -217,6 +219,7 @@ def applicant_view(app: Application) -> dict[str, Any]:
 @transactional_write
 def create(body: CreateRequest, response: Response, request: Request) -> dict[str, Any]:
     get_program(body.program_code)  # 잘못된 사업 코드면 여기서 걸린다
+    require_open(body.program_code)
     applicant_token = secrets.token_urlsafe(32)
     app = Application(
         application_no=_next_application_no(body.program_code),
@@ -228,21 +231,15 @@ def create(body: CreateRequest, response: Response, request: Request) -> dict[st
         s.add(app)
         s.commit()
         s.refresh(app)
-    response.set_cookie(
-        key=f"applicant_access_{app.id}",
-        value=applicant_token,
-        path="/api",
-        max_age=5 * 365 * 24 * 60 * 60,
-        httponly=True,
-        secure=request.url.scheme == "https",
-        samesite="lax",
-    )
+    set_owner(response, request, app.id, applicant_token)
     return applicant_view(app)
 
 
 @router.get("/{application_id}")
-def read(application_id: int) -> dict[str, Any]:
+def read(application_id: int, request: Request = None, response: Response = None) -> dict[str, Any]:
     app = _load(application_id)
+    if request is not None and response is not None:
+        migrate_owner(response, request, app)
     return applicant_view(app)
 
 

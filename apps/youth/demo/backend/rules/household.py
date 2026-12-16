@@ -49,6 +49,24 @@ def parse_household_members(value: Any) -> list[dict[str, str]] | None:
     return list(members.values())
 
 
+def missing_household_source(documents: list[dict[str, Any]]) -> bool:
+    """과거 PDF에 출처가 없으면 판독한 이름과 생년월일로 신청을 연결할 수 없다."""
+    return any(
+        row.get("doc_type") == str(DocType.NHIS_QUALIFICATION)
+        and "PROVENANCE_MISSING" in str(row.get("fallback_reason") or "")
+        for row in documents
+    )
+
+
+def household_source_warning() -> dict[str, Any]:
+    return {
+        "stage": "stage2_eligibility", "code": "HOUSEHOLD_SOURCE_UNVERIFIED",
+        "severity": "NEEDS_REVIEW", "unverified_ocr_source": True,
+        "doc_type": str(DocType.NHIS_QUALIFICATION),
+        "message": "건강보험 자격확인서의 판독 출처가 없어 가구원 중복 여부를 자동 대조할 수 없습니다. 원본을 확인해 주세요.",
+    }
+
+
 def qualification_members(documents: list[dict[str, Any]]) -> list[dict[str, str]] | None:
     """건강보험 자격확인서의 가구원 목록만 반환한다."""
     qualification = next(

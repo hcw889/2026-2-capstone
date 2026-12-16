@@ -93,7 +93,7 @@ def test_owner_membership_and_submitted_rejections_precede_version(client):
     with models.get_session() as session:
         row=session.get(models.Application,aid);row.status='submitted';session.add(row);session.commit()
     assert client.delete(base).status_code==409
-    client.cookies.delete(f'applicant_access_{aid}')
+    client.cookies.delete(f'savings_access_{aid}')
     assert client.delete(base,headers={'If-Match':'"wrong"'}).status_code==403
 
 

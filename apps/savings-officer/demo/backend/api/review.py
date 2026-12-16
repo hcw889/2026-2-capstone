@@ -2,8 +2,7 @@
 
 여기서 세 가지가 이어진다.
 
-  1. `GET  /final-check` — 필수 입력·업로드·재업로드 항목을 모은다. 두배적금은
-     **보완 요청이 없는 사업**이라, 제출 버튼을 누르기 전이 마지막 기회다.
+  1. `GET  /final-check` — 필수 입력·업로드·재업로드 항목을 모은다. 두배적금의 제출 후 보완은 기준에서 허용하고 담당자가 요청한 경우에만 가능하다.
   2. `POST /submit`       — 엔진 전체 파이프라인 + 심사표 100점 채점 → `review` 저장.
   3. `GET  /status`       — 마이페이지. **점수는 절대 싣지 않는다** (R5.3).
 
@@ -23,6 +22,7 @@ from sqlmodel import select
 from engine_v2.pipeline.privacy import mask_data
 
 from ..models import transactional_write
+from .intake import current_intake, require_open, unavailable_message
 from ..application_writes import serialized_application_write
 from ..engine_adapter import (
     electronic_consent_row,
@@ -47,8 +47,9 @@ from ..models import (
 from ..rules.facts import build_facts, extract_region, parse_ymd
 from ..rules.age_eligibility import assess_age
 from ..rules.work_continuity import assess_work
-from ..rules.household import overlap_members, qualification_members
+from ..rules.household import household_source_warning, missing_household_source, overlap_members, qualification_members
 from ..rules.doc_types import DocType
+from ..rules.supplement import TRIGGER_OFFICER, applicant_supplement_view
 from ..rules.criteria import for_application, read_criteria, supplement_for_application
 from ..rules.programs import DOUBLE_SAVINGS, JOB_PACKAGE, ProgramConfig, get_program
 from ..rules.self_check import item_numbers
@@ -323,7 +324,8 @@ def _warnings(app: Application, documents: list[Any]) -> list[str]:
         )
     else:
         notes.append(
-            f"서류 미비 시 {supplement['days']}일 내 보완 안내가 발송됩니다."
+            f"보완 요청을 받으면 요청 시각부터 {supplement['days']}일 이내에 마이페이지에서 서류를 제출해 주세요."
+            if app.program_code == DOUBLE_SAVINGS else f"서류 미비 시 {supplement['days']}일 내 보완 안내가 발송됩니다."
         )
     return notes
 
@@ -407,15 +409,12 @@ def _first_come(app: Application, program: ProgramConfig) -> dict[str, Any] | No
 def _supplement(
     app: Application, program: ProgramConfig, review: Review | None
 ) -> dict[str, Any] | None:
-    """서류 보완 안내와 기한 카운트다운 (E12).
-
-    두배적금은 보완 자체가 없어 None이다. 취업패키지는 "7일 내 서류 보완안내 /
-    미보완시 지원대상자 제외 및 후순위자 선정"이므로, 남은 일수를 숫자로 보여줘야
-    한다. 기한이 지나면 후순위자에게 자리가 넘어간다는 사실도 같이 적는다.
-    """
+    """두배적금은 담당자가 명시적으로 요청한 서류만 보완할 수 있다."""
     policy = supplement_for_application(app)
     if not policy["allowed"]:
         return None
+    if app.program_code == DOUBLE_SAVINGS:
+        return applicant_supplement_view(review, policy)
     deadline = review.supplement_deadline if review else None
     if deadline is None:
         return None
@@ -472,6 +471,8 @@ def final_check(application_id: int) -> dict[str, Any]:
     supplement = supplement_for_application(app)
     documents = list_documents(application_id)
     blockers = _blockers(app)
+    intake_message = (unavailable_message(current_intake())
+                      if app.status == STATUS_DRAFT and program.code == DOUBLE_SAVINGS else None)
     return {
         "application_no": app.application_no,
         "program_code": program.code,
@@ -484,7 +485,8 @@ def final_check(application_id: int) -> dict[str, Any]:
             subsidy_estimate(application_id) if program.has_subsidy_items else None
         ),
         "status": app.status,
-        "can_submit": not blockers and app.status == STATUS_DRAFT,
+        "can_submit": not blockers and not intake_message and app.status == STATUS_DRAFT,
+        "intake_message": intake_message,
         "already_submitted": app.status != STATUS_DRAFT,
         "blockers": blockers,
         "warnings": _warnings(app, documents),
@@ -644,7 +646,7 @@ def _run_review(app: Application) -> Review:
     # (추진체계: 지원대상자 및 서류보완 안내(1차) → 7일 내 서류 보완안내)
     supplement_deadline: datetime | None = None
     supplement = supplement_for_application(app)
-    if supplement["allowed"] and final_status != "PASS":
+    if supplement["allowed"] and supplement.get("trigger") != TRIGGER_OFFICER and final_status != "PASS":
         supplement_deadline = datetime.now() + timedelta(days=supplement["days"] or 0)
 
     return Review(
@@ -706,6 +708,10 @@ def _append_household_link(
             "matched_members": shared,
         })
     payload["reasons"] = reasons
+    _require_household_review(review, payload)
+
+
+def _require_household_review(review: Review, payload: dict[str, Any]) -> None:
     review.final_status = _merge_statuses(review.final_status, "NEEDS_REVIEW")
     review.stage2_status = _merge_statuses(review.stage2_status, "NEEDS_REVIEW")
     payload["final_status"] = review.final_status
@@ -723,7 +729,16 @@ def _link_overlapping_households(app: Application, current_review: Review) -> No
         current_docs = list(s.exec(
             select(Document).where(Document.application_id == app.id)
         ).all())
-        current_members = qualification_members([document_fact(d) for d in current_docs])
+        facts = [document_fact(d) for d in current_docs]
+        if missing_household_source(facts):
+            payload = dict(current_review.review_payload_json or {})
+            reasons = list(payload.get("reasons") or [])
+            warning = household_source_warning()
+            if not any(row.get("code") == warning["code"] for row in reasons):
+                reasons.append(warning)
+            _require_household_review(current_review, {**payload, "reasons": reasons})
+            return
+        current_members = qualification_members(facts)
         if not current_members:
             return
         candidates = list(s.exec(
@@ -766,6 +781,7 @@ def submit(application_id: int) -> dict[str, Any]:
     if app.status != STATUS_DRAFT:
         raise HTTPException(400, "이미 제출된 신청입니다.")
 
+    require_open(app.program_code)
     blockers = _blockers(app)
     if blockers:
         rejection_messages = [item["message"] for item in blockers]
@@ -875,7 +891,7 @@ def status(application_id: int) -> dict[str, Any]:
             if program.is_first_come
             else "최종 선정 여부만 결과발표 시 확인할 수 있습니다."
         ),
-        # 선착순 순번과 보완 기한. 두배적금은 둘 다 None이다(점수제·보완 불가).
+        # 두배적금은 허용된 기준에서 담당자가 보완을 요청한 경우에만 기한을 안내한다.
         "first_come": _first_come(app, program),
         "supplement": _supplement(app, program, review),
         "subsidy": (

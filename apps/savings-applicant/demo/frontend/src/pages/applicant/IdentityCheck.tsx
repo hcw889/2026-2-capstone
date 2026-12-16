@@ -76,10 +76,10 @@ const PLEDGE =
 const VERIFY_ERROR_COPY = '본인인증을 마치지 못했습니다. 입력한 내용을 확인한 뒤 다시 시도해 주세요.'
 
 interface Props {
-  appId: number
+  ensureApplication: () => Promise<number>
   /** 이미 인증을 마쳤으면 결과만 보여준다 */
   identity: Identity | null
-  onVerified: (identity: Identity, mobile: string) => void
+  onVerified: (identity: Identity, mobile: string, applicationId: number) => void
   onNext: () => void
 }
 
@@ -92,7 +92,7 @@ function FieldError({ id, children }: { id: string; children: string }) {
   )
 }
 
-export default function IdentityCheck({ appId, identity, onVerified, onNext }: Props) {
+export default function IdentityCheck({ ensureApplication, identity, onVerified, onNext }: Props) {
   const [name, setName] = useState('')
   const [birth, setBirth] = useState<YMD>(EMPTY_YMD)
   const [phone, setPhone] = useState('')
@@ -266,6 +266,7 @@ export default function IdentityCheck({ appId, identity, onVerified, onNext }: P
     setBusy(true)
     setServerError('')
     try {
+      const appId = await ensureApplication()
       const result = await verifyIdentity(appId, {
         name,
         birth: birthISO,
@@ -274,7 +275,7 @@ export default function IdentityCheck({ appId, identity, onVerified, onNext }: P
         signature_data_url: signature,
         signature_kind: signMode === '직접 서명' ? 'electronic' : 'uploaded',
       })
-      onVerified(result, phone)
+      onVerified(result, phone, appId)
     } catch (e) {
       setServerError(friendlyError(e, VERIFY_ERROR_COPY))
     } finally {
