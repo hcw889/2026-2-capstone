@@ -59,8 +59,10 @@ def _evidence(identifier: str, value: Any, line: dict[str, Any] | None,
             'confidence': confidence if line else 0.0, 'needs_review': True}
 
 
-def _id(kind: str, line: dict[str, Any]) -> str:
+def _id(kind: str, line: dict[str, Any], detail: str = '') -> str:
     key = f'{kind}:{line["page"]}:{line["text"]}'
+    if detail:
+        key += f':{detail}'
     return kind + '_' + sha256(key.encode()).hexdigest()[:12]
 
 
@@ -243,7 +245,10 @@ def _required_docs(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if label in used:
                     continue
                 used.add(label)
-                item = _evidence(_id('document_other_' + label, line), None, line, .35)
+                # The printed name stays in original_label only. The identifier
+                # must pass the save validator and becomes the applicant slot
+                # key ``other_<id>``, so the name is hashed, not embedded.
+                item = _evidence(_id('document_other', line, label), None, line, .35)
                 item.pop('value')
                 item.update(type='document', slot_key=None, label='기타 서류', original_label=label[:200], required=True,
                             review_reason='기존 제출 서류 슬롯에 연결할 수 없어 담당자 확인이 필요합니다.')

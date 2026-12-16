@@ -269,6 +269,50 @@ def test_manual_unknown_document_is_review_only_and_required_flag_is_preserved(c
     assert client.post(f'/api/applications/{row["id"]}/submit').status_code == 200
 
 
+def test_unlisted_notice_documents_get_savable_ids_distinct_per_label_and_stable():
+    source = public_pdf(['합성 청년 지원사업 모집', '제출 서류: 봉사활동 증명서, 합성 추천서'])
+    original = analyze_notice(source)
+    others = [item for item in original['required_docs'] if item['slot_key'] is None]
+    assert [item['original_label'] for item in others] == ['봉사활동 증명서', '합성 추천서']
+    identifiers = [item['id'] for item in others]
+    assert len(set(identifiers)) == 2
+    assert identifiers == [item['id'] for item in analyze_notice(source)['required_docs'] if item['slot_key'] is None]
+    saved = validate_analysis(checked(original), original)
+    assert [item['original_label'] for item in saved['required_docs'] if item['slot_key'] is None] == ['봉사활동 증명서', '합성 추천서']
+
+
+def test_unlisted_notice_documents_can_be_confirmed_published_and_uploaded(client, monkeypatch):
+    source = public_pdf(['합성 청년 지원사업 모집', '공고일: 2026.11.01',
+        '신청 기간: 2026.11.01 ~ 2026.12.15', '지원 대상: 1987.1.1 ~ 2008.12.31 출생자',
+        '제출 서류: 면접용 사진사본, 봉사활동 증명서, 합성 추천서', '신청 방법: 온라인 신청', '문의: 합성센터'])
+    created = client.post('/api/officer/programs/analyze', data={'supplemental': '합성 공개 부가 설명'},
+        files=[('notice_pdf', ('public-notice.pdf', source, 'application/pdf')),
+               ('forms_pdfs', ('public-form.pdf', pdf(True), 'application/pdf'))])
+    assert created.status_code == 201, created.text
+    data = created.json()
+    unlisted = {item['original_label'] for item in data['analysis']['required_docs'] if item['slot_key'] is None}
+    assert unlisted == {'봉사활동 증명서', '합성 추천서'}
+    confirm_forms(client, data)
+    base = f'/api/officer/postings/{data["posting"]["id"]}'
+    saved = client.put(base + '/analysis', json={'analysis': checked(data['analysis'])})
+    assert saved.status_code == 200, saved.text
+    published = client.post(base + '/publish')
+    assert published.status_code == 200, published.text
+    row, _form, layout = start(client, published.json())
+    fill(client, row, layout)
+    items = client.get(f'/api/applications/{row["id"]}/required-documents').json()['items']
+    others = {item['label']: item['slot_key'] for item in items if item['slot_key'].startswith('other_')}
+    assert set(others) == unlisted
+    reader_calls = []
+    monkeypatch.setattr(documents, 'read_document', lambda path, expected: reader_calls.append(path))
+    for slot_key in others.values():
+        uploaded = client.post(f'/api/applications/{row["id"]}/documents', data={'slot_key': slot_key},
+            files={'file': ('any-name.pdf', pdf(), 'application/pdf')})
+        assert uploaded.status_code == 200, uploaded.text
+        assert_upload_status(uploaded.json(), 'NEEDS_REVIEW')
+    assert reader_calls == []
+
+
 def test_one_shot_upload_enforces_forms_and_supplemental_limits(client):
     missing = client.post('/api/officer/programs/analyze', files={'notice_pdf': ('notice.pdf', notice(), 'application/pdf')})
     assert missing.status_code == 422
