@@ -39,6 +39,15 @@ Fields the applicant cannot change keep their rules but must not look broken. `l
 
 For example, selecting public form 4 from public form 1 must save the existing values before changing the selected document. Do not clear `active` or navigate in a `finally` block: that would also navigate after a failed save.
 
+### Self-check opens as questions first
+
+The self-check form (code `서식2`, public `서식1`) opens in edit mode as `SelfCheckWizard` (user decision 2026-12-16, bundle A5): one question at a time from `SELF_CHECK_ITEMS`, large 예/아니오 buttons with `aria-pressed`, previous/next question, then an answer summary. A toolbar switch (`문답형으로 보기` / `서식으로 보기`) shows the PDF sheet; the choice is component state only. Both views read and write the same `answers` through `onAnswers`, so the sheet boxes, incremental PATCH and the written PDF stay identical.
+
+- Choosing an answer never advances; only the question buttons move (same rule as forms). Choosing the same answer again clears it, like unticking the sheet box.
+- Reopening starts at the first unanswered question, or the summary when all eight are answered (`self-check-flow.ts`).
+- Render question text from the data only; `questionParts` splits `**bold**` without changing a character (tested for all items). Never show `ineligibleReason` or any eligibility verdict.
+- Preview, read-only (submitted) and paper modes keep the PDF sheet. Re-measure the sheet width when switching back to it.
+
 ## Signature dialog lifecycle
 
 Form 5's signature portal remains a dialog above the inline PDF. It must own its Escape handling, body-scroll lock/cleanup, keyboard focus containment, and focus return to the signature trigger. Those effects previously came partly from the parent viewer modal and cannot be assumed after removing that modal. Preserve drawing, image-upload validation, clearing, confirmation, and signature-mode behavior.
