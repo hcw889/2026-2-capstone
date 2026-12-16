@@ -272,6 +272,8 @@
 .supplement-form > p { margin: 0 0 var(--ui-space-2); font-size: var(--ui-fs-13); }
 .supplement-form__slots { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ui-space-2); }
 .supplement-form__slots input[type='text'] { display: block; width: 100%; margin-top: var(--ui-space-1); }
+/* 보완할 서류 고르기: 체크박스를 서류 이름 앞에 한 줄로 둔다. 검토 메모용 `.decision label`(세로 grid)이 이 줄에도 걸려 체크박스가 이름 위에 따로 놓이던 것을 덮는다. */
+.decision .supplement-form__slots label { display: flex; align-items: center; gap: var(--ui-space-2); }
 .supplement-form__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); margin-top: var(--ui-space-3); }
 /* 2 신청서 입력 내용(B2): 묶음마다 접을 수 있는 표. 칸 모양은 판독 결과의 .fields를 그대로 쓴다. */
 .form-inputs { margin-top: var(--ui-space-3); }
