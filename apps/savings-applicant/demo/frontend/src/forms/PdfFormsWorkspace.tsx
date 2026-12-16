@@ -79,6 +79,8 @@ interface Props {
   continuing: boolean
   error: string
   saveStatus?: import('react').ReactNode
+  /** 부모가 동의를 즉시 저장할 때 아직 서버가 받지 않은 동의·서명 변경이 있는지. 없으면 마지막 flush 값과 비교한다. */
+  consentDirty?: boolean
   readOnly?: boolean
   onProgress: (completed: number, total: number) => void
 }
@@ -236,7 +238,7 @@ export function ApplicantFormsBulkMenu({ applicationId, refreshKey, label = '서
 export default function PdfFormsWorkspace({
   applicationId, program, identity, form1, answers, consent, form5, signMode,
   onForm1, onAnswers, onConsent, onForm5, onSignMode,
-  onBusyChange, onFlush, onPaperFormsChange, onContinue, continuing, error, saveStatus, readOnly = false, onProgress,
+  onBusyChange, onFlush, onPaperFormsChange, onContinue, continuing, error, saveStatus, consentDirty, readOnly = false, onProgress,
 }: Props) {
   const [formNos, setFormNos] = useState<string[]>([])
   const [layouts, setLayouts] = useState<Record<string, FormLayout>>({})
@@ -285,9 +287,9 @@ export default function PdfFormsWorkspace({
   const [calendarToday, setCalendarToday] = useState(todayInSeoul)
   const draftValues = [form1, answers, consent, form5, signMode]
   const currentSaveNotice = saveNotice?.values.every((value, index) => value === draftValues[index]) ? saveNotice.message : ''
-  const hasUnflushedChanges = !readOnly && (
+  const hasUnflushedChanges = !readOnly && (consentDirty ?? (
     consent.privacy !== flushedConsent.privacy || consent.uniqueId !== flushedConsent.uniqueId || consent.thirdParty !== flushedConsent.thirdParty
-  )
+  ))
   // 저장에 성공하면 그 전에 떠 있던 상위 오류는 감추고, 상위 오류가 바뀌면 다시 보여 준다.
   if (dismissedParentError && error !== dismissedParentError) setDismissedParentError('')
   const parentError = error && error !== dismissedParentError ? (isCitizenSafe(error) ? error : REQUEST_FAILED_COPY) : ''

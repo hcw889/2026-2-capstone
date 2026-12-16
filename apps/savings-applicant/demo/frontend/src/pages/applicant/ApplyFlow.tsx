@@ -39,6 +39,7 @@ import MyPage from './MyPage.tsx'
 import PdfFormsWorkspace, { ApplicantFormsBulkMenu } from '../../forms/PdfFormsWorkspace.tsx'
 import { EMPTY_CONSENT, type ConsentValue } from '../../forms/consent-model.ts'
 import { CONSENT_OPTIONS } from '../../forms/consent-model.ts'
+import { adminConsentChanged, canSaveConsentsNow, consentPayloads, type ConsentDraft } from '../../forms/consent-payload.ts'
 import { savableEmail, withSavableEmail } from '../../forms/email.ts'
 import { EMPTY_FORM1, type Form1Value } from '../../forms/form1-model.ts'
 import { EMPTY_FORM5, SIGN_MODES, type Form5Value, type SignMode } from '../../forms/form5-model.ts'
@@ -188,6 +189,8 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
   const [saving, setSaving] = useState(false)
   const [savePhase, setSavePhase] = useState<SavePhase>('idle')
   const [consentDirty, setConsentDirty] = useState(false)
+  const [savedAt, setSavedAt] = useState<Date | null>(null)
+  const consentGeneration = useRef(0)
   const saveFailed = useRef(false)
   const flushPending = useRef<Promise<void> | null>(null)
   const [flushing, setFlushing] = useState(false)
@@ -366,10 +369,11 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
     }
   }, [stage, restoring, program, error])
 
-  const save = (body: { form1?: unknown; self_check?: unknown; form5?: unknown }, targetId = appId): Promise<void> => {
-    if (targetId === null) return Promise.resolve()
-    // 부분 저장의 성공은 앞선 실패나 미저장 동의를 해제하지 않는다. 전체 flush에서 확인한다.
-    const next = saveQueue.current.catch(() => undefined).then(() => patchApplication(targetId, body)).then(() => undefined)
+  const reportSaveError = (e: unknown) => setFormError(mutationError(e, SAVE_ERROR_COPY))
+  /** 저장 요청을 한 줄로 세워 앞 요청이 끝난 뒤에 보낸다(같은 신청의 쓰기가 겹치지 않게). */
+  const enqueue = (write: () => Promise<unknown>): Promise<void> => {
+    // 부분 저장의 성공은 앞선 실패를 해제하지 않는다. 전체 flush에서 확인한다.
+    const next = saveQueue.current.catch(() => undefined).then(write).then(() => undefined)
     saveQueue.current = next.catch(() => undefined)
     pendingSaves.current += 1
     setSaving(true)
@@ -377,11 +381,33 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
     void next.catch(() => { saveFailed.current = true; setSavePhase('failed') })
     void saveQueue.current.then(() => {
       pendingSaves.current -= 1
-      if (pendingSaves.current === 0) { setSaving(false); setSavePhase(saveFailed.current ? 'failed' : 'saved') }
+      if (pendingSaves.current === 0) {
+        setSaving(false)
+        setSavePhase(saveFailed.current ? 'failed' : 'saved')
+        if (!saveFailed.current) setSavedAt(new Date())
+      }
     })
     return next
   }
-  const reportSaveError = (e: unknown) => setFormError(mutationError(e, SAVE_ERROR_COPY))
+  const save = (body: { form1?: unknown; self_check?: unknown; form5?: unknown }, targetId = appId): Promise<void> => {
+    if (targetId === null) return Promise.resolve()
+    return enqueue(() => patchApplication(targetId, body))
+  }
+  /**
+   * 동의·서명을 고르는 즉시 저장한다(2026-12-16, A2). 서버는 동의를 통째로 다시 쓰므로 지금 고른 전체를 보낸다.
+   * 가장 최근 변경의 저장이 끝났을 때만 '저장하지 않은 변경'을 지운다.
+   */
+  const saveConsents = (draft: Omit<ConsentDraft, 'paperAdmin'>) => {
+    setConsentDirty(true)
+    // 앞서 줄 선 저장이 끝나도 이 변경을 저장한 것으로 치지 않게 먼저 세대를 올린다.
+    const generation = ++consentGeneration.current
+    const full = { ...draft, paperAdmin: !!paperForms['서식5'] }
+    if (appId === null || submitted || !canSaveConsentsNow(full)) return
+    const targetId = appId
+    void enqueue(() => postConsents(targetId, consentPayloads(full)))
+      .then(() => { if (consentGeneration.current === generation) setConsentDirty(false) })
+      .catch(reportSaveError)
+  }
 
   const continueFromForms = async () => {
     if (appId === null || program === null || formContinuing) return
@@ -529,30 +555,13 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
     if (appId === null) return
     await saveQueue.current
     await patchApplication(appId, { form1, self_check: answers, form5 })
-    const values: Record<ConsentType, ConsentPayload> = {
-      privacy: { consent_type: 'privacy', agreed: consent.privacy === '동의함' },
-      unique_id: { consent_type: 'unique_id', agreed: consent.uniqueId === '동의함' },
-      third_party: { consent_type: 'third_party', agreed: consent.thirdParty === '동의함' },
-      admin_info: {
-        consent_type: 'admin_info',
-        agreed: form5.agree === '동의함',
-        signature_data_url: signMode === '화면에 서명' ? form5.signature : undefined,
-        signature_kind: signMode === '화면에 서명' ? 'electronic' : 'handwritten',
-      },
-    }
-    const selectedConsent: Record<ConsentType, string> = {
-      privacy: consent.privacy,
-      unique_id: consent.uniqueId,
-      third_party: consent.thirdParty,
-      admin_info: form5.agree,
-    }
-    await postConsents(appId, consentTypesOf()
-      .filter((type) => !(type === 'admin_info' && paperForms['서식5']))
-      .filter((type) => selectedConsent[type] === '동의함' || selectedConsent[type] === '동의하지 않음')
-      .map((type) => values[type]))
+    // 이 전체 저장이 지금 값을 모두 쓰므로, 앞서 줄 선 즉시 저장이 늦게 끝나도 '저장하지 않은 변경'을 되살리지 않게 세대를 올린다.
+    consentGeneration.current += 1
+    await postConsents(appId, consentPayloads({ consent, form5, signMode, paperAdmin: !!paperForms['서식5'] }))
     saveFailed.current = false
     setConsentDirty(false)
     setSavePhase('saved')
+    setSavedAt(new Date())
     setFormError('')
   }
 
@@ -680,16 +689,22 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
             signMode={signMode}
             onForm1={onForm1}
             onAnswers={(next) => { setAnswers(next); void save({ self_check: next }).catch(reportSaveError) }}
-            onConsent={(next) => { setConsent(next); setConsentDirty(true) }}
-            onForm5={(next) => { setConsentDirty(true); setForm5(next); void save({ form5: next }).catch(reportSaveError) }}
-            onSignMode={(next) => { setConsentDirty(true); setSignMode(next) }}
+            onConsent={(next) => { setConsent(next); saveConsents({ consent: next, form5, signMode }) }}
+            onForm5={(next) => {
+              const changed = adminConsentChanged(form5, next)
+              setForm5(next)
+              void save({ form5: next }).catch(reportSaveError)
+              if (changed) saveConsents({ consent, form5: next, signMode })
+            }}
+            onSignMode={(next) => { setSignMode(next); saveConsents({ consent, form5, signMode: next }) }}
             onBusyChange={setWorkspaceBusy}
             onFlush={flushForms}
             onPaperFormsChange={setPaperForms}
             onContinue={() => void continueFromForms()}
             continuing={formContinuing || flushing || navigation.pending}
             error={navigation.error || formError}
-            saveStatus={<SaveStatus phase={flushing || navigation.pending ? 'saving' : savePhase} dirty={consentDirty} />}
+            saveStatus={<SaveStatus phase={flushing || navigation.pending ? 'saving' : savePhase} dirty={consentDirty} savedAt={savedAt} />}
+            consentDirty={consentDirty}
             readOnly={!!submitted}
             onProgress={reportFormProgress}
           />
