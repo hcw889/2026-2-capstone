@@ -55,6 +55,21 @@ def check(name: str, actual: object, expected: object) -> None:
         print(f"  [FAIL] {name}: 기대={expected!r} 실제={actual!r}")
 
 
+def check_document_status(name: str, document: dict, original_status: str) -> None:
+    """저장된 원판정과 신청자 공개 상태(업로드됨 / 다시 올려 주세요)를 함께 확인한다."""
+    with models.get_session() as session:
+        row = session.get(models.Document, document["document_id"])
+    check(name + " (저장 원판정)", row.stage1_status, original_status)
+    check(name + " (신청자 표시)", document["status"],
+          "REUPLOAD_REQUIRED" if original_status == "FAIL" else "UPLOADED")
+
+
+def stored_row(document: dict):
+    """판독값·판독 종류·담당자 확인 사유는 신청자 응답에 없다. 저장된 행에서 확인한다."""
+    with models.get_session() as session:
+        return session.get(models.Document, document["document_id"])
+
+
 def check_true(name: str, value: object) -> None:
     check(name, bool(value), True)
 
@@ -396,7 +411,7 @@ def test_exam_date_required(client) -> None:
     )
 
     missing = _upload(client, app_id, "certificate_1_exam", "S10_응시확인서_응시일없음.pdf")
-    check("응시일 없는 응시확인서 판정", missing["status"], "FAIL")
+    check_document_status("응시일 없는 응시확인서 판정", missing, "FAIL")
     codes = [f["code"] for f in missing["findings"]]
     check("사유 코드", codes, ["MISSING_REQUIRED_FIELD"])
     print(f"         사유: {missing['findings'][0]['message']}")
@@ -404,30 +419,30 @@ def test_exam_date_required(client) -> None:
     check_true("해결 방법에 응시일 표기 안내", "응시일" in missing["findings"][0]["how_to_fix"])
 
     ok = _upload(client, app_id, "certificate_1_exam", "S10_응시확인서_적합.pdf")
-    check("응시일 있는 응시확인서", ok["status"], "PASS")
-    check("응시일 판독", ok["extracted"].get("응시일"), "2026-03-22")
+    check_document_status("응시일 있는 응시확인서", ok, "PASS")
+    check("응시일 판독", stored_row(ok).ocr_json["fields"].get("응시일"), "2026-03-22")
 
     transcript = _upload(client, app_id, "certificate_1_exam", "S10_성적표_적합.pdf")
-    check("성적표도 같은 자리에 인정된다 (택1)", transcript["status"], "PASS")
-    check("판독된 서류", transcript["detected_doc_type"], "성적표")
+    check_document_status("성적표도 같은 자리에 인정된다 (택1)", transcript, "PASS")
+    check("판독된 서류", stored_row(transcript).doc_type, "성적표")
 
     wrong = _upload(client, app_id, "certificate_1_exam", "S10_면접확인서_1회차.pdf")
-    check("엉뚱한 서류는 여전히 부적합", wrong["status"], "FAIL")
+    check_document_status("엉뚱한 서류는 여전히 부적합", wrong, "FAIL")
     check("사유", [f["code"] for f in wrong["findings"]], ["WRONG_DOCUMENT_TYPE"])
 
     print("\n  -- 결제영수증은 원본과 신청 금액을 담당자가 확인한다")
     receipt = _upload(client, app_id, "certificate_1_receipt", "S10_결제영수증_응시료43000.pdf")
-    check("영수증 수동 검토", receipt["status"], "NEEDS_REVIEW")
-    check("영수증 수동 검토 사유", [f["code"] for f in receipt["findings"]], ["RECEIPT_MANUAL_REVIEW"])
-    check("영수증 자동 추출 없음", receipt["extracted"], {})
+    check_document_status("영수증 수동 검토", receipt, "NEEDS_REVIEW")
+    check("영수증 수동 검토 사유", [f["code"] for f in stored_row(receipt).findings_json], ["RECEIPT_MANUAL_REVIEW"])
+    check("영수증 자동 추출 없음", stored_row(receipt).ocr_json["fields"], {})
 
     mismatch_app = create_job_application(client, selections=[
         {"item_type": "photo", "count": 1, "receipts": [17000]},
     ])
     mismatch = _upload(client, mismatch_app, "photo_1_receipt", "S10_결제영수증_사진18000.pdf")
-    check("입력 금액과 판독 금액 불일치는 확인필요", mismatch["status"], "NEEDS_REVIEW")
-    check("신청 금액 불일치도 원본 수동 검토", [f["code"] for f in mismatch["findings"]], ["RECEIPT_MANUAL_REVIEW"])
-    check("금액 불일치 자동 추출 없음", mismatch["extracted"], {})
+    check_document_status("입력 금액과 판독 금액 불일치는 확인필요", mismatch, "NEEDS_REVIEW")
+    check("신청 금액 불일치도 원본 수동 검토", [f["code"] for f in stored_row(mismatch).findings_json], ["RECEIPT_MANUAL_REVIEW"])
+    check("금액 불일치 자동 추출 없음", stored_row(mismatch).ocr_json["fields"], {})
 
 
 # ---------------------------------------------------------------- 6. S10 e2e
@@ -533,8 +548,7 @@ def test_supplement_countdown(client) -> int:
     check("보완 일수", supplement["days"], 7)
     check("남은 일수", supplement["days_left"], 7)
     check("기한 만료 아님", supplement["expired"], False)
-    check_true("보완 대상 서류가 지목된다", supplement["targets"])
-    check("보완 대상", supplement["targets"][0]["label"], "주민등록초본")
+    check("담당자 확인 대상은 신청자에게 지목하지 않는다", supplement["targets"], [])
     print(f"         기한: {supplement['deadline']} · {supplement['notice']}")
 
     status = client.get(f"/api/applications/{app_id}/status").json()

@@ -9,6 +9,7 @@ from demo.backend.ocr import read_document
 from demo.backend.ocr.localocr import LocalOcr
 from demo.backend.rules.doc_types import DocType
 from demo.backend.tests.test_portal_uploads import client, new_app, upload
+from demo.backend.tests.test_portal_uploads import assert_upload_status, stored_findings
 from engine_v2.pipeline import ocr as coordinate_ocr
 from engine_v2.tests import p2_resident_samples as sample
 from .scan_guard import scan_guard_off  # noqa: F401 (fixture; the guard itself: test_resident_scan_guard.py)
@@ -58,7 +59,7 @@ def test_resident_note_false_alarm_is_fixed_in_actual_upload(client, tmp_path, m
     assert not direct.fields.get("판독경고")
     use_own_words(monkeypatch, sample.resident(boundary=boundary))
     response, stored = upload(client, new_app(client, name=sample.NAME, birth=sample.BIRTH), path, "resident_abstract")
-    assert response["status"] == "PASS"
+    assert_upload_status(response, "PASS")
     assert response["findings"] == []
     assert stored["fields"] == direct.fields
     assert stored["fields"]["성명"] == sample.NAME
@@ -71,8 +72,9 @@ def test_resident_remaining_number_uncertainty_reaches_upload_review(client, tmp
     use_own_words(monkeypatch, pages)
     path = image_pdf(tmp_path / "FAKE-resident-missing-number.pdf", pages)
     response, stored = upload(client, new_app(client, name=sample.NAME, birth=sample.BIRTH), path, "resident_abstract")
-    assert response["status"] == "NEEDS_REVIEW"
-    assert response["findings"]
+    assert_upload_status(response, "NEEDS_REVIEW")
+    assert response["findings"] == []
+    assert stored_findings(response)
     assert all(finding["severity"] != "FAIL" for finding in response["findings"])
     assert stored["confidence"] <= .4
     assert "history_numbers_sequential" in stored["fields"]["판독검증실패"]
@@ -115,7 +117,7 @@ def test_history_not_starting_at_one_is_never_auto_pass(client, tmp_path, monkey
     use_own_words(monkeypatch, make())
     path = image_pdf(tmp_path / "FAKE-resident-leading-rows.pdf", make())
     response, stored = upload(client, new_app(client, name=sample.NAME, birth=sample.BIRTH), path, "resident_abstract")
-    assert response["status"] == "NEEDS_REVIEW"
+    assert_upload_status(response, "NEEDS_REVIEW")
     if reason:
         assert reason in stored["fields"]["주소이력불확실사유"].split(",")
         assert stored["fields"]["주소이력상태"] == "불확실" and stored["fields"]["전입일"] == "불확실"
@@ -137,7 +139,8 @@ def test_split_header_on_a_continuation_page_is_read(client, tmp_path, monkeypat
     use_own_words(monkeypatch, sample.resident())
     complete = image_pdf(tmp_path / "FAKE-resident-complete-ref.pdf", sample.resident())
     _, reference = upload(client, new_app(client, name=sample.NAME, birth=sample.BIRTH), complete, "resident_abstract")
-    assert response["status"] == "PASS" and "주소이력상태" not in stored["fields"]
+    assert_upload_status(response, "PASS")
+    assert "주소이력상태" not in stored["fields"]
     for label in ("주소이력건수", "전입일", "현주소시도", "판독검증"):
         assert stored["fields"][label] == reference["fields"][label]
 
@@ -150,7 +153,7 @@ def test_unconfirmed_history_end_is_never_auto_pass(client, tmp_path, monkeypatc
     use_own_words(monkeypatch, _drop_band(sample.resident(), 2, *band))
     path = image_pdf(tmp_path / "FAKE-resident-end.pdf", _drop_band(sample.resident(), 2, *band))
     response, stored = upload(client, new_app(client, name=sample.NAME, birth=sample.BIRTH), path, "resident_abstract")
-    assert response["status"] == "NEEDS_REVIEW"
+    assert_upload_status(response, "NEEDS_REVIEW")
     assert stored["fields"]["주소이력불확실사유"] == "END_UNCONFIRMED"
     assert stored["fields"]["전입일"] == "불확실" and stored["fields"]["현주소시도"] == "불확실"
     assert stored["fields"]["주소이력끝근거"] == "확인되지 않음"
@@ -161,5 +164,5 @@ def test_confirmed_history_end_is_recorded(client, tmp_path, monkeypatch, scan_g
     use_own_words(monkeypatch, sample.resident())
     path = image_pdf(tmp_path / "FAKE-resident-complete.pdf", sample.resident())
     response, stored = upload(client, new_app(client, name=sample.NAME, birth=sample.BIRTH), path, "resident_abstract")
-    assert response["status"] == "PASS"
+    assert_upload_status(response, "PASS")
     assert stored["fields"]["주소이력끝근거"] == "이하 여백 (3쪽)"

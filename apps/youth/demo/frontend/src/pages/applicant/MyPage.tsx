@@ -2,7 +2,7 @@
  * 마이페이지 (계획서 3.1절 [7]).
  *
  *   · 진행 상태 5단계: 접수 → 서류검토 → 자격심사 → 선정심사 → 결과발표
- *   · 제출 서류 판독 결과 재확인
+ *   · 제출한 서류의 미리보기와 다운로드 (자동 판독 내용은 보이지 않는다)
  *   · 동의 이력 (수기 서명 없이도 '누가 언제 무엇에 동의했는지'가 남는다)
  *
  * ⚠️ **심사 점수를 표시하지 않는다** (R5.3 / 공고문 "평가결과는 공개하지 않음").
@@ -13,6 +13,7 @@
 import { useEffect, useState } from 'react'
 
 import { fetchStatus, type ApplicationStatus } from '../../api.ts'
+import DownloadLink from '../../components/DownloadLink.tsx'
 import FileLink from '../../components/ApplicantFileLink.tsx'
 import { Skeleton, SkeletonLine } from '../../components/Skeleton.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
@@ -159,7 +160,7 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
         {data.documents.length === 0 ? <p className="mypage__empty">아직 제출한 서류가 없습니다.</p> : (
           <ul className="mypage__files">
             {data.documents.map((d) => (
-              <li key={d.document_id}><FileLink url={d.file_url} name={d.file_name} format={d.file_format} /></li>
+              <li key={d.document_id}><FileLink url={d.file_url} name={d.file_name} format={d.file_format} /><DownloadLink url={d.file_url} name={d.file_name} /></li>
             ))}
           </ul>
         )}

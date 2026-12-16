@@ -59,7 +59,7 @@ def test_actual_synthetic_image_upload_fails_with_certain_codes(client,tmp_path,
     path=tmp_path/"FAKE.png"
     Image.new("RGB",pages[0][0].pixel_size,"white").save(path)
     data,stored=upload(client,new_app(client),path,"resident_abstract",filename="FAKE.png")
-    assert data["status"] == "FAIL"
+    assert data["status"] == "REUPLOAD_REQUIRED"
     if kind == "tiny":
         # A separate certain page violation blocks; applicant projection keeps
         # FAIL findings only, while the private resolution review remains stored.
@@ -70,7 +70,7 @@ def test_actual_synthetic_image_upload_fails_with_certain_codes(client,tmp_path,
     else:
         assert expected in {f["code"] for f in data["findings"] if f["severity"] == "FAIL"}
     if kind=="tiny":
-        assert data["detected_doc_type"] is None
+        assert "detected_doc_type" not in data
         assert "PAGES_INCOMPLETE" in {f["code"] for f in data["findings"]}
         assert stored["engine"] == "own"
     else:

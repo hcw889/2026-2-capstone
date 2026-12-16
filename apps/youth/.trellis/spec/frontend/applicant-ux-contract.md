@@ -51,7 +51,7 @@ Nine viewport checks and actual chrome.tabs.setZoom at 200/400% are separate fro
 
 ## Policy adapters and moving baselines
 
-Savings public document states are UPLOADED/REUPLOAD_REQUIRED; youth retains PASS/FAIL/NEEDS_REVIEW. UI contracts must map these without changing backend strings. SQLite document IDs can be reused after slot replacement/deletion. An unchanged ID is never proof that a timed-out request did not commit. A changed ID is not proof of the local file identity. Native reupload tests compare the stored PDF hash rather than requiring a new integer ID.
+Savings and youth public document states are both UPLOADED/REUPLOAD_REQUIRED (youth since 2026-12-16; `ApplicantDocStatus`). UPLOADED is neutral "업로드됨", never an approval. PASS/FAIL/NEEDS_REVIEW remain stored and officer-only. Applicants can preview and download (`DownloadLink`) their own files on the upload page and MyPage; no read value, detected type or officer-review notice is shown or sent. SQLite document IDs can be reused after slot replacement/deletion. An unchanged ID is never proof that a timed-out request did not commit. A changed ID is not proof of the local file identity. Native reupload tests compare the stored PDF hash rather than requiring a new integer ID.
 
 When a status recheck temporarily makes its card inert, a later confirmation dialog cannot rely on the current activeElement for focus return: specify the actual retry trigger explicitly. Test forward and reverse Tab, Escape and focus return after both successful and unsuccessful rechecks.
 

@@ -186,45 +186,30 @@ def list_consents(application_id: int) -> list[Consent]:
         )
 
 
-#: 신청자 화면에 보여줄 판독값. "내 서류를 제대로 읽었구나"를 확인하는 데 필요한 것만 둔다.
-#: 전입일·가구원수·건강보험료(배점·소득 판정 근거), 판독 검증 결과 같은 담당자용 값은
-#: 신청자 응답에 아예 싣지 않는다 — 화면에서 숨기는 것만으로는 개발자 도구에 그대로 보인다.
-#: 담당자 화면은 officer.py가 따로 만들므로 전부 보인다.
-APPLICANT_VISIBLE_FIELDS = ("발급일", "성명", "응시일", "결제금액", "동의여부", "서명잉크확인")
-
-
 def applicant_findings(findings: list[Any] | None) -> list[dict[str, Any]]:
-    """Hide review guidance for rejected documents; retain FAIL and reference findings."""
-    source = [finding for finding in (findings or []) if isinstance(finding, dict)]
-    has_failure = any(finding.get("severity", "FAIL") == "FAIL" for finding in source)
+    """Expose only confirmed failures with their repair guidance; never mutate evidence."""
     return [
         {
             key: finding[key]
             for key in ("code", "message", "how_to_fix", "link", "severity")
             if key in finding
         }
-        for finding in source
-        if not (has_failure and finding.get("severity") == "NEEDS_REVIEW")
+        for finding in (findings or [])
+        if isinstance(finding, dict) and finding.get("severity", "FAIL") == "FAIL"
     ]
 
 
 def document_dict(d: Document) -> dict[str, Any]:
-    """업로드 서류 한 건의 신청자 화면 표현. 점수와 담당자용 판독값은 들어가지 않는다."""
+    """업로드 서류 한 건의 신청자 화면 표현.
+
+    신청자는 자기 파일과 공개 상태(UPLOADED / REUPLOAD_REQUIRED), 확정 부적합의 재업로드 안내만 받는다.
+    담당자 확인 필요 여부, 자동 판독값, 판독한 서류 종류, 점수는 응답에 싣지 않는다 — 화면에서 숨기는 것만으로는
+    개발자 도구에 그대로 보인다. 담당자 화면은 officer.py가 따로 만들므로 전부 보인다.
+    """
     from engine_v2.pipeline.privacy import mask_data
 
-    findings = applicant_findings(d.findings_json)
-    nhis_subscriber_document = d.doc_type in {
-        "건강보험료납부확인서", "건강보험자격확인서",
-    } or d.expected_doc_type in {
-        "건강보험료납부확인서", "건강보험자격확인서",
-    }
-    visible_fields = set(APPLICANT_VISIBLE_FIELDS)
-    if d.doc_type == "4대보험가입내역확인서" or d.expected_doc_type == "4대보험가입내역확인서":
-        visible_fields.add("생년월일")
-    # Identity privacy depends on all original findings, including hidden reviews.
-    if any(isinstance(finding, dict) and finding.get("code") == "IDENTITY_MISMATCH"
-           for finding in (d.findings_json or [])):
-        visible_fields.difference_update({"성명", "생년월일"})
+    # 제출을 막는 조건(review.document_blockers)과 같은 기준이다.
+    rejected = d.stage1_status == "FAIL"
     from ..ocr.base import without_storage_paths
 
     # 11-28: 신청자에게 나가는 저장 값도 서버 저장 경로로 보이는 토막은 가린다(과거 행에 대한 방어, 값이 깨끗하면 그대로다).
@@ -236,18 +221,11 @@ def document_dict(d: Document) -> dict[str, Any]:
         # 신청자가 자기 서류를 다시 열어 보는 주소. 담당자 뷰어와 같은 인라인 스트리밍이다.
         "file_url": f"/api/files/{d.id}",
         "expected_doc_type": d.expected_doc_type,
-        "detected_doc_type": d.doc_type,
         "declared_issue_date": (
             d.declared_issue_date.isoformat() if d.declared_issue_date else None
         ),
-        "status": d.stage1_status,
-        "findings": findings,
-        "extracted": {
-            k: v
-            for k, v in ((d.ocr_json or {}).get("fields") or {}).items()
-            if k in visible_fields and not (nhis_subscriber_document and k == "성명")
-        },
-        # 판독 계층·엔진·대체 사유는 담당자 화면에만 싣는다 (계층 이름이 곧 외부 엔진 이름이다).
+        "status": "REUPLOAD_REQUIRED" if rejected else "UPLOADED",
+        "findings": applicant_findings(d.findings_json) if rejected else [],
         "page_index": d.page_index,
         "uploaded_at": d.uploaded_at.isoformat(timespec="seconds"),
     }))

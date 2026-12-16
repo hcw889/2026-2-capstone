@@ -59,6 +59,7 @@ from ..rules.required_docs import DocRequirement, upload_slots
 from ..rules.scoring import ScoreSheet, score_application
 from ..rules.subsidy import get_limit
 from .common import (
+    applicant_findings,
     checklist_for,
     document_dict,
     document_fact,
@@ -315,7 +316,7 @@ def _blockers(app: Application) -> list[dict[str, Any]]:
 
 
 def _warnings(app: Application, documents: list[Any]) -> list[str]:
-    """제출을 막지는 않지만 반드시 읽혀야 하는 경고."""
+    """제출을 막지는 않지만 반드시 읽혀야 하는 경고. 담당자 확인 대상과 판독값은 알리지 않는다."""
     supplement = supplement_for_application(app)
     notes: list[str] = []
     if not supplement["allowed"]:
@@ -327,27 +328,10 @@ def _warnings(app: Application, documents: list[Any]) -> list[str]:
         notes.append(
             f"서류 미비 시 {supplement['days']}일 내 보완 안내가 발송됩니다."
         )
-    if get_program(app.program_code).selection == "scored":
-        facts = build_facts(app.form1_json or {}, [document_fact(d) for d in documents])
-        if facts.household_size_form_mismatch:
-            notes.append("가구원 수는 건강보험 자격확인서 기준으로 판정합니다.")
-        elif facts.household_size_issue:
-            notes.append(facts.household_size_issue)
-    from ..receipt_review import RECEIPT_REVIEW_TIER
-    receipt_count = sum(1 for d in documents if (d.ocr_json or {}).get("tier") == RECEIPT_REVIEW_TIER)
-    if receipt_count:
-        notes.append(f"결제영수증 {receipt_count}건은 담당자 확인 대상입니다. 담당자가 원본과 신청 금액을 직접 확인합니다.")
-    review_count = sum(1 for d in documents if d.stage1_status == "NEEDS_REVIEW"
-                       and (d.ocr_json or {}).get("tier") != RECEIPT_REVIEW_TIER)
-    if review_count:
-        notes.append(
-            f"담당자 확인 예정 서류가 {review_count}건 있습니다. 제출은 가능하지만 담당자가 원본을 "
-            "직접 확인합니다. 더 선명한 파일이 있다면 교체하는 편이 안전합니다."
-        )
     unassigned = sum(1 for d in documents if d.slot_key == UNASSIGNED_SLOT)
     if unassigned:
         notes.append(
-            f"어느 서류인지 판별하지 못한 페이지가 {unassigned}건 있습니다. 필요 없는 "
+            f"서류 칸에 배정되지 않은 페이지가 {unassigned}건 있습니다. 필요 없는 "
             "페이지라면 삭제해 주세요."
         )
     return notes
@@ -457,8 +441,10 @@ def _supplement(
         doc = by_slot.get(req.slot_key)
         if doc is None and req.required:
             targets.append({"label": req.label, "reason": "아직 올리지 않았습니다."})
-        elif doc is not None and doc.stage1_status != "PASS":
-            reason = (doc.findings_json or [{}])[0].get("message", "확인이 필요합니다.")
+        elif doc is not None and doc.stage1_status == "FAIL":
+            # 담당자 확인 대상인지는 신청자에게 알리지 않는다. 확정 부적합의 사유만 싣는다.
+            reason = next((f["message"] for f in applicant_findings(doc.findings_json) if f.get("message")),
+                          "부적합 판정입니다.")
             targets.append({"label": req.label, "reason": reason})
 
     return {

@@ -126,7 +126,7 @@ def test_actual_synthetic_image_upload_and_final_check_show_both_failures(client
     aid = new_app(client)
     response, stored = upload(client, aid, path, "resident_abstract", filename="FAKE.png")
     failures = [f for f in response["findings"] if f["severity"] == "FAIL"]
-    assert response["status"] == "FAIL"
+    assert_upload_status(response, "FAIL")
     assert "MISSING_ADDRESS_DATES" in {f["code"] for f in failures}
     assert "LOW_IMAGE_QUALITY" not in {f["code"] for f in failures}
     final = client.get(f"/api/applications/{aid}/final-check").json()
@@ -148,6 +148,7 @@ def test_direct_text_layer_adapter_never_uses_synthetic_raster_dpi():
 # Preserve this module's original parser/policy predicate independently of D10-b.
 # The production-default hold is exercised in test_nonresident_text_pdf.
 from demo.backend.tests.text_pdf_hold import text_pdf_hold_off  # noqa: F401,E402
+from demo.backend.tests.test_portal_uploads import assert_upload_status
 import pytest as _d10b_pytest
 pytestmark = [*(globals().get("pytestmark", []) if isinstance(globals().get("pytestmark", []), list)
                else [globals()["pytestmark"]]), _d10b_pytest.mark.usefixtures("text_pdf_hold_off")]

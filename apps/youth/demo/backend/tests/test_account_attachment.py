@@ -69,7 +69,9 @@ def test_missing_account_fields_disappear_after_holder_and_real_attachment(clien
     assert response.status_code == 200, response.text
     uploaded = response.json()
     assert uploaded["slot_key"] == "bank_account"
-    assert uploaded["status"] == "NEEDS_REVIEW"
+    assert uploaded["status"] == "UPLOADED" and uploaded["findings"] == []
+    with models.get_session() as session:
+        assert session.get(models.Document, uploaded["document_id"]).stage1_status == "NEEDS_REVIEW"
     assert not ({"engine", "fallback_reason", "file_path"} & uploaded.keys())
     assert not ({"accountHolder", "bankbookFileName"} & targets(client, aid).keys())
     preview = client.get(uploaded["file_url"])

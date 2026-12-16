@@ -8,8 +8,8 @@ from demo.backend.main import app
 from demo.backend.tests.test_security_access import security
 
 PUBLIC_KEYS = {'document_version', 'document_id', 'slot_key', 'file_name', 'file_format', 'file_url',
-               'expected_doc_type', 'detected_doc_type', 'declared_issue_date',
-               'status', 'findings', 'extracted', 'page_index', 'uploaded_at'}
+               'expected_doc_type', 'declared_issue_date',
+               'status', 'findings', 'page_index', 'uploaded_at'}
 
 @pytest.mark.parametrize('state', ['PASS', 'FAIL', 'NEEDS_REVIEW', None])
 @pytest.mark.parametrize('program', ['job_package', 'double_savings', 'generic'])

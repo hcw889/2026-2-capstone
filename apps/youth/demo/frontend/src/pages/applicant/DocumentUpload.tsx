@@ -20,6 +20,7 @@ import {
   type DocRequirementRow,
   type UploadedDocument,
 } from '../../api.ts'
+import DownloadLink from '../../components/DownloadLink.tsx'
 import FilePreview from '../../components/ApplicantFilePreview.tsx'
 import { Skeleton, SkeletonCard, SkeletonLine } from '../../components/Skeleton.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
@@ -143,8 +144,7 @@ function DocumentResult({
   onRetry: () => void
 }) {
   const [viewing, setViewing] = useState(false)
-  const status = doc.status ?? 'NEEDS_REVIEW'
-  const extracted = Object.entries(doc.extracted)
+  const status = doc.status ?? 'UPLOADED'
   return (
     <div className={`dresult dresult--${status.toLowerCase()}`}>
       <div className="dresult__file">
@@ -153,26 +153,12 @@ function DocumentResult({
           <button type="button" className="dresult__name" onClick={() => setViewing(true)}>
             {doc.file_name}
           </button>
-          {extracted.length > 0 && (
-            <dl className="dextract">
-              {extracted.map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {/* 확인이 필요한 경우에만 판독된 서류 종류를 함께 보여준다 */}
-          {status !== 'PASS' && doc.detected_doc_type && (
-            <span className="dresult__detected">읽은 서류 종류: {doc.detected_doc_type}</span>
-          )}
-
         </div>
         <div className="dresult__actions">
           <button type="button" className="btn btn--small" onClick={() => setViewing(true)}>
             미리보기
           </button>
+          <DownloadLink url={doc.file_url} name={doc.file_name} />
           <button type="button" className="btn btn--small dresult__retry" onClick={onRetry}>
             다시 올리기
           </button>
@@ -187,7 +173,7 @@ function DocumentResult({
         />
       )}
 
-      {status !== 'PASS' && <p className="dresult__automatic">{status === 'FAIL' ? '자동 확인 결과입니다. 사유와 해결 방법을 확인한 뒤 다시 올려 주세요.' : '자동 확인 결과입니다. 담당자 확인이 필요한 서류입니다.'}</p>}
+      {status === 'REUPLOAD_REQUIRED' && <p className="dresult__automatic">자동 확인 결과입니다. 사유와 해결 방법을 확인한 뒤 다시 올려 주세요.</p>}
       {doc.findings.map((f) => (
         <div key={f.code} className="dfinding">
           <p className="dfinding__msg">{f.message}</p>
@@ -291,9 +277,9 @@ function SlotCard({
     const status = preparing ? 'checking' : job?.status ?? (item.documents.length ? 'complete' : problem ? 'failed' : '')
     if (status === previousStatus.current) return
     previousStatus.current = status
-    const text: Record<string, string> = { checking: '파일을 확인하고 있습니다.', queued: '대기 중입니다.', sending: '파일을 보내기 시작했습니다.', reading: '', failed: '파일을 올리지 못했습니다.', complete: '서류 자동 확인을 마쳤습니다.' }
+    const text: Record<string, string> = { checking: '파일을 확인하고 있습니다.', queued: '대기 중입니다.', sending: '파일을 보내기 시작했습니다.', reading: '', failed: '파일을 올리지 못했습니다.', complete: item.documents[0]?.status === 'REUPLOAD_REQUIRED' ? '다시 올려야 합니다. 안내를 확인해 주세요.' : '업로드됨' }
     setAnnouncement(`${item.label} ${status === 'checking' ? '파일을 확인하고 있습니다.' : text[status] ?? ''}`)
-  }, [preparing, job?.status, item.label, item.documents.length, problem])
+  }, [preparing, job?.status, item.label, item.documents, problem])
   useEffect(() => () => { if (preparing) URL.revokeObjectURL(preparing.url) }, [preparing])
   const doc = item.documents[0]
   const status = doc?.status ?? null
@@ -330,7 +316,7 @@ function SlotCard({
         </div>
         <div className="dslot__head-meta">
           {status ? (
-            <StatusBadge status={status} audience="applicant" />
+            <StatusBadge status={status} />
           ) : null}
           {!status && item.issuer_url && (
             <a className="dslot__issuer" href={item.issuer_url} target="_blank" rel="noreferrer">
@@ -621,8 +607,7 @@ export default function DocumentUpload({applicationId, onProgress, onPendingChan
             {checklist.unassigned.map((d) => (
               <li key={d.document_id}>
                 {d.file_name}
-                {d.page_index !== null && ` (${d.page_index + 1}쪽)`} —{' '}
-                {d.detected_doc_type ?? '서류 종류 미판별'}
+                {d.page_index !== null && ` (${d.page_index + 1}쪽)`}{' '}
                 <button
                   type="button"
                   className="btn btn--small"

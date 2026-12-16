@@ -136,13 +136,16 @@ def test_upload_read_decision(tmp: Path) -> None:
                     check(f"엔진 5년 판단 근거 {index}", history.get("coverage_basis"),
                           "history_rows" if old_loss else "undetermined")
                     check_true(f"피부양자를 현 직장 취득일로 오인하지 않음 {index}", "취득일" not in result.fields)
-                codes = [finding.get("code") for finding in body.get("findings", [])]
+                # 담당자 확인 사유는 신청자 응답에 없다. 저장된 사유에서 확인한다.
+                with models.get_session() as session:
+                    saved = session.get(models.Document, body["document_id"]).findings_json or []
+                codes = [finding.get("code") for finding in saved]
                 check(f"NHIS_HISTORY_PERIOD_MISSING {index}",
                       "NHIS_HISTORY_PERIOD_MISSING" in codes, False)
                 check(f"NHIS_HISTORY_PERIOD_UNREADABLE {index}",
                       "NHIS_HISTORY_PERIOD_UNREADABLE" in codes, not old_loss)
                 check_true(f"범위 불확실로 자동 FAIL하지 않음 {index}",
-                           not any(finding.get("severity") == "FAIL" for finding in body.get("findings", [])
+                           not any(finding.get("severity") == "FAIL" for finding in saved
                                    if finding.get("code", "").startswith("NHIS_HISTORY_PERIOD")))
 
         print("\n[2] 기존 JSON(엔진 불리언 없음) 하위 호환")

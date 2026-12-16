@@ -242,7 +242,7 @@ def test_real_upload(tmp: Path) -> None:
                 check("합성 서류의 부족한 이력·신청인 정보는 담당자 확인", decision.status, "NEEDS_REVIEW")
                 check_true("부족한 이력·신청인 정보를 채우지 않음", {"PAST_ADDRESS_OMISSION_SUSPECTED", "RESIDENT_APPLICANT_UNREADABLE"} <= set(decision.codes))
             body = response.json()
-            check("업로드 API도 기존 판정 적용", body.get("status"), "NEEDS_REVIEW")
+            check("신청자에게는 업로드됨만 표시", body.get("status"), "UPLOADED")
             texts = [response.text,
                      client.get(f"/api/applications/{app_id}/documents").text,
                      client.get(f"/api/applications/{app_id}/required-documents").text]
@@ -251,6 +251,7 @@ def test_real_upload(tmp: Path) -> None:
             rows = list_documents(app_id)
             check("저장한 합성 서류 한 건", len(rows), 1)
             if rows:
+                check("업로드 API도 기존 판정 적용", rows[0].stage1_status, "NEEDS_REVIEW")
                 officer = _document_view(rows[0], {"resident_abstract": "주민등록초본"})
                 check("담당자 실제 엔진", officer.get("ocr_engine"), "own")
 

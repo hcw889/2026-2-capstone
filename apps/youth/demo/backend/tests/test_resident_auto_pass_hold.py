@@ -163,14 +163,8 @@ def test_applicant_response_scope_is_unchanged(client, tmp_path):
     response, _ = _text_upload(client, tmp_path)
     public = common.document_dict(_stored(response))
     assert "detail" not in str(public) and "D10" not in str(public) and "글자층" not in str(public)
-    if hasattr(common, "REUPLOAD_CODES"):
-        # 두배적금 신청자 API: 확정 FAIL 재제출 코드만 싣는다(판정은 '업로드됨').
-        assert public["status"] == "UPLOADED" and public["findings"] == []
-    else:
-        # youth 신청자 API: 판정과 일반 안내 문구만(코드·문구·안내·링크·등급), 담당자 근거는 싣지 않는다.
-        assert public["status"] == "NEEDS_REVIEW"
-        assert [set(item) <= {"code", "message", "how_to_fix", "link", "severity"} for item in public["findings"]] == [True]
-        assert public["findings"][0]["message"] == "주민등록초본은 담당자가 원본을 직접 확인합니다."
+    # 두 신청자 API 모두 담당자 확인 대상인지 알리지 않는다. 확정 부적합의 사유만 싣는다(판정은 '업로드됨').
+    assert public["status"] == "UPLOADED" and public["findings"] == []
 
 
 def test_officer_sees_the_actual_reason():

@@ -95,22 +95,21 @@ def enrollment_pdf(tmp_path, name="FAKE-enrollment.pdf"):
 
 
 # (input, expected stored stage-1 status, expected codes, applicant status)
-# youth's applicant document status is the stored stage-1 status itself.
 TEXT_CASES = {
     "enrollment": (lambda p: text_pdf(p / "FAKE-a.pdf", ENROLLMENT), "NEEDS_REVIEW",
-                   [("UNKNOWN_DOCUMENT_TYPE", "NEEDS_REVIEW")], "NEEDS_REVIEW"),
+                   [("UNKNOWN_DOCUMENT_TYPE", "NEEDS_REVIEW")], "UPLOADED"),
     "register": (lambda p: text_pdf(p / "FAKE-b.pdf", REGISTER), "FAIL",
-                 [("WRONG_DOCUMENT_TYPE", "FAIL")], "FAIL"),
+                 [("WRONG_DOCUMENT_TYPE", "FAIL")], "REUPLOAD_REQUIRED"),
     "nhis_payment": (lambda p: text_pdf(p / "FAKE-c.pdf", NHIS_PAYMENT), "FAIL",
-                     [("WRONG_DOCUMENT_TYPE", "FAIL")], "FAIL"),
+                     [("WRONG_DOCUMENT_TYPE", "FAIL")], "REUPLOAD_REQUIRED"),
     "unrelated": (lambda p: text_pdf(p / "FAKE-d.pdf", UNRELATED), "NEEDS_REVIEW",
-                  [("UNKNOWN_DOCUMENT_TYPE", "NEEDS_REVIEW")], "NEEDS_REVIEW"),
+                  [("UNKNOWN_DOCUMENT_TYPE", "NEEDS_REVIEW")], "UPLOADED"),
     "blank": (lambda p: blank_pdf(p / "FAKE-e.pdf"), "NEEDS_REVIEW",
-              [("UNKNOWN_DOCUMENT_TYPE", "NEEDS_REVIEW")], "NEEDS_REVIEW"),
+              [("UNKNOWN_DOCUMENT_TYPE", "NEEDS_REVIEW")], "UPLOADED"),
     "uncertain_title": (lambda p: text_pdf(p / "FAKE-f.pdf", UNCERTAIN), "NEEDS_REVIEW",
-                        [("UNKNOWN_DOCUMENT_TYPE", "NEEDS_REVIEW")], "NEEDS_REVIEW"),
+                        [("UNKNOWN_DOCUMENT_TYPE", "NEEDS_REVIEW")], "UPLOADED"),
     "enrollment_then_register": (lambda p: text_pdf(p / "FAKE-g.pdf", ENROLLMENT, REGISTER), "FAIL",
-                                 [("WRONG_DOCUMENT_TYPE", "FAIL")], "FAIL"),
+                                 [("WRONG_DOCUMENT_TYPE", "FAIL")], "REUPLOAD_REQUIRED"),
 }
 
 
@@ -229,7 +228,7 @@ def test_mixed_enrollment_and_resident_pages(client, tmp_path, monkeypatch, orde
         # The 초본 keyword on other pages selects the resident reader, whose page-structure
         # validation then refuses to treat the foreign page as part of a complete 초본.
         assert ("PAGES_UNREADABLE", "NEEDS_REVIEW") in codes
-    assert body["status"] == "NEEDS_REVIEW"
+    assert body["status"] == "UPLOADED"
 
 
 @pytest.mark.usefixtures("resident_hold_off")
@@ -274,7 +273,7 @@ def test_concurrent_uploads_leave_one_self_consistent_slot_verdict(client, tmp_p
     assert len(rows) == 1
     # Replacement may reuse the deleted row id, so identify the stored upload by its file.
     survivor = next(kind for kind, path in files.items() if rows[0].file_path.endswith(path.name))
-    expected = {"register": ("FAIL", "FAIL"), "enrollment": ("NEEDS_REVIEW", "NEEDS_REVIEW")}[survivor]
+    expected = {"register": ("FAIL", "REUPLOAD_REQUIRED"), "enrollment": ("NEEDS_REVIEW", "UPLOADED")}[survivor]
     assert (rows[0].stage1_status, responses[survivor]["status"]) == expected
 
 

@@ -1,4 +1,4 @@
-"""Applicant-only projection preserves decisions, officer evidence and reference warnings."""
+"""Applicant-only projection shows confirmed failures only; decisions and officer evidence stay stored."""
 from copy import deepcopy
 from datetime import date
 
@@ -38,7 +38,7 @@ def row(findings, status="FAIL"):
 
 
 @pytest.mark.parametrize("status", ["FAIL", "NEEDS_REVIEW", "PASS"])
-def test_projection_uses_same_document_findings_not_status_or_code(status):
+def test_projection_shows_confirmed_failures_only_for_rejected_documents(status):
     source = [
         finding("MISSING_BILLING_MONTHS", "NEEDS_REVIEW"),
         finding("MISSING_BILLING_MONTHS"),
@@ -49,14 +49,15 @@ def test_projection_uses_same_document_findings_not_status_or_code(status):
     ]
     before = deepcopy(source)
     shown = common.document_dict(row(source, status))
-    assert [(f["code"], f["severity"]) for f in shown["findings"]] == [
-        ("MISSING_BILLING_MONTHS", "FAIL"), ("FAKE_REFERENCE", "INFO"),
-        ("LOW_IMAGE_QUALITY", "FAIL"), ("FAKE_OTHER_TIER", "WARNING"),
-    ]
-    assert shown["status"] == status
+    # 제출을 막는 부적합일 때만 사유를 싣는다. 확인필요·참고·적합은 모두 '업로드됨'으로만 보인다.
+    assert [(f["code"], f["severity"]) for f in shown["findings"]] == ([
+        ("MISSING_BILLING_MONTHS", "FAIL"), ("LOW_IMAGE_QUALITY", "FAIL"),
+    ] if status == "FAIL" else [])
+    assert shown["status"] == ("REUPLOAD_REQUIRED" if status == "FAIL" else "UPLOADED")
     assert all("detail" not in f for f in shown["findings"])
     assert source == before
-    shown["findings"][0]["message"] = "changed response"
+    if shown["findings"]:
+        shown["findings"][0]["message"] = "changed response"
     assert source == before
 
 
@@ -65,20 +66,25 @@ def test_empty_and_nonfinding_entries_retain_existing_ignored_behavior(source):
     assert common.applicant_findings(source) == []
 
 
-def test_historical_message_only_failure_hides_review_but_preserves_reference():
+def test_historical_message_only_failure_hides_review_and_reference():
     source = [{"message": "가짜 과거 확정 부적합"}, None,
               finding("LOW_OCR_CONFIDENCE", "NEEDS_REVIEW"), finding("FAKE_REFERENCE", "INFO")]
     shown = common.applicant_findings(source)
-    assert shown == [source[0], {k: v for k, v in source[-1].items() if k != "detail"}]
+    assert shown == [source[0]]
 
 
-def test_review_without_fail_and_other_documents_retain_existing_guidance():
+def test_review_document_is_indistinguishable_from_a_clean_upload():
     source = [finding("LOW_OCR_CONFIDENCE", "NEEDS_REVIEW"), finding("FAKE_REFERENCE", "INFO")]
     source[0]["how_to_fix"] = "이대로 제출해도 담당자가 확인합니다."
     review = row(source, "NEEDS_REVIEW")
     failed = row([finding("LOW_IMAGE_QUALITY")])
     assert len(common.document_dict(failed)["findings"]) == 1
-    assert common.document_dict(review)["findings"][0]["how_to_fix"] == source[0]["how_to_fix"]
+    shown = common.document_dict(review)
+    clean = common.document_dict(row([], "PASS"))
+    # 판본 값은 파일·행 내용에서 나오므로 비교에서 뺀다. 나머지는 적합 서류와 한 글자도 다르지 않다.
+    ignored = {"document_version", "file_url", "uploaded_at"}
+    assert {k: v for k, v in shown.items() if k not in ignored} == {k: v for k, v in clean.items() if k not in ignored}
+    assert set(shown) == set(clean)
     requirement = DocRequirement("work_proof", DocType.INSURANCE_4, "가짜 서류")
     assert document_blockers([requirement], [review]) == []
 
@@ -87,11 +93,11 @@ def test_hidden_identity_review_cannot_expose_original_name_or_birth():
     source = [finding("LOW_IMAGE_QUALITY"), finding("IDENTITY_MISMATCH", "NEEDS_REVIEW")]
     shown = common.document_dict(row(source))
     assert {f["code"] for f in shown["findings"]} == {"LOW_IMAGE_QUALITY"}
-    assert "성명" not in shown["extracted"] and "생년월일" not in shown["extracted"]
+    assert "extracted" not in shown and "가짜성명" not in repr(shown) and "1990-01-01" not in repr(shown)
 
 
 @pytest.mark.parametrize("failed", [False, True])
-def test_upload_list_final_and_officer_keep_reference_but_hide_only_review(
+def test_upload_list_and_final_hide_review_while_officer_keeps_everything(
     client, tmp_path, monkeypatch, failed,
 ):
     aid = new_app(client)
@@ -109,14 +115,15 @@ def test_upload_list_final_and_officer_keep_reference_but_hide_only_review(
                      fields={"발급일": "2026-03-03"}, issue_date=date(2026, 3, 3))
     monkeypatch.setattr(documents, "assess_upload", lambda *a, **kw: (read, result))
     response, _ = upload(client, aid, path, "resident_abstract", filename="FAKE.png")
-    expected = [(f.code, f.severity) for f in source if not (failed and f.severity == "NEEDS_REVIEW")]
+    expected = [(f.code, f.severity) for f in source if f.severity == "FAIL"]
+    public_status = "REUPLOAD_REQUIRED" if failed else "UPLOADED"
     assert [(f["code"], f["severity"]) for f in response["findings"]] == expected
-    assert response["status"] == result.status
+    assert response["status"] == public_status
     listed = client.get(f"/api/applications/{aid}/documents").json()
     assert listed[0]["findings"] == response["findings"]
     final = client.get(f"/api/applications/{aid}/final-check").json()
     assert final["documents"][0]["findings"] == response["findings"]
-    assert final["documents"][0]["status"] == result.status
+    assert final["documents"][0]["status"] == public_status
     doc_blockers = [b for b in final["blockers"] if b["kind"] == "document" and b["target"] == "resident_abstract"]
     assert bool(doc_blockers) is failed
     if failed:
@@ -127,8 +134,7 @@ def test_upload_list_final_and_officer_keep_reference_but_hide_only_review(
         assert submitted.status_code == 400
         assert all(f.message in submitted.json()["detail"] for f in source if f.severity == "FAIL")
     else:
-        assert response["findings"][0]["how_to_fix"] == source[0].how_to_fix
-        assert any("담당자 확인 예정 서류가 1건" in warning for warning in final["warnings"])
+        assert "담당자" not in repr(final["documents"]) and not any("담당자" in warning for warning in final["warnings"])
     with models.get_session() as session:
         stored = session.get(models.Document, response["document_id"])
         assert stored.findings_json == [f.as_dict() for f in source]

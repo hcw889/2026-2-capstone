@@ -35,19 +35,20 @@ def test_main_form_is_complete_with_unreadable_attachment_pages(client,tmp_path)
     assert read.fields["양식판독상태"]=="완전"
     assert json.loads(read.fields["추가첨부쪽"])==[2,3]
     data,stored=upload(client,new_app(client),path,"work_proof")
-    assert data["status"]=="PASS"
+    assert_upload_status(data, "PASS")
     assert stored["fields"]["추가첨부쪽"]==read.fields["추가첨부쪽"]
 
 
 def test_incomplete_main_form_remains_review(client,tmp_path):
     data,stored=upload(client,new_app(client),mixed_pdf(tmp_path,damage=True),"work_proof")
-    assert data["status"]=="NEEDS_REVIEW"
+    assert_upload_status(data, "NEEDS_REVIEW")
     assert stored["fields"]["양식판독상태"]=="불완전"
 
 
 # Preserve this module's original parser/policy predicate independently of D10-b.
 # The production-default hold is exercised in test_nonresident_text_pdf.
 from demo.backend.tests.text_pdf_hold import text_pdf_hold_off  # noqa: F401,E402
+from demo.backend.tests.test_portal_uploads import assert_upload_status
 import pytest as _d10b_pytest
 pytestmark = [*(globals().get("pytestmark", []) if isinstance(globals().get("pytestmark", []), list)
                else [globals()["pytestmark"]]), _d10b_pytest.mark.usefixtures("text_pdf_hold_off")]

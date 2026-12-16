@@ -4,6 +4,7 @@ from demo.backend import models
 from demo.backend.tests.test_portal_uploads import client
 from demo.backend.tests.test_interview_required_evidence import pdf
 from demo.backend.tests.run_p5_scenarios import create_job_application,S10_SELECTION,S10_UPLOADS
+from demo.backend.tests.test_portal_uploads import assert_upload_status
 
 
 def test_missing_interview_date_api_db_officer_and_whole_review(client,tmp_path,monkeypatch):
@@ -13,7 +14,7 @@ def test_missing_interview_date_api_db_officer_and_whole_review(client,tmp_path,
     path=pdf(tmp_path/'synthetic.pdf',['면접확인서','성명 김청년','생년월일 1999-04-10','회사명 온잇합성','발급일자 2026-11-22'])
     upload=client.post(f'/api/applications/{aid}/documents',data={'slot_key':'interview_1_confirmation'},files={'file':('synthetic.pdf',path.read_bytes(),'application/pdf')})
     assert upload.status_code==200,upload.text
-    assert upload.json()['status']=='NEEDS_REVIEW'
+    assert_upload_status(upload.json(),'NEEDS_REVIEW')
     did=upload.json()['document_id']
     with models.get_session() as s:
         row=s.get(models.Document,did)
@@ -50,7 +51,8 @@ def test_low_auxiliary_birth_cannot_erase_certain_issue_failure_in_upload_and_db
     monkeypatch.setattr(documents,'read_document',lambda *args:reading)
     path=pdf(tmp_path/'controlled.pdf',['SYNTHETIC controlled-recognition upload'])
     response=client.post(f'/api/applications/{aid}/documents',data={'slot_key':'interview_1_confirmation'},files={'file':('controlled.pdf',path.read_bytes(),'application/pdf')})
-    assert response.status_code==200 and response.json()['status']=='FAIL'
+    assert response.status_code==200
+    assert_upload_status(response.json(),'FAIL')
     with models.get_session() as session:
         row=session.get(models.Document,response.json()['document_id'])
         assert row.stage1_status=='FAIL' and row.ocr_json['confidence']==.1

@@ -56,7 +56,7 @@ def test_upload_persisted_results_responses_logs_and_birth(image, split, client,
     aid = new_app(client)
     response, saved = upload(client, aid, path, "nhis_acquisition_loss", filename="FAKE-safe-name.pdf")
     assert saved["fields"]["생년월일"] == "1990-01-01"
-    assert response["status"] == "PASS"
+    assert_upload_status(response, "PASS")
     direct = read_document(str(path))
     assert direct.fields["생년월일"] == "1990-01-01"
     with models.get_session() as session:
@@ -120,6 +120,7 @@ def test_officer_response_masks_legacy_review_payload_and_score(client):
 # Preserve this module's original parser/policy predicate independently of D10-b.
 # The production-default hold is exercised in test_nonresident_text_pdf.
 from demo.backend.tests.text_pdf_hold import text_pdf_hold_off  # noqa: F401,E402
+from demo.backend.tests.test_portal_uploads import assert_upload_status
 import pytest as _d10b_pytest
 pytestmark = [*(globals().get("pytestmark", []) if isinstance(globals().get("pytestmark", []), list)
                else [globals()["pytestmark"]]), _d10b_pytest.mark.usefixtures("text_pdf_hold_off")]
