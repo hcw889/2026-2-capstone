@@ -50,6 +50,8 @@ from ..rules.work_continuity import assess_work
 from ..rules.household import household_source_warning, missing_household_source, overlap_members, qualification_members
 from ..rules.doc_types import DocType
 from ..rules.supplement import TRIGGER_OFFICER, applicant_supplement_view
+from ..rules.resubmission import resubmission_window
+from ..review_revision import update_review
 from ..rules.criteria import for_application, read_criteria, supplement_for_application
 from ..rules.programs import DOUBLE_SAVINGS, JOB_PACKAGE, ProgramConfig, get_program
 from ..rules.self_check import item_numbers
@@ -495,6 +497,40 @@ def final_check(application_id: int) -> dict[str, Any]:
     }
 
 
+def resubmission_for(app: Application, review: Review | None = None) -> dict[str, Any]:
+    """신청 기간 안 서류 다시 올리기가 지금 열려 있는가(rules/resubmission.py). 업로드 경로와 마이페이지가 같이 쓴다."""
+    if review is None:
+        review = _load_review(app.id or 0)
+    return resubmission_window(app.program_code, app.status, review, current_intake())
+
+
+#: 다시 올리기로 다시 계산하는 칸. 담당자 판단·메모·보완 칸·신청 상태·제출 시각·서식 보관본은 쓰지 않는다.
+REJUDGED_FIELDS = (
+    "final_status", "stage1_status", "stage2_status", "score_json", "total_score", "tiebreak_json",
+    "review_payload_json",
+)
+
+
+def rejudge_submitted(application_id: int) -> None:
+    """제출 뒤 서류를 다시 올린 직후(같은 쓰기 트랜잭션 안) 신청 단위 판정을 같은 Review 행에서 다시 계산한다.
+
+    ``_run_review``로 값만 계산하고 새 행은 만들지 않는다. revision이 오르므로 담당자가 열어 둔 상세의 저장은
+    기존 CAS 규칙대로 409가 되어 새로 읽게 된다. 가구 중복 확인(``_link_overlapping_households``)도 제출 때처럼 새 서류로 다시
+    돌린다: 이 신청의 payload만 바꾸고 다른 신청·심사는 건드리지 않는다(spec review-integrity). 돌리지 않으면 제출 때 붙은
+    같은 가구 경고가 새 payload에서 사라진다.
+    """
+    app = load_application(application_id)
+    fresh = _run_review(app)
+    _link_overlapping_households(app, fresh)
+    with get_session() as session:
+        current = session.exec(select(Review).where(Review.application_id == application_id)).first()
+        if current is None:
+            raise HTTPException(409, "심사 기록이 없는 신청 건입니다.")
+        update_review(session, application_id, current.revision,
+                      **{field: getattr(fresh, field) for field in REJUDGED_FIELDS})
+        session.commit()
+
+
 def _run_review(app: Application) -> Review:
     """엔진 파이프라인 + 심사표 채점을 한 번에 돌리고 `Review` 행을 만든다."""
     program = get_program(app.program_code)
@@ -894,6 +930,8 @@ def status(application_id: int) -> dict[str, Any]:
         # 두배적금은 허용된 기준에서 담당자가 보완을 요청한 경우에만 기한을 안내한다.
         "first_come": _first_come(app, program),
         "supplement": _supplement(app, program, review),
+        # 신청 기간 안 서류 다시 올리기(묶음 A4). 열려 있는지와 마감 시각만 낸다.
+        "resubmission": resubmission_for(app, review),
         "subsidy": (
             subsidy_estimate(application_id) if program.has_subsidy_items else None
         ),

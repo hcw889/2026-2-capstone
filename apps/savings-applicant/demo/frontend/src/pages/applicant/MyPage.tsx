@@ -12,9 +12,12 @@
  * 단계 표식(.step-marker)과 항목 목록(.fact-list)의 모양은 신청 화면 틀(apply-flow.css)과 함께 쓴다.
  */
 
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 
-import { fetchStatus, submitSupplement, type ApplicationStatus, type SupplementInfo } from '../../api.ts'
+import {
+  ApiError, fetchChecklist, fetchStatus, submitSupplement, uploadDocumentWithProgress,
+  type ApplicationStatus, type DocRequirementRow, type SupplementInfo, type UploadedDocument,
+} from '../../api.ts'
 import DownloadLink from '../../components/DownloadLink.tsx'
 import FileLink from '../../components/FileLink.tsx'
 import Icon from '../../components/Icon.tsx'
@@ -24,7 +27,14 @@ import StatusBadge from '../../components/StatusBadge.tsx'
 import { Skeleton, SkeletonLine } from '../../components/Skeleton.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import { friendlyError } from '../../lib/error-copy.ts'
-import { formatDateTime } from '../../lib/format.ts'
+import { formatBytes, formatDateTime } from '../../lib/format.ts'
+import { DateTriple } from '../../forms/FormSheet.tsx'
+import { EMPTY_YMD, isCompleteYMD, ymdToISO, type YMD } from '../../forms/ymd.ts'
+import { REUPLOAD_GUIDANCE, reuploadFindings } from './reupload-guidance.ts'
+import {
+  REPLACE_WARNING, deadlineText, landedDocument, pickProblem, progressText, resubmissionOpen, resubmitSlots,
+  type SendPhase,
+} from './resubmit-model.ts'
 import './my-page.css'
 
 const LOAD_ERROR_COPY = '신청 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
@@ -88,6 +98,25 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
   }
 
   const draft = data?.status === 'draft'
+
+  // 신청 기간 안 다시 올리기(묶음 A4): 서버가 열어 줄 때만 칸 정보(발급일 입력 여부·이름)를 읽는다.
+  const canResubmit = resubmissionOpen(data?.resubmission)
+  const [slots, setSlots] = useState<Map<string, DocRequirementRow> | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [replaced, setReplaced] = useState<{ label: string; doc: UploadedDocument; recovered: boolean } | null>(null)
+  const replacedRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // 닫히면 칸 정보는 그대로 두고 쓰지 않는다(아래 canResubmit으로 거른다).
+    if (!canResubmit) return
+    let active = true
+    fetchChecklist(applicationId)
+      .then((checklist) => { if (active) setSlots(resubmitSlots(checklist.items)) })
+      .catch(() => { if (active) setSlots(new Map()) })
+    return () => { active = false }
+  }, [applicationId, canResubmit, attempt])
+  useEffect(() => {
+    if (replaced) replacedRef.current?.focus()
+  }, [replaced])
 
   return (
     <div className="mypage">
@@ -174,6 +203,28 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
 
           <section className="card mypage__section" aria-labelledby="mypage-docs-title">
             <h3 id="mypage-docs-title">{draft ? '올린 서류' : '제출한 서류'}</h3>
+            {canResubmit && (
+              <Notice tone="info" title="신청 기간 안에는 서류를 다시 올릴 수 있습니다.">
+                <p>{deadlineText(data.resubmission?.ends_at)} 다시 올린 서류가 최종 제출 서류가 되고, 이전 서류는 지워집니다.</p>
+              </Notice>
+            )}
+            {replaced && (
+              <div ref={replacedRef} tabIndex={-1} className="mypage__replaced" role="status">
+                <Notice tone={replaced.doc.status === 'REUPLOAD_REQUIRED' ? 'warning' : 'success'}
+                  title={replaced.recovered ? `${replaced.label} 칸에 새 서류가 저장되어 있습니다.` : `${replaced.label}을(를) 새 서류로 바꿨습니다.`}>
+                  {replaced.doc.status === 'REUPLOAD_REQUIRED' ? (
+                    <>
+                      <p>새 서류에서 확인이 필요한 부분이 있습니다. 서류를 확인해 다시 올려 주세요.</p>
+                      <ul>
+                        {reuploadFindings(replaced.doc.findings).map((finding) => (
+                          <li key={finding.code}>{REUPLOAD_GUIDANCE[finding.code]?.title ?? finding.message}</li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : <p>이 서류가 최종 제출 서류입니다.</p>}
+                </Notice>
+              </div>
+            )}
             {data.documents.length === 0 ? (
               <p className="mypage__empty">아직 올린 서류가 없습니다.</p>
             ) : (
@@ -183,13 +234,16 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
                     <th scope="col">파일</th>
                     <th scope="col">서류 종류</th>
                     <th scope="col">상태</th>
-                    <th scope="col">다운로드</th>
+                    <th scope="col">{canResubmit ? '내려받기·다시 올리기' : '다운로드'}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.documents.map((doc) => {
+                    const slot = canResubmit ? slots?.get(doc.slot_key) : undefined
+                    const label = slot?.label ?? doc.expected_doc_type ?? '서류'
                     return (
-                      <tr key={doc.document_id}>
+                      <Fragment key={doc.document_id}>
+                      <tr>
                         <td data-label="파일">
                           <FileLink url={doc.file_url} name={doc.file_name} format={doc.file_format} />
                         </td>
@@ -197,10 +251,32 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
                         <td data-label="상태">
                           <StatusBadge status={doc.status ?? 'UPLOADED'} />
                         </td>
-                        <td data-label="다운로드">
-                          <DownloadLink url={doc.file_url} name={doc.file_name} />
+                        <td data-label={canResubmit ? '관리' : '다운로드'}>
+                          <div className="mypage__doc-actions">
+                            <DownloadLink url={doc.file_url} name={doc.file_name} />
+                            {slot && (
+                              <button type="button" className="btn btn--small" aria-expanded={editing === doc.slot_key}
+                                aria-controls={`resubmit-${doc.slot_key}`} aria-label={`${label} 다시 올리기`}
+                                disabled={editing !== null && editing !== doc.slot_key}
+                                onClick={() => { setReplaced(null); setEditing(editing === doc.slot_key ? null : doc.slot_key) }}>
+                                <Icon name="upload" size={18} />
+                                다시 올리기
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
+                      {slot && editing === doc.slot_key && (
+                        <tr className="mypage__resubmit-row">
+                          <td colSpan={4}>
+                            <ResubmitForm applicationId={applicationId} item={slot} current={doc}
+                              onCancel={() => setEditing(null)}
+                              onClosed={() => { setEditing(null); retry() }}
+                              onDone={(saved, recovered) => { setEditing(null); setReplaced({ label, doc: saved, recovered }); retry() }} />
+                          </td>
+                        </tr>
+                      )}
+                      </Fragment>
                     )
                   })}
                 </tbody>
@@ -233,6 +309,124 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
           </section>
         </>
       )}
+    </div>
+  )
+}
+
+/**
+ * 제출한 서류 한 칸을 새 서류로 바꾼다(묶음 A4). 발급일 → 파일 고르기 → 바꾼다는 확인 → 올리기·판독 진행 → 결과.
+ * 업로드는 신청 화면과 같은 요청(`uploadDocumentWithProgress`)이고 서버도 같은 판정을 한다.
+ * 응답을 놓치면(시간 초과·통신 끊김) 그 칸의 서류 번호가 바뀌었는지 다시 읽어 저장 여부를 판단한다.
+ */
+function ResubmitForm({ applicationId, item, current, onCancel, onClosed, onDone }: {
+  applicationId: number
+  item: DocRequirementRow
+  current: UploadedDocument
+  onCancel: () => void
+  onClosed: () => void
+  /** `recovered`: 응답을 놓쳤지만 칸의 서류 번호가 바뀐 것을 확인했다(방금 고른 파일이라고 단정하지 않는다). */
+  onDone: (saved: UploadedDocument, recovered: boolean) => void
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const [declared, setDeclared] = useState<YMD>(EMPTY_YMD)
+  const [file, setFile] = useState<File | null>(null)
+  const [problem, setProblem] = useState('')
+  const [phase, setPhase] = useState<SendPhase | null>(null)
+  const [sent, setSent] = useState({ loaded: 0, total: 0 })
+  const [error, setError] = useState('')
+  useEffect(() => { heading.current?.focus() }, [])
+
+  const basisLabel = item.date_basis_label || '발급일'
+  const dateFilled = !!(declared.y && declared.m && declared.d)
+  const dateReady = !item.check_declared_date || isCompleteYMD(declared)
+  const dateError = item.check_declared_date && dateFilled && !isCompleteYMD(declared)
+    ? `${basisLabel}을 다시 확인해 주세요. 연도 네 자리와 달력에 있는 날짜를 입력해 주세요.` : ''
+  const busy = phase !== null
+  const formId = `resubmit-${item.slot_key}`
+
+  const send = async () => {
+    if (!file || !dateReady || busy) return
+    setError('')
+    setPhase('sending')
+    setSent({ loaded: 0, total: file.size })
+    try {
+      const saved = await uploadDocumentWithProgress(applicationId, item.slot_key, file,
+        item.check_declared_date ? ymdToISO(declared) : '', {
+          onProgress: (loaded, total) => setSent({ loaded, total }),
+          onSent: () => setPhase('reading'),
+        })
+      onDone(saved, false)
+    } catch (e) {
+      const missed = (e instanceof ApiError && e.status === 0) || (e instanceof DOMException && e.name === 'TimeoutError')
+      if (missed) {
+        try {
+          const landed = landedDocument(current.document_id, (await fetchStatus(applicationId)).documents, item.slot_key)
+          if (landed) { onDone(landed, true); return }
+        } catch { /* 다시 읽지 못하면 아래 안내로 다시 올리게 한다. */ }
+        setError('서버의 응답을 받지 못했습니다. 지금 서류는 그대로입니다. 다시 올려 주세요.')
+      } else if (e instanceof ApiError && e.status === 409) {
+        setError('신청 기간이 끝났거나 담당자 검토가 시작되어 서류를 바꿀 수 없습니다. 지금 서류가 그대로 제출됩니다.')
+        setPhase(null)
+        onClosed()
+        return
+      } else {
+        setError(friendlyError(e, '서류를 다시 올리지 못했습니다. 지금 서류는 그대로입니다. 잠시 후 다시 시도해 주세요.'))
+      }
+      setPhase(null)
+    }
+  }
+
+  return (
+    <div className="mypage__resubmit" id={formId}>
+      <h4 ref={heading} tabIndex={-1}>{item.label} 다시 올리기</h4>
+      <p className="mypage__resubmit-now">지금 서류: {current.file_name}</p>
+      {item.check_declared_date && (
+        <div className="field">
+          <span className="field__label">서류에 적힌 {basisLabel}</span>
+          <DateTriple variant="ui" value={declared} onChange={setDeclared} ariaPrefix={`${item.label} ${basisLabel}`}
+            idPrefix={`${formId}-date`} invalid={!!dateError} describedBy={dateError ? `${formId}-date-error` : undefined}
+            readOnly={busy} />
+          {dateError && <p className="field__error" id={`${formId}-date-error`}><Icon name="alertCircle" size={18} />{dateError}</p>}
+        </div>
+      )}
+      <input ref={input} type="file" hidden accept={item.accept.map((format) => `.${format}`).join(',')}
+        onChange={(event) => {
+          const picked = event.target.files?.[0] ?? null
+          event.target.value = ''
+          if (!picked) return
+          const reason = pickProblem(picked)
+          setProblem(reason)
+          setFile(reason ? null : picked)
+          setError('')
+        }} />
+      {!file ? (
+        <div className="mypage__resubmit-actions">
+          <button type="button" className="btn" disabled={!dateReady} onClick={() => input.current?.click()}>
+            <Icon name="upload" size={18} />
+            {dateReady ? '새 파일 선택' : `${basisLabel}을 먼저 입력해 주세요`}
+          </button>
+          <button type="button" className="btn btn--quiet" onClick={onCancel}>취소</button>
+        </div>
+      ) : (
+        <>
+          <p className="mypage__resubmit-file">새 파일: <strong>{file.name}</strong> ({formatBytes(file.size)})</p>
+          <Notice tone="warning">{REPLACE_WARNING}</Notice>
+          <div className="mypage__resubmit-actions">
+            <button type="button" className="btn btn--primary" disabled={busy || !dateReady} onClick={() => void send()}>
+              {busy ? '바꾸는 중…' : '이 파일로 바꾸기'}
+            </button>
+            <button type="button" className="btn" disabled={busy} onClick={() => input.current?.click()}>다른 파일 선택</button>
+            <button type="button" className="btn btn--quiet" disabled={busy} onClick={onCancel}>취소</button>
+          </div>
+        </>
+      )}
+      <p className="mypage__resubmit-progress" role="status" aria-live="polite">
+        {phase ? progressText(phase, sent.loaded, sent.total) : ''}
+      </p>
+      {problem && <Notice tone="danger" role="alert">{problem}</Notice>}
+      {error && <Notice tone="danger" role="alert">{error}</Notice>}
+      <small>PDF 권장 · JPG, PNG 가능. 올리면 신청할 때와 같은 방식으로 서류를 확인합니다.</small>
     </div>
   )
 }

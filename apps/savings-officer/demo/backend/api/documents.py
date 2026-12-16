@@ -36,6 +36,7 @@ from ..rules.doc_types import DocType
 from ..rules.criteria import for_application, read_criteria
 from ..rules.programs import get_program
 from .intake import public_period
+from .review import rejudge_submitted, resubmission_for
 from ..rules.required_docs import (
     ACCEPTED_FORMATS,
     WORK_CATEGORIES,
@@ -292,6 +293,19 @@ def _require_draft(application_id: int) -> Application:
     return app
 
 
+def _require_writable(application_id: int) -> Application:
+    """단일 칸 업로드 경로 전용. 작성 중이면 ``_require_draft``와 같다.
+
+    제출한 신청은 신청 기간 안 다시 올리기가 열려 있을 때만 통과한다(rules/resubmission.py: 켠 기간이 진행 중·제출 상태·
+    담당자 판단 전·보완 요청 없음). 삭제·병합 업로드·근로유형·서식·동의는 계속 ``_require_draft``다.
+    매번 지금 행을 다시 읽으므로 판독을 기다리는 사이 마감되거나 담당자가 판단하면 저장 직전 확인에서 409가 된다.
+    """
+    app = _load(application_id)
+    if app.status != STATUS_DRAFT and not resubmission_for(app)["open"]:
+        raise HTTPException(409, "제출한 신청서의 서류는 변경하거나 삭제할 수 없습니다.")
+    return app
+
+
 @serialized_application_write
 @transactional_write
 def _save_row(
@@ -307,7 +321,7 @@ def _save_row(
     page_index: int | None = None,
     source_file_path: str | None = None,
 ) -> Document:
-    _require_draft(app.id or 0)
+    _require_writable(app.id or 0)
     row = Document(
         application_id=app.id or 0,
         slot_key=slot_key,
@@ -333,7 +347,7 @@ def _save_row(
 @transactional_write
 def _refresh_nhis_identity(application_id: int, app: Application, checklist: list[DocRequirement]) -> None:
     """건강보험 납부·자격확인서는 짝 서류가 도착할 때마다 함께 다시 대조한다."""
-    _require_draft(application_id)
+    _require_writable(application_id)
     all_rows = _list_documents(application_id)
     for row, result in assess_nhis_identity(identity_of(app.identity_json), checklist, all_rows):
         with get_session() as session:
@@ -355,7 +369,7 @@ def _replace_existing(application_id: int, slot_key: str, *, keep: int | None = 
     업로드가 저장됐는지 판단하고 미리 본 파일을 문서 번호로 묶으므로, 교체된 서류는 반드시 새 번호여야 한다.
     시험: tests/test_upload_replacement_ids.py (CI 필수).
     """
-    _require_draft(application_id)
+    _require_writable(application_id)
     with get_session() as s:
         query = select(Document).where(Document.application_id == application_id).where(Document.slot_key == slot_key)
         if keep is not None:
@@ -400,7 +414,7 @@ async def upload_document(
     if req is None or not req.upload:
         raise HTTPException(400, f"업로드 대상이 아닌 슬롯입니다: {target_slot}")
 
-    _require_draft(application_id)
+    _require_writable(application_id)
     declared = _parse_date(declared_issue_date)
     # 11-28: 판독 자리를 먼저 잡는다. 판독 대기열이 가득하면 본문을 옮기거나 저장소에 쓰기 전에 503으로 거절한다.
     with ocr_gate.reserve() as reading:
@@ -425,7 +439,7 @@ async def _assess_and_save(
     staged = await _receive_upload(file)
     pending = None
     try:
-        _require_draft(application_id)
+        _require_writable(application_id)
         dest_dir = DOCUMENTS / app.application_no / req.slot_key / uuid4().hex
         name = _safe_name(file.filename or "upload")
         # 11-28: 저장소에 무엇이든 만들기 전에 저널 항목을 남긴다. 저장 전에 서버가 강제 종료되면 다음 기동이 이 항목을
@@ -482,7 +496,7 @@ async def _assess_and_save(
         )
 
         async with async_session_transaction():
-            current = _require_draft(application_id)
+            current = _require_writable(application_id)
             with get_session() as session:
                 current_items = [item.model_dump() for item in session.exec(
                     select(SubsidyItem).where(SubsidyItem.application_id == application_id)
@@ -490,7 +504,7 @@ async def _assess_and_save(
             if current.model_dump() != prepared_inputs or current_items != prepared_items:
                 raise HTTPException(409, "신청 내용이 바뀌었습니다. 서류를 다시 업로드해 주세요.")
             app = current
-            _require_draft(application_id)
+            _require_writable(application_id)
             # 새 행을 먼저 넣고 같은 칸의 이전 행을 지운다(교체된 서류가 이전 서류의 번호를 다시 받지 않게: _replace_existing).
             row = _save_row(
                 app,
@@ -508,6 +522,9 @@ async def _assess_and_save(
             ):
                 _refresh_nhis_identity(application_id, app, checklist)
                 row = next((d for d in _list_documents(application_id) if d.id == row.id), row)
+            if app.status != STATUS_DRAFT:
+                # 신청 기간 안 다시 올리기(묶음 A4): 새 서류가 최종 서류다. 같은 트랜잭션에서 신청 단위 판정을 다시 계산한다.
+                rejudge_submitted(application_id)
             response = _document_dict(row)
             # 커밋 직전의 마지막 일: 저널 항목을 없앤다. '항목이 남아 있다 = 행이 커밋된 적 없다'가 항상 참이 되게 한다
             # (커밋 뒤에 없애면, 그 사이에 죽은 업로드가 다른 서버 프로세스에서 교체된 뒤 복구가 이전 원본을 지울 수 있다).

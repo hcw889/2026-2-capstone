@@ -257,3 +257,62 @@
 .mypage__target input { width: 100%; min-width: 0; color: var(--color-text); }
 .mypage__supplement p { margin: 0; }
 .mypage__supplement > .btn { justify-self: start; }
+
+/* ── 신청 기간 안 서류 다시 올리기 (묶음 A4) ───────────────────────────── */
+/* 서류 줄 바로 아래에 펼친다. 표 칸 하나를 다 써서 좁은 화면에서도 같은 모양이다. */
+.mypage__docs .mypage__resubmit-row td { padding-top: 0; }
+
+.mypage__resubmit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-8);
+  background: var(--color-surface-subtle);
+}
+
+.mypage__resubmit > * { max-width: 100%; }
+.mypage__resubmit h4 { margin: 0; font-size: var(--fs-17); }
+.mypage__resubmit h4:focus { outline: none; }
+.mypage__resubmit p { margin: 0; }
+.mypage__resubmit .notice { width: 100%; }
+.mypage__resubmit small,
+.mypage__resubmit-now { color: var(--color-text-subtle); }
+.mypage__resubmit-file { overflow-wrap: anywhere; }
+.mypage__resubmit-progress:empty { display: none; }
+
+.mypage__resubmit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.mypage__replaced:focus { outline: none; }
+.mypage__replaced ul { margin: var(--sp-2) 0 0; padding-left: 1.2em; }
+
+@media (max-width: 600px) {
+  /* 펼친 칸에는 칸 이름을 붙이지 않는다. */
+  .mypage__docs .mypage__resubmit-row td { display: block; }
+  .mypage__docs .mypage__resubmit-row td::before { content: none; }
+  .mypage__resubmit { padding: var(--sp-3); }
+  .mypage__resubmit-actions .btn { flex: 1 1 auto; }
+}
+
+/* 내려받기와 다시 올리기를 한 칸에 둔다(좁은 표에서 다섯 칸이 넘치지 않게). 넓은 화면은 세로로, 좁은 화면은 가로로 쌓는다. */
+.mypage__doc-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.mypage__doc-actions .btn { white-space: nowrap; }
+
+@media (min-width: 601px) {
+  .mypage__docs td[data-label='파일'] { min-width: 8em; overflow-wrap: anywhere; }
+}
+
+@media (max-width: 600px) {
+  .mypage__doc-actions { flex-direction: row; flex-wrap: wrap; }
+}

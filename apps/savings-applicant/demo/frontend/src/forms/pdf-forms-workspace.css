@@ -927,11 +927,6 @@
 .pdf-form__text[readonly] { cursor: help; }
 .pdf-form__lock-tip { position: absolute; z-index: 9; width: max-content; max-width: 280px; padding: 4px 8px; border: 1px solid var(--color-border, #c9d1dc); border-radius: 4px; background: #fff; color: #1d2733; box-shadow: var(--shadow-1); line-height: 1.35; white-space: normal; pointer-events: none; }
 
-/* 편집 중인 서식의 필수 항목을 다 채웠을 때의 안내(form-progress.ts). 서식은 저절로 바뀌지 않는다. */
-.pdf-forms__complete { margin: var(--sp-3) var(--sp-5); }
-.pdf-forms__complete .notice__body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.pdf-forms__complete .notice__body p { margin: 0; }
-
 /*
  * 작성해야 하는 빈칸의 색. 크기와 위치는 그대로이고 색만 다르다.
  * 처음에는 차분한 파란 "작성할 칸" 표시이고, 저장이나 다음 단계를 시도한 뒤(.pdf-forms--show-errors)에만

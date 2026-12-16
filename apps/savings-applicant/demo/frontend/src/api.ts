@@ -231,6 +231,8 @@ export interface ApplicationStatus {
   progress: { label: string; state: 'done' | 'current' | 'todo' }[]
   result_notice: string
   supplement: SupplementInfo | null
+  /** 신청 기간 안 서류 다시 올리기(묶음 A4). 서버가 열어 줄 때만 `open`이 참이다. 예전 응답에는 없다. */
+  resubmission?: { open: boolean; ends_at: string | null } | null
   documents: UploadedDocument[]
   consents: {
     consent_type: string
@@ -431,20 +433,33 @@ export interface IdentityPayload {
   signature_kind: 'electronic' | 'uploaded'
 }
 
+/** 같은 사람의 신청이 이미 있어 그 신청으로 이었을 때(묶음 A3). 개인정보는 담지 않는다. */
+export interface ResumedApplication {
+  id: number
+  application_no: string
+  /** draft면 이어 쓰기, 그 밖(submitted·reviewing·decided)은 마이페이지 */
+  status: string
+}
+
+export interface IdentityResult {
+  identity: Identity
+  resumed: ResumedApplication | null
+}
+
 /** 본인인증 (데모). 실패 사유는 서버 문구 그대로 보여준다. */
-export async function verifyIdentity(id: number, body: IdentityPayload): Promise<Identity> {
+export async function verifyIdentity(id: number, body: IdentityPayload): Promise<IdentityResult> {
   const res = await request(`/api/applications/${id}/identity`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
   const data = (await res.json().catch(() => null)) as
-    | { identity?: Identity; detail?: unknown }
+    | { identity?: Identity; resumed?: ResumedApplication | null; detail?: unknown }
     | null
   if (!res.ok || !data?.identity) {
     throw apiError(res.status, data, '본인인증을 마치지 못했습니다. 입력한 내용을 확인한 뒤 다시 시도해 주세요.')
   }
-  return data.identity
+  return { identity: data.identity, resumed: data.resumed ?? null }
 }
 
 export const postSelfCheck = (id: number, answers: Record<string, string>) =>

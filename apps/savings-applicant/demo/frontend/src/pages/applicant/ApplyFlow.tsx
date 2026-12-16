@@ -16,6 +16,7 @@ import {
   type ApplicationRow,
   type ConsentPayload,
   type Identity,
+  type ResumedApplication,
   type Intake,
   type Program,
   type SubmitResult,
@@ -23,7 +24,7 @@ import {
 import Icon from '../../components/Icon.tsx'
 import SaveStatus, { type SavePhase } from '../../components/SaveStatus.tsx'
 import useSaveBeforeLeave from '../../hooks/useSaveBeforeLeave.ts'
-import { mutationError } from '../../lib/applicant-mutation.ts'
+import { httpStatus, mutationError } from '../../lib/applicant-mutation.ts'
 import Notice from '../../components/Notice.tsx'
 import PhoneLink from '../../components/PhoneLink.tsx'
 import Spinner from '../../components/Spinner.tsx'
@@ -44,7 +45,7 @@ import { savableEmail, withSavableEmail } from '../../forms/email.ts'
 import { EMPTY_FORM1, type Form1Value } from '../../forms/form1-model.ts'
 import { EMPTY_FORM5, SIGN_MODES, type Form5Value, type SignMode } from '../../forms/form5-model.ts'
 import type { SelfCheckAnswers } from '../../forms/form2-model.ts'
-import { ACTIVE_APPLICATION_KEY, currentApplicationGeneration, currentParams, routeUrl } from '../../navigation-url.ts'
+import { ACTIVE_APPLICATION_KEY, currentApplicationGeneration, currentParams, goToHome, routeUrl } from '../../navigation-url.ts'
 import './apply-flow.css'
 
 type Stage =
@@ -79,6 +80,16 @@ function savedPage(): { appId: number; stage: Stage; previous: Stage } | null {
   } catch {
     return null
   }
+}
+
+/** 같은 사람의 신청으로 이은 뒤(묶음 A3) 다시 그린 화면에서 한 번만 보일 안내. 값은 'draft' | 'submitted'뿐이다. */
+const RESUMED_NOTICE_KEY = 'applicant.resumedNotice'
+const RESUMED_COPY: Record<string, { stage: Stage; text: string }> = {
+  draft: { stage: 'forms', text: '작성 중이던 신청을 찾아 이어서 엽니다. 이제 이 기기에서 계속 작성할 수 있습니다.' },
+  submitted: { stage: 'mypage', text: '이미 제출한 신청이 있어 마이페이지를 엽니다.' },
+}
+function readResumedNotice(): { stage: Stage; text: string } | null {
+  try { return RESUMED_COPY[window.sessionStorage.getItem(RESUMED_NOTICE_KEY) ?? ''] ?? null } catch { return null }
 }
 
 type Step = { key: 'identity' | 'forms' | 'upload' | 'final'; label: string }
@@ -142,14 +153,25 @@ function createSavingsDraft() {
   return pendingDraft.request
 }
 
-export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: {
+export default function ApplyFlow({ headerHost, footerHost, onProgressChange, onRestart, onReopen }: {
   headerHost: HTMLElement | null
   /** 바닥글의 문의처 자리. App이 DOM 자리만 갖고, 내용은 ApplyFlow가 포털로 그린다. */
   footerHost?: HTMLElement | null
   /** 본인인증을 마쳤고 아직 제출하지 않은 신청이 있는지를 App에 알린다. */
   onProgressChange?: (hasProgress: boolean) => void
+  /** 새 신청으로 처음부터(머리줄 '처음으로'와 같다). 다른 기기가 이 신청을 이어 쓸 때 다시 본인 확인하는 데 쓴다. */
+  onRestart?: () => void
+  /** 진행 신청 번호와 주소를 바꾼 뒤 이 화면을 처음부터 다시 그린다(같은 사람의 신청으로 이을 때). */
+  onReopen?: () => void
 }) {
   const [initialPage] = useState(savedPage)
+  // 같은 사람의 신청으로 이은 직후에만 한 번 보인다. 다시 그린 첫 화면에서만 읽고 바로 지운다.
+  const [resumedNotice, setResumedNotice] = useState(readResumedNotice)
+  useEffect(() => {
+    try { window.sessionStorage.removeItem(RESUMED_NOTICE_KEY) } catch { /* 안내만 한 번 더 보일 수 있다. */ }
+  }, [])
+  // 다른 기기에서 같은 사람이 본인인증해 이 기기의 소유자 쿠키가 바뀌면 쓰기가 403이다.
+  const [ownershipLost, setOwnershipLost] = useState(false)
   const initialUrlWrite = useRef(true)
   const [restoring, setRestoring] = useState(true)
   const initialization = useRef<Promise<void> | null>(null)
@@ -369,7 +391,25 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
     }
   }, [stage, restoring, program, error])
 
-  const reportSaveError = (e: unknown) => setFormError(mutationError(e, SAVE_ERROR_COPY))
+  const reportSaveError = (e: unknown) => {
+    if (httpStatus(e) === 403) { setOwnershipLost(true); return }
+    setFormError(mutationError(e, SAVE_ERROR_COPY))
+  }
+  /** 같은 사람의 신청으로 잇는다: 진행 번호와 주소를 그 신청으로 바꾸고 화면을 처음부터 다시 그린다(서버 값으로 복원). */
+  const reopen = (resumed: ResumedApplication) => {
+    const draftResumed = resumed.status === 'draft'
+    try {
+      window.sessionStorage.setItem(ACTIVE_APPLICATION_KEY, String(resumed.id))
+      window.sessionStorage.setItem(RESUMED_NOTICE_KEY, draftResumed ? 'draft' : 'submitted')
+    } catch { /* 저장소를 못 쓰면 다시 그린 화면이 이 신청을 찾지 못한다. 아래에서 새로 읽는다. */ }
+    routeUrl(draftResumed ? '/apply/forms' : '/apply/mypage', draftResumed ? {} : { from: 'identity' }, true)
+    if (onReopen) onReopen()
+    else window.location.reload()
+  }
+  const restartIdentity = () => {
+    if (onRestart) onRestart()
+    else { goToHome(); window.location.reload() }
+  }
   /** 저장 요청을 한 줄로 세워 앞 요청이 끝난 뒤에 보낸다(같은 신청의 쓰기가 겹치지 않게). */
   const enqueue = (write: () => Promise<unknown>): Promise<void> => {
     // 부분 저장의 성공은 앞선 실패를 해제하지 않는다. 전체 flush에서 확인한다.
@@ -645,6 +685,18 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
       {!submittedDone && intake?.enabled && <IntakeNotice intake={intake} />}
       {!submittedDone && intakeFailed && <Notice tone="warning">현재 접수 상태를 다시 확인하고 있습니다.</Notice>}
       {stage !== 'forms' && navigation.error && <Notice tone="danger" role="alert">{navigation.error}</Notice>}
+      {resumedNotice && stage === resumedNotice.stage && (
+        <Notice tone="info" role="status">
+          <p>{resumedNotice.text}</p>
+          <button type="button" className="btn btn--small btn--quiet" onClick={() => setResumedNotice(null)}>안내 닫기</button>
+        </Notice>
+      )}
+      {ownershipLost && (
+        <Notice tone="warning" role="alert" title="다른 기기에서 이 신청을 이어 쓰고 있습니다.">
+          <p>이 기기에서 입력한 내용은 저장되지 않았습니다. 다시 본인 확인하면 이 기기에서 이어 쓸 수 있습니다.</p>
+          <button type="button" className="btn btn--small" onClick={restartIdentity}>다시 본인 확인</button>
+        </Notice>
+      )}
       <div className="flow__body" ref={body}>
         {/* ── 본인인증 (데모) ── */}
         {stage === 'identity' && (
@@ -663,7 +715,8 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange }: 
               }
             }}
             identity={identity}
-            onVerified={(verified, mobile, verifiedId) => {
+            onVerified={(verified, mobile, verifiedId, resumed) => {
+              if (resumed) { reopen(resumed); return }
               setIdentity(verified)
               const locked = lockIdentity({ ...form1, mobile }, verified)
               setForm1(locked)

@@ -34,7 +34,6 @@ import { EMPTY_FORM1, type Form1Value } from './form1-model.ts'
 import type { SelfCheckAnswers } from './form2-model.ts'
 import { EMPTY_FORM5, type Form5Value, type SignMode } from './form5-model.ts'
 import { isCompleteYMD } from './ymd.ts'
-import { formCompletion } from './form-progress.ts'
 import { lockReason } from './locked-field.ts'
 import SelfCheckWizard from './SelfCheckWizard.tsx'
 import { guardDialogTab } from '../lib/dialog-tab.ts'
@@ -804,7 +803,8 @@ export default function PdfFormsWorkspace({
     setPendingFormNo(null)
   }
 
-  // 필수 칸이 다 채워져도 서식을 저절로 바꾸지 않는다(form-progress.ts). 완료 안내와 '다음 서식으로' 버튼만 보인다.
+  // 필수 칸이 다 채워져도 서식을 저절로 바꾸지 않는다(12-16, A1). 한 글자면 채운 것으로 보므로 마지막 필수 칸(예금주)의
+  // 첫 글자에서 넘어가 나머지 입력이 사라졌다. 서식 이동은 신청자가 '다음으로'·서식 목록을 눌렀을 때만 일어난다.
 
   useEffect(() => {
     if (!lockHint) return
@@ -1083,9 +1083,6 @@ export default function PdfFormsWorkspace({
   const hasMissing = editing && (activeStatus?.remaining ?? 0) > 0
   const previousFormNo = active ? formNos[formNos.indexOf(active.formNo) - 1] : undefined
   const nextFormNo = active ? formNos[formNos.indexOf(active.formNo) + 1] : undefined
-  const completion = active && layouts[active.formNo]
-    ? formCompletion({ formNo: active.formNo, formNos, mode: active.mode, readOnly, paper: !!paperForms[active.formNo], remaining: missing(active.formNo).length })
-    : { kind: 'hidden' as const }
   const periodDateError = (value: Form1Value['transferIn']) => {
     if (!value.y || !value.m || !value.d) return ''
     if (!isCompleteYMD(value)) return '실제 달력에 있는 날짜를 입력해 주세요.'
@@ -1212,18 +1209,6 @@ export default function PdfFormsWorkspace({
             <p className="field__error" role="alert"><Icon name="alertCircle" size={18} />공고일({formatDate(program.announcement_date)}) 이후 날짜입니다. 기간 보기에 해당하는 칸이 없습니다.</p>
           )}
         </div>
-      )}
-      {completion.kind === 'complete' && (
-        <Notice tone="success" className="pdf-forms__complete" role="status" title="이 서식의 필수 항목을 모두 입력했습니다.">
-          <p>내용을 확인한 뒤 다음으로 넘어가 주세요. 고칠 곳이 있으면 이어서 고쳐도 됩니다.</p>
-          {completion.next
-            ? <button type="button" className="btn btn--primary" disabled={saving || continuing} onClick={() => void selectForm(completion.next as string)}>
-                다음 서식으로<Icon name="chevronRight" size={18} />
-              </button>
-            : <button type="button" className="btn btn--primary" disabled={saving || continuing} onClick={submitWorkspace}>
-                서류 제출 단계로<Icon name="chevronRight" size={18} />
-              </button>}
-        </Notice>
       )}
       {(previousFormNo || nextFormNo) && !readOnly && <div className="pdf-forms__form-navigation" aria-label="서식 이동">
         {previousFormNo && <button type="button" className="btn btn--small" disabled={saving || continuing} onClick={() => void selectForm(previousFormNo)}>
