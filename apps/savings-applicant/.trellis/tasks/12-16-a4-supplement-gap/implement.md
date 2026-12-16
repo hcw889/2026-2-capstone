@@ -8,5 +8,5 @@
 4. [x] FE `resubmit-model.ts` + 시험 → 커밋
 5. [x] FE 마이페이지 다시 올리기(안내, 칸별 펼침, 바꾸기 전 경고·확인, 진행률·결과) + `my-page.css` → 커밋
 6. [x] spec: 신청자 `applicant-ux-contract.md`, 백엔드 `applicant-submission.md`(I5 예외·재판정) → 커밋
-7. [~] 확인: BE 새 시험·관련 시험 Windows 통과(전체 실행은 main과 같은 Windows 전용 실패만), 브라우저(가상 신청 DS-2026-000001: 마이페이지 다시 올리기 → DB에서 새 서류·revision 확인), 375px. 남음: 담당자 화면 눈으로 확인, Linux CI
+7. [~] 확인: BE 새 시험·관련 시험 Windows 통과(전체 실행 실패는 main과 같은 Windows 환경 실패뿐 — 하나는 D: 드라이브 relpath 때문, main 비교본이 C:에 있어서 생긴 차이), 브라우저(가상 신청 DS-2026-000001: 마이페이지 다시 올리기 → DB에서 새 서류·revision 확인), 375px. 남음: 담당자 화면 눈으로 확인, Linux CI
 8. 되돌리기: 2번 커밋 직전. 데이터 변경 없음(새 칸 없음)
