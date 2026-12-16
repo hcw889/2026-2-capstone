@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/frontend/pdf-form-workspace.md", "reason": "자가진단 서식·flush 규칙"}
+{"file": ".trellis/spec/frontend/shared-design-rules.md", "reason": "공용 4파일·화면별 CSS"}
+{"file": ".trellis/spec/frontend/applicant-ux-contract.md", "reason": "신청자에게 보이지 않을 정보"}
