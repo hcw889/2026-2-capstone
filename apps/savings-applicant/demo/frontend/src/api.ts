@@ -231,6 +231,8 @@ export interface ApplicationStatus {
   progress: { label: string; state: 'done' | 'current' | 'todo' }[]
   result_notice: string
   supplement: SupplementInfo | null
+  /** 신청 기간 안 서류 다시 올리기(묶음 A4). 서버가 열어 줄 때만 `open`이 참이다. 예전 응답에는 없다. */
+  resubmission?: { open: boolean; ends_at: string | null } | null
   documents: UploadedDocument[]
   consents: {
     consent_type: string
