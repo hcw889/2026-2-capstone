@@ -653,6 +653,13 @@ OFFICER_SHEET_ALLOWLIST = {
     "frontend/src/pages/officer/SheetExportButton.tsx": "담당자 목록 화면의 '엑셀로 저장' 버튼(위 응답을 파일로 저장)",
 }
 
+#: 담당자 적립금 납입 확인 결과 표 저장(묶음 B4, 12-17 사용자 결정). 위 B3 목록과 같은 성격의 예외지만 B3 시험
+#: (test_officer_sheet_export)이 OFFICER_SHEET_ALLOWLIST를 두 파일로 고정하므로 따로 둔다. 서버(api/arrears.py)는
+#: 대조 응답에 xlsx 바이트를 실을 뿐 파일 응답 머리를 쓰지 않아 목록에 없다. 원본 서류는 담지 않는다.
+OFFICER_ARREARS_ALLOWLIST = {
+    "frontend/src/pages/officer/ArrearsSheetButton.tsx": "적립금 납입 확인 결과 표(xlsx)를 이 PC에 저장 — 원본 없음, 정한 열만(연락처·계좌번호 없음), 시군·도 역할",
+}
+
 FORBIDDEN_TOKENS = ("attachment", "download")
 CODE_SUFFIXES = (".py", ".ts", ".tsx", ".css")
 DOWNLOAD_API_SYMBOLS = {
@@ -671,7 +678,8 @@ def _scan(root: Path) -> list[str]:
         if any(part in {"node_modules", "__pycache__", "tests", "dist"} for part in path.parts):
             continue
         relative = path.relative_to(DEMO_ROOT).as_posix()
-        if relative in APPLICANT_FORM_FILE_ALLOWLIST or relative in OFFICER_SHEET_ALLOWLIST:
+        if relative in APPLICANT_FORM_FILE_ALLOWLIST or relative in OFFICER_SHEET_ALLOWLIST \
+                or relative in OFFICER_ARREARS_ALLOWLIST:
             continue
         text = path.read_text(encoding="utf-8").lower()
         for token in FORBIDDEN_TOKENS:

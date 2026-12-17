@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/backend/officer-sheet-export.md", "reason": "B3 xlsx 작성기·P4 허용 목록 방식을 그대로 따른다"}
+{"file": ".trellis/spec/backend/access-control.md", "reason": "담당자 경로 로그인·역할 범위"}
+{"file": ".trellis/spec/backend/ocr-execution.md", "reason": "업로드 파일은 작업 프로세스에서 연다(run_isolated_aside)"}

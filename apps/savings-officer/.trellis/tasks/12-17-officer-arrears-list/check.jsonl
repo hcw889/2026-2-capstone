@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/officer-sheet-export.md", "reason": "P4 [7] 소스 검사와 B3 허용 목록 단언이 그대로인지"}
+{"file": ".trellis/spec/backend/access-control.md", "reason": "새 경로 401·역할 403"}
