@@ -1072,3 +1072,45 @@ def test_partial_payment_may_only_retry_missing_months(monkeypatch, change):
     assert render_match._retry_nhis(text, None, first) is (second if change == "missing" else None)
     assert bool(calls) == (change in ("missing", "weak_second"))
     assert months[1] not in json.loads(first.fields["월별고지금액"])
+
+
+@pytest.mark.parametrize("difference", [
+    "note", "historical", "digit", "two_letters", "latest", "date", "ordinal",
+    "different_pixels", "page", "uncovered", "wrong_dpi",
+])
+def test_native_print_history_requires_identical_table_pixels(tmp_path, difference):
+    import pymupdf
+    from copy import deepcopy
+
+    path = tmp_path / "synthetic.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=200, height=300)
+        pix = pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 200, 300), False)
+        pix.clear_with(255)
+        pix.set_rect((20, 60, 120, 65), (0, 0, 0))
+        xref = page.insert_image(page.rect, pixmap=pix)
+        if difference == "different_pixels":
+            page.draw_rect((25, 60, 26, 61), color=(1, 1, 1))
+        doc.save(path)
+    image = SimpleNamespace(dpi=250 if difference == "wrong_dpi" else 130,
+                            pixel_size=(200, 300), image_xref=xref)
+    rows = [{"address": "가상동12", "notes": ["[이동]"], "no": n, "reported": "2000-01-01"}
+            for n in (1, 2)]
+    facts = (["synthetic"], [0, 0], rows)
+    seen = deepcopy(facts)
+    if difference == "note":
+        seen[2][1]["notes"] = ["[이등]"]
+    elif difference == "latest":
+        seen[2][1]["address"] = "가산동12"
+    else:
+        seen[2][0]["address"] = {"digit": "가상동11", "two_letters": "가산읍12"}.get(difference, "가산동12")
+    if difference == "date":
+        seen[2][0]["reported"] = "2000-01-02"
+    if difference == "ordinal":
+        seen[2][0]["no"] = 3
+    if difference == "page":
+        seen[1][0] = 1
+    word = SimpleNamespace(page=0, px=(20, 5 if difference == "uncovered" else 60, 120, 65))
+    ex = SimpleNamespace(history=[SimpleNamespace(page=0, words=[word]) for _ in rows])
+    assert render_match._same_print_history(path, [(image, None)], ex, ex, facts, seen) is (
+        difference in {"historical", "note"})

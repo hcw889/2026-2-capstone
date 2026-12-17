@@ -449,6 +449,64 @@ def _masked_comparison(path, ra, pages, first, original, facts):
         return other
 
 
+def _historical_typo(left, right):
+    """Only a single Hangul substitution in an address or a note may go to pixel comparison."""
+    def lines(row):
+        return [row["address"], *row["notes"]]
+
+    if {**left, "address": "", "notes": []} != {**right, "address": "", "notes": []}:
+        return False
+    a, b = lines(left), lines(right)
+    if len(a) != len(b) or any(len(x) != len(y) for x, y in zip(a, b)):
+        return False
+    diff = [i + j for x, y in zip(a, b) for i, j in zip(x, y) if i != j]
+    return len(diff) == 1 and bool(re.fullmatch("[가-힣]{2}", diff[0]))
+
+
+def _same_print_history(path, pages, original, other, facts, comparison):
+    """At native resolution, require identical RGB pixels across the entire affected rows.
+
+    Peripheral print marks can change OCR segmentation even with identical table pixels.
+    _print_scan and both independent _scan_facts checks must already have passed.
+    """
+    import pymupdf
+
+    rows, seen = facts[2], comparison[2]
+    if (facts[:2] != comparison[:2] or not rows or len(rows) != len(seen)
+            or rows[-1]["address"] != seen[-1]["address"] or not all(125 <= image.dpi <= 135 for image, _ in pages)):
+        return False
+    if len(rows) != len(original.history) or len(rows) != len(other.history):
+        return False
+    for left, right in zip(rows, seen):
+        if left != right and not _historical_typo(left, right):
+            return False
+    # Notes can precede the row they annotate or cross a page boundary.
+    # Compare the full table on every page, outside only the print marks.
+    with pymupdf.open(path) as doc:
+        for index, (image, _) in enumerate(pages):
+            w, h = image.pixel_size
+            top, bottom = int(h * .12) + 1, int(h * .87)
+            for ex in (original, other):
+                for row in ex.history:
+                    if row.page == index and (not row.words or any(
+                            w.page != index or not top <= w.px[1] < w.px[3] <= bottom
+                            for w in row.words)):
+                        return False
+            page = doc[index]
+            body = pymupdf.Pixmap(doc, image.image_xref)
+            if body.alpha or (body.width, body.height) != (w, h):
+                return False
+            if body.colorspace.name != "DeviceRGB":
+                body = pymupdf.Pixmap(pymupdf.csRGB, body)
+            full = page.get_pixmap(matrix=pymupdf.Matrix(w / page.rect.width, h / page.rect.height))
+            if (full.width, full.height, full.n) != (w, h, 3):
+                return False
+            band = slice(top * w * 3, bottom * w * 3)
+            if body.samples_mv[band] != full.samples_mv[band]:
+                return False
+    return True
+
+
 def corroborate_scan(first, path, pages, *, masked=False):
     """Compare embedded page bodies with a fresh render including the print marks."""
     date_check = (first.fields.get("판독검증실패") == "occurred_before_reported"
@@ -480,7 +538,8 @@ def corroborate_scan(first, path, pages, *, masked=False):
             if not _all_pages_read(first, visible):
                 raise _ResidentReview("전체 쪽을 다시 판독했는지")
             other, comparison = _scan_facts(ra, visible, first)
-            if facts != comparison:
+            if facts != comparison and not _same_print_history(
+                    path, pages, original, other, facts, comparison):
                 raise _ResidentReview("문서번호와 쪽별 주소이력이 두 판독에서 일치하는지")
         for a, b in zip(original.history, other.history):
             # Require a clear reading of each ordinal and date in addition

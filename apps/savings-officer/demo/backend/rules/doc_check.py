@@ -25,6 +25,7 @@ from .document_dates import DATE_FIELDS, document_date, requires_date, decision_
 from .doc_types import DocType
 from .identity import Identity, compare, nhis_subscriber_assessment, only_payment_amounts_failed
 from .ocr_trust import unverified_ocr
+from .verified_quality import verified_small_print
 from .months import format_month_ranges
 from .required_docs import DocRequirement
 from .scoring import ESTIMATE_LABEL
@@ -1320,6 +1321,7 @@ def finalize_image_quality(
             ocr.image_quality,
             classification_succeeded=ocr.detected_doc_type is not None,
             required_fields_readable=not required_fields_unreadable,
+            verified_small_print=verified_small_print(vars(ocr), file_format),
         )
         if quality_status != engine_models.Status.PASS and not specific_resolution:
             finding = _finding("LOW_IMAGE_QUALITY", "이미지가 흐리거나 작아 읽을 수 없습니다.", req)

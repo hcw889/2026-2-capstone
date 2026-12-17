@@ -249,6 +249,7 @@ def document_fact(d: Document) -> dict[str, Any]:
     from engine_v2.pipeline.privacy import mask_data
 
     from engine_v2.pipeline.text_layer_trust import source_reason
+    from ..rules.verified_quality import verified_small_print
     ocr = mask_data(d.ocr_json or {})
     issue_date = ocr.get("issue_date")
     parsed_issue = None
@@ -266,6 +267,7 @@ def document_fact(d: Document) -> dict[str, Any]:
         "expected_doc_type": d.expected_doc_type,
         "confidence": ocr.get("confidence"),
         "image_quality": ocr.get("image_quality"),
+        "verified_small_print": verified_small_print(ocr, d.file_format or ""),
         "has_signature": ocr.get("has_signature"),
         "issue_date": parsed_issue,
         "ocr_tier": ocr.get("tier"),

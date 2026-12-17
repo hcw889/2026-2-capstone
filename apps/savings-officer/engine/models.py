@@ -73,6 +73,7 @@ class Document:
     slot_key: Optional[str] = None  # Repeated document types retain their own policy/date basis.
     required_evidence_review: bool = False  # Review missing proof without weakening independently read FAIL.
     date_confidence: Optional[float] = None  # Selected observed day; never a replacement for global OCR trust.
+    verified_small_print: bool = False
 
 
 @dataclass

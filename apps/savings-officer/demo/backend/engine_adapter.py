@@ -255,6 +255,7 @@ def to_engine_documents(rows: list[dict[str, Any]], requirements=None) -> list:
                 ocr_confidence=confidence,
                 date_confidence=(decision_date_confidence(row.get("fields") or {}, req.date_basis, row.get("fallback_reason")) if req is not None else None),
                 image_quality_score=image_quality,
+                verified_small_print=quality_finding is None and row.get("verified_small_print") is True,
                 has_signature=row.get("has_signature"),
                 issue_date=issue_date,
                 slot_key=row.get("slot_key"),
