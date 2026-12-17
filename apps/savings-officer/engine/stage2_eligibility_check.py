@@ -25,7 +25,10 @@ def run_stage2(applicant: Applicant) -> StageResult:
     needs_review = False
 
     # 1) 거주지 요건
-    if applicant.residence_region not in config.TARGET_REGIONS:
+    if not applicant.residence_region.strip():
+        findings.append(Finding(ReasonCode.REGION_UNCONFIRMED, render(ReasonCode.REGION_UNCONFIRMED)))
+        needs_review = True
+    elif applicant.residence_region not in config.TARGET_REGIONS:
         findings.append(Finding(ReasonCode.NOT_TARGET_REGION,
                                  render(ReasonCode.NOT_TARGET_REGION)))
         hard_fail = True

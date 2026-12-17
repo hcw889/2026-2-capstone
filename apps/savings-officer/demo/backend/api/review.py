@@ -44,7 +44,7 @@ from ..models import (
     Review,
     get_session,
 )
-from ..rules.facts import build_facts, extract_region, parse_ymd
+from ..rules.facts import build_facts, eligibility_region, parse_ymd
 from ..rules.age_eligibility import assess_age
 from ..rules.work_continuity import assess_work
 from ..rules.household import household_source_warning, missing_household_source, overlap_members, qualification_members
@@ -573,8 +573,8 @@ def _run_review(app: Application) -> Review:
         application_no=app.application_no,
         name=str(form1.get("name") or ""),
         birth_date=facts.birth_date,
-        residence_region=extract_region(
-            str(form1.get("address") or ""), program.target_regions
+        residence_region=eligibility_region(
+            form1.get("address") or "", program.target_regions, rows
         ),
         program=program,
         # 소득요건이 없는 사업은 소득값을 넘기지 않는다. 엔진 2단계가 소득분위

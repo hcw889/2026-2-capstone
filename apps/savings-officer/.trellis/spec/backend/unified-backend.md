@@ -91,3 +91,9 @@ assert_upload_status(response, "FAIL")   # stored stage1_status plus the public 
 Wrong: starting the applicant repository's backend to demonstrate the linked flow.
 
 Correct: start this repository's backend on port 8000 and attach both frontends.
+
+### 2026-12-17 두배적금 거주지 판정
+
+- 심사 엔진은 서식1 주소의 앞쪽 행정구역을 읽는다. 도로명에 들어 있는 지명은 시군이나 관할 권한의 근거가 될 수 없다. 주소 원문은 사유 메시지에 포함하지 않는다.
+- 명시된 도외 주소는 부적합이다. 시군이 불분명하거나 신뢰할 수 있는 초본의 현재 시도와 충돌하면 REGION_UNCONFIRMED로 남기고 담당자 자격 항목에는 미확인 값을 쓴다. 별도의 확정 부적합은 그대로 유지한다.
+- 기존 신청의 판독과 심사 기록은 바꾸지 않는다. 현재 통합 개발 서버는 savings-officer가 두 화면을 모두 담당한다. savings-applicant의 보존용 백엔드는 실행하지 않는다.

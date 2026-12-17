@@ -49,7 +49,12 @@ def _page_bitmap_score(image, page) -> float | None:
     width_pt = math.hypot(*image["transform"][:2])
     if width_pt <= 0:
         return None
-    score = _dpi_band(image["width"] / (width_pt / 72))
+    # A4 at 150 dpi spans 1240.16 pixels. Account for rounding to an integer
+    # pixel only at the review boundary, never by rounding the whole DPI.
+    inches = width_pt / 72
+    score = _dpi_band(image["width"] / inches)
+    if score == .5 and image["width"] + .5 >= 150 * inches:
+        score = .7
     scale = sheet_scale(page.rect.width, page.rect.height)
     if 0 < scale < 1:
         fitted = _dpi_band(image["width"] / (width_pt * scale / 72))

@@ -251,3 +251,51 @@ def test_valid_conflict_is_not_replaced_by_text_layer(tmp_path, monkeypatch, bef
     ocr, verdict = _verdict(path, PROGRAM_CODES[0])
     assert verdict.status == "NEEDS_REVIEW"
     assert reason in ocr.quality_note and ocr.fallback_reason != RENDER_MATCH
+
+
+@pytest.mark.parametrize("retry,score,expected", [
+    ("보수외", .99, "보수외"), ("보수외", .72, "본수왼"), ("보수", .99, "본수왼"),
+    ("12345", .99, "본수왼"),
+])
+def test_scan_header_retry_only_replaces_confirmed_label(monkeypatch, retry, score, expected):
+    import cv2
+    import numpy as np
+    from demo.backend.rules.doc_types import DocType
+    from engine_v2.pipeline.ocr import own, OcrResult, OcrWord
+
+    png = cv2.imencode(".png", np.full((200, 300), 255, np.uint8))[1].tobytes()
+    page = SimpleNamespace(png=png, pixel_size=(300, 200))
+    words = [OcrWord("본수왼", .76, (30, 30, 100, 55)), OcrWord("소득월액", 1, (30, 55, 100, 81)),
+             OcrWord("123", .5, (30, 85, 100, 108)), OcrWord("본수왼", .5, (180, 30, 250, 55))]
+    monkeypatch.setattr(own, "sessions", lambda: (None, None, None))
+    monkeypatch.setattr(own, "recognize_line", lambda *args: (retry, score))
+    localocr._retry_scan_labels([(page, OcrResult("own", words))], DocType.NHIS_PAYMENT)
+    assert [w.text for w in words] == [expected, "소득월액", "123", "본수왼"]
+
+
+def test_issuer_crop_separates_stamp_and_date(monkeypatch):
+    import cv2
+    import numpy as np
+    from demo.backend.rules.doc_types import DocType
+    from engine_v2.pipeline.ocr import own, OcrResult, OcrWord
+    from engine_v2.extractors.nhis_forms import confirmation_issue_date
+
+    png = cv2.imencode(".png", np.full((1753, 1240), 255, np.uint8))[1].tobytes()
+    page = SimpleNamespace(png=png, pixel_size=(1240, 1753), page=0)
+    read = OcrResult("own", [OcrWord("위와 같이 확인합니다", .99, (434, 1129, 802, 1151)),
+                             OcrWord("2026 년03월 03일", .96, (528, 1174, 703, 1200)),
+                             OcrWord("국민건강보험공단이사장가상", .95, (445, 1189, 871, 1297))])
+    monkeypatch.setattr(own, "sessions", lambda: (None, None, None))
+    monkeypatch.setattr(own, "recognize_line", lambda *args: ("국민건강보험공단이사장", .99))
+    localocr._retry_scan_labels([(page, read)], DocType.NHIS_QUALIFICATION)
+    assert confirmation_issue_date(page, read)[0] == date(2026, 3, 3)
+
+
+def test_four_insurance_rows_must_precede_footer_without_bullet():
+    from engine_v2.extractors.insurance_4 import _portal_body, INSURANCE_NAMES
+    rows = [[SimpleNamespace(text=name, cy=35+i*4)] for i, name in enumerate(INSURANCE_NAMES)]
+    footer = [SimpleNamespace(text="위와 같이 국민연금 가입내역을 확인합니다.", cy=60)]
+    assert _portal_body(rows + [footer], 30) == rows
+    assert _portal_body(rows[:-1] + [footer], 30) == rows[:-1] + [footer]
+    ordinary = [SimpleNamespace(text="보험료 기준 변경", cy=60)]
+    assert _portal_body(rows + [ordinary], 30) == rows + [ordinary]
