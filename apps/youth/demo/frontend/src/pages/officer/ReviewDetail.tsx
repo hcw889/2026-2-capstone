@@ -28,7 +28,7 @@ import { dotClass } from './format.ts'
 import { SupplementRequestForm } from './SupplementRequest.tsx'
 import { useReviewDraft } from './useReviewDraft.ts'
 import ReviewSaveStatus from './ReviewSaveStatus.tsx'
-import { ocrFieldCaution, sourceReviewStatus, storedReviewStatus } from './ocr-field-caution.ts'
+import { ocrFieldCaution, ocrSourceNote, sourceReviewStatus, storedReviewStatus } from './ocr-field-caution.ts'
 import './ocr-field-caution.css'
 import { reviewSaveError } from './review-save.ts'
 import { fieldDisplay, primaryReason, reasonDisplay, stageLabel, type ReasonLike } from './reason-labels.ts'
@@ -414,8 +414,7 @@ function ReviewDetailContent({
                       <em> · {activeDoc.ocr_quality_note}</em>
                     )}
                     {activeDoc.ocr_fallback_reason && (
-                      <em>{activeDoc.ocr_fallback_reason === 'PDF_RENDER_MATCH_V1'
-                        ? ' (PDF 글자층과 화면 판독 일치)' : ` (대체 사유: ${activeDoc.ocr_fallback_reason})`}</em>
+                      <em> · {ocrSourceNote(activeDoc.ocr_fallback_reason) ?? activeDoc.ocr_fallback_reason}</em>
                     )}
                   </dd>
                 </>

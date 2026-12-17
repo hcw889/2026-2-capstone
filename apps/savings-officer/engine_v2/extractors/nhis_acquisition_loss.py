@@ -310,9 +310,14 @@ def _nhis_history(pages):
             dates = [w for w in row if common.DATE_RE.fullmatch(common.normalize_format_text(w.text))]
             geometry.append([w for w in row if w in dates or not any(
                 w.x0 < d.x0 < w.x1 for d in dates)])
+        # On a single current row the numeral and category can almost touch.
+        # Use the narrower observed gap only for four distinct clear cells.
+        single = (ocr_page and len(geometry) == 2 and marker_rows == [1] and len(geometry[0]) == 4
+                  and squash(geometry[0][0].text) == "1"
+                  and all(w.conf >= .85 for w in geometry[0]))
         boundaries = nhis_forms.table_columns(
             [hit[0][1] if len(hit) == 1 else [] for hit in hits], geometry, optional_columns=(2, 4),
-            minimum_gap_ratio=.5 if ocr_page else 1.0)
+            minimum_gap_ratio=.25 if single else .5 if ocr_page else 1.0)
         if boundaries is None:
             row_cells_read = False
             continue

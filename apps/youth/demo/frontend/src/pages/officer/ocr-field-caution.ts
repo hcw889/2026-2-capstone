@@ -32,3 +32,11 @@ export function storedReviewStatus<T extends string | null>(
 ): T | 'NEEDS_REVIEW' {
   return status === 'PASS' && evidenceReviewRequired ? 'NEEDS_REVIEW' : status
 }
+
+/** Describe an exact source marker without implying authenticity or approval. */
+export function ocrSourceNote(reason: string | null | undefined): string | null {
+  if (reason === 'RESIDENT_PRINT_SCAN_MATCH_V1') return '초본 본문과 PDF 전체 화면에서 읽은 신청인, 발급일, 쪽번호와 주소이력이 일치합니다.'
+  if (reason === 'PDF_RENDER_MATCH_V1') return 'PDF 글자층과 화면에서 읽은 심사 항목이 일치합니다.'
+  if (reason === 'PDF_RASTER_ONLY') return '글자층이 없는 PDF로, 이미지에서 내용을 읽었습니다.'
+  return null
+}

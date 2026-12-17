@@ -13,6 +13,7 @@ AUTO_PASS_HOLD = True
 REASON = "PDF_TEXT_UNVERIFIED"
 RASTER_ONLY = "PDF_RASTER_ONLY"
 RENDER_MATCH = "PDF_RENDER_MATCH_V1"
+SCAN_MATCH = "RESIDENT_PRINT_SCAN_MATCH_V1"
 
 
 def render_matched(tier, engine, reason):
@@ -54,7 +55,7 @@ def mark_text_pdf(result, file_path):
     A failed check is unverified too. Missing paths are measurement/test callers;
     real uploads always read an existing staged file.
     """
-    if (not AUTO_PASS_HOLD or result.tier == "fixture" or result.confidence < .85
+    if (not AUTO_PASS_HOLD or result.tier == "fixture" or (result.confidence < .85 and result.engine != "own")
             or render_matched(result.tier, result.engine, result.fallback_reason)
             or str(result.detected_doc_type) == "주민등록초본"
             or Path(file_path).suffix.lower() != ".pdf" or not Path(file_path).is_file()):

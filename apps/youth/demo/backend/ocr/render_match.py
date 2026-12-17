@@ -177,6 +177,105 @@ def _resident(text, path, pages):
     return result
 
 
+def _print_scan(path, pages):
+    """A4 print scans only. Reject mixed content, reused bodies and overlays in the table."""
+    import pymupdf
+    from engine_v2.pipeline.preprocess import AuxRole
+
+    if not 2 <= len(pages) <= 6 or len({p.image_xref for p, _ in pages}) != len(pages):
+        return False
+    with pymupdf.open(path) as doc:
+        if len(doc) != len(pages):
+            return False
+        for index, (image, read) in enumerate(pages):
+            page = doc[index]
+            width, height = page.rect.width, page.rect.height
+            if (image.source != PageSource.EMBEDDED or read.engine != "own" or read.error
+                    or image.page != index or not image.image_xref or not 245 <= image.dpi <= 255
+                    or not 590 <= width <= 600 or not 837 <= height <= 847
+                    or page.rotation or page.cropbox != page.mediabox or page.first_annot
+                    or {kind for kind, *_ in page.get_bboxlog()} != {"fill-image"}
+                    or sorted(a.role.value for a in image.aux) != sorted(
+                        [AuxRole.FOOTER_STRIP.value, AuxRole.CORNER_MARK.value])):
+                return False
+            pictures = page.get_image_info(xrefs=True)
+            if len(pictures) != 3:
+                return False
+            for picture in pictures:
+                x, y, right, bottom = picture["bbox"]
+                if picture["xref"] == image.image_xref:
+                    if max(abs(x), abs(y), abs(width-right), abs(height-bottom)) > 1:
+                        return False
+                elif not (y >= height * .87 or (x >= width * .82 and bottom <= height * .12)):
+                    return False
+    return True
+
+
+def _scan_facts(ra, pages, first):
+    from engine_v2.pipeline.layout import group_lines, line_text, normalize, squash
+
+    ex = _resident_read(ra, pages)
+    _check_resident(ex, first, first.issue_date)
+    if (not all(ex.page_markers) or ex.history_end != "BLANK_MARKER"
+            or ex.history_end_page != len(pages) or ex.history_table_issues or ex.history_empty_page
+            or {e.page for e in ex.history} != set(range(len(pages)))
+            or any(not e.effective or not e.sido or not e.no for e in ex.history)
+            or localocr._number_column_ordinals(pages, ra) != set(range(1, ex.history[-1].no + 1))
+            or localocr._identity_source_confidence(ex, pages, only_keys=_RESIDENT_KEYS) < MIN_CONFIDENCE):
+        raise _ResidentReview("주소이력 순번과 날짜를")
+    numbers = []
+    for page, read in pages:
+        lines = group_lines(normalize(read.words, page.page, page.pixel_size))
+        numbers.append(ra._parse_header(lines)["doc_no"])
+    # The last row must be followed immediately by a standalone terminal line.
+    # A surviving marker across a missing row is insufficient evidence.
+    last = ex.history[-1]
+    ends = [line for line in lines if ra._HISTORY_END_MARKER.fullmatch(squash(line_text(line)))]
+    if (len(ends) != 1 or min(w.conf for w in ends[0]) < MIN_CONFIDENCE
+            or not 0 < ends[0][0].cy - max(w.cy for w in last.words if w.x0 < ra.COL_REPORT_X[1]) < 3.5):
+        raise _ResidentReview("마지막 주소이력과 끝 표시를")
+    return ex, (numbers, [e.page for e in ex.history], _values(ex.fields["address_history"].value))
+
+
+def corroborate_scan(first, path, pages):
+    """Compare embedded page bodies with a fresh render including the print marks."""
+    if (path.suffix.lower() != ".pdf" or not _complete(first)
+            or first.fields.get("주소이력불확실사유") != "SCAN_UNVERIFIED"):
+        return first
+    try:
+        from engine_v2.extractors import resident_abstract as ra
+        from engine_v2.schemas.models import DocType as Type
+        from engine_v2.pipeline.text_layer_trust import SCAN_MATCH
+        if not _print_scan(path, pages):
+            return first
+        original, facts = _scan_facts(ra, pages, first)
+        visible = localocr.rendered_ocr_pages(path, "own", dpi=250)
+        if not _all_pages_read(first, visible):
+            return first
+        other, comparison = _scan_facts(ra, visible, first)
+        if facts != comparison:
+            return first
+        for a, b in zip(original.history, other.history):
+            # Require a clear reading of each ordinal and date in addition
+            # to exact agreement of both complete address histories.
+            clear = [w for row in (a, b) for w in row.words if MIN_CONFIDENCE <= w.conf <= 1]
+            if not any(w.x0 < ra.COL_NO_MAX_X and ra.ordinal_text(w) == str(a.no) for w in clear):
+                return first
+            for (left, right), value in ((ra.COL_REPORT_X, a.reported), (ra.COL_OCCUR_X, a.occurred)):
+                if value and not any(left <= w.x0 < right and ra._history_date(w.text) == value for w in clear):
+                    return first
+        result = localocr._from_resident(original, pages, ra, Type, DocType.RESIDENT_ABSTRACT,
+                                         scan_matched=True)
+        if not _complete(result) or result.fields.get("주소이력상태"):
+            return first
+        result.engine = "own"
+        result.fallback_reason = SCAN_MATCH
+        return result
+    except Exception:
+        # Failure to collect additional evidence must retain the guarded read.
+        return first
+
+
 def _read_clip(page, clip):
     import numpy as np
     import pymupdf
@@ -329,6 +428,150 @@ def _all_pages_read(text, pages):
                 for i, (p, r) in enumerate(pages)))
 
 
+def _nhis_print(path, kind):
+    """One bounded second read of a watermarked single-page NHIS print."""
+    import cv2
+    import numpy as np
+    from engine_v2.pipeline.ocr import run_ocr
+
+    with localocr.render_pages(path) as (images, loaders):
+        if len(images) != 1:
+            return []
+        png, size = loaders[0]()
+        if size[0] * size[1] > 12_000_000:
+            return []
+        image = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+        # Light background patterns generate spurious table rows. Keep the
+        # original render for corroboration and never edit the uploaded file.
+        payment = kind == DocType.NHIS_PAYMENT
+        image[np.min(image, axis=2) > (155 if payment else 165)] = 255
+        if not payment:
+            # The red issuer seal overlaps the organization label only.
+            seal = image[int(size[1] * .76):int(size[1] * .85), int(size[0] * .6):]
+            seal[seal[:, :, 2].astype("int16") - seal[:, :, 0] > 40] = 255
+        read = run_ocr("own", cv2.imencode(".png", image)[1].tobytes(), size)
+        return [(images[0], read)]
+
+
+def _annual_table(pages, *, visible):
+    """Bound the legacy 12-month, eight-column form, including its zero placeholders."""
+    from engine_v2.extractors import nhis_common as common
+    from engine_v2.pipeline.layout import line_text, squash
+
+    lines = common.page_lines(*pages[0])
+    starts = [i for i, row in enumerate(lines) if squash(row[0].text) in ("1월", "01월")]
+    if len(starts) != 1:
+        return None
+    start = starts[0]
+    header = squash("".join(line_text(row) for row in lines[:start]))
+    if (header.count("보수외") < 4 or header.count("소득월액") < 4 or
+            not all(key in header for key in ("고지금액", "납부금액", "월별", "사업장명칭", "납부자번호"))):
+        return None
+    body = lines[start:start + 14]
+    if len(body) != 14 or sum(squash(row[0].text) == "합계" for row in lines) != 1:
+        return None
+    values, zeros = [], set()
+    for i, row in enumerate(body, 1):
+        key = squash(row[0].text)
+        labels = {f"{i}월", f"{i:02d}월"} if i <= 12 else {"연말정산" if i == 13 else "합계"}
+        if (key not in labels or len(row) != (5 if i == 13 else 9)
+                or not MIN_CONFIDENCE <= row[0].conf <= 1):
+            return None
+        amounts = []
+        for w in row[1:]:
+            token = squash(w.text)
+            # An OCR O is a possible zero only when the other read has a
+            # literal zero in that exact cell and every column balances.
+            if visible and token in ("O", "o"):
+                zeros.add(w.px)
+                token = "0"
+            if (not re.fullmatch(r"0|[1-9]\d{0,2}(?:,\d{3})*|[1-9]\d*", token)
+                    or token != "0" and not MIN_CONFIDENCE <= w.conf <= 1):
+                return None
+            amounts.append(int(token.replace(",", "")))
+        if i == 13:
+            if any(amounts):
+                return None
+        else:
+            values.append(amounts)
+    if any(sum(col[:-1]) != col[-1] for col in zip(*values)):
+        return None
+    return values, zeros
+
+
+def _legacy_payment_match(text, path, pages):
+    """Compare the entire calendar and the independently extracted eligibility fields."""
+    from engine_v2.extractors import payment_completeness, payment_paging, payment_period
+
+    layers = localocr._text_layer_pages(path)
+    printed = _annual_table(layers, visible=False)
+    visible = _annual_table(pages, visible=True)
+    if not printed or not visible or printed[0] != visible[0]:
+        return None
+    # Zero recognition on the visible copy has now been independently checked.
+    table, zeros = visible
+    for w in pages[0][1].words:
+        if w.text in ("O", "o") and w.bbox_px in zeros:
+            w.text = "0"
+    result = localocr.LocalOcr()._from_ocr_pages(pages, [pages[0][0]], path, "own", retry=False)
+    if (not _complete(result) or result.detected_doc_type != text.detected_doc_type
+            or result.issue_date != text.issue_date or not result.fields.get("성명")):
+        return None
+    left, right = _facts(text.fields), _facts(result.fields)
+    for data in (left, right):
+        paging = data[payment_paging.FIELD]
+        scores = paging.pop("marker_confidences")
+        if (paging["status"] != "READABLE" or paging["markers"] != [[1, 1]]
+                or len(scores) != 1 or not MIN_CONFIDENCE <= scores[0] <= 1
+                or data[payment_period.FIELD]["status"] != "READABLE"):
+            return None
+        proof = data[payment_completeness.FIELD]
+        # Sum-row visibility is established by the complete cell comparison.
+        # The duplicated snapshot uses the extractor's optional column names.
+        proof.pop("printed_total_observed")
+        proof.pop("financial_fields")
+        if not proof["arithmetic_complete"] or not proof["issue_information_read"]:
+            return None
+        # Some PDF writers split the 보수외 heading. Its optional amounts
+        # can be absent from the extraction only for an all-zero column.
+        if not any(row[2] for row in table):
+            if str(data.pop("보수외소득월액_건강", "0")) != "0" or any(
+                    str(v) != "0" for v in data.pop("월별보수외소득월액_건강", {}).values()):
+                return None
+    if left != right:
+        return None
+    return result
+
+
+def _retry_nhis(text, path, original):
+    if (text.page_count != 1 or text.detected_doc_type not in
+            (DocType.NHIS_PAYMENT, DocType.NHIS_ACQUISITION_LOSS, DocType.NHIS_QUALIFICATION)):
+        return None
+    # A conflicting complete read is never an invitation to try again.
+    if original and original.fields.get("양식판독상태") == "완전":
+        return None
+    if (not original or original.detected_doc_type != text.detected_doc_type
+            or original.fields.get("열람용표시") or original.is_screen_capture or original.is_encrypted
+            or original.issue_date and original.issue_date != text.issue_date
+            or any(original.fields.get(k) and original.fields[k] != text.fields.get(k)
+                   for k in ("성명", "생년월일", "발급일", "월별고지금액", "취득일", "가구원목록", "가구원수"))):
+        return None
+    pages = _nhis_print(path, text.detected_doc_type)
+    if not _all_pages_read(text, pages):
+        return None
+    if text.detected_doc_type == DocType.NHIS_PAYMENT:
+        if "양식판독상태" in text.fields:
+            return None
+        _reread_cells(path, pages, text.detected_doc_type)
+        return _legacy_payment_match(text, path, pages)
+    result = localocr.LocalOcr()._from_ocr_pages(pages, [pages[0][0]], path, "own", retry=False)
+    if (_complete(result) and result.detected_doc_type == text.detected_doc_type
+            and result.issue_date == text.issue_date and result.fields.get("성명")
+            and result.fields.get("양식판독상태") == "완전" and _facts(text.fields) == _facts(result.fields)):
+        return result
+    return None
+
+
 def _match_form(text, path):
     pages = localocr.rendered_ocr_pages(path, "own")
     if not _all_pages_read(text, pages):
@@ -340,7 +583,7 @@ def _match_form(text, path):
             or not result.fields.get("성명")
             or (text.detected_doc_type in _FORMS and result.fields.get("양식판독상태") != "완전")
             or _facts(text.fields) != _facts(result.fields)):
-        return None
+        return _retry_nhis(text, path, result)
     return result
 
 

@@ -206,6 +206,31 @@ def _household(lines, *, ocr_page=False):
     return rows, marker_ok, bool(rows) and all(row.complete for row in rows)
 
 
+def _government_number(lines):
+    """Government24 prints a document confirmation number instead of 통보번호."""
+    from .nhis_payment_gov import DOCUMENT_NUMBER
+    hits = forms.label_hits(lines, ("문서확인번호",))
+    if len(hits) != 1:
+        return None
+    words = hits[0][1]
+    candidates = [row for row in lines if any(w is words[0] for w in row)]
+    if len(candidates) != 1 or words[0].cy > 12:
+        return None
+    row = [w for w in candidates[0] if w.x0 >= words[0].x0]
+    value = common.normalize_format_text(squash(line_text(row))).partition("문서확인번호")[2].lstrip(":：")
+    return value if DOCUMENT_NUMBER.fullmatch(value) and all(w.conf >= .85 for w in row) else None
+
+
+def _government_single_page(pages, lines):
+    if len(pages) != 1:
+        return False
+    # A print timestamp uses slashes too. Exclude complete dates only.
+    margins = [re.sub(r"(?<!\d)\d{4}/\d{1,2}/\d{1,2}(?!\d)", "", line_text(row))
+               for row in lines if row[0].cy <= 10 or row[0].cy >= 90]
+    tokens = [squash(s) for s in margins if re.search(r"\d\s*[/／]|[/／]\s*\d", s)]
+    return not tokens or len(tokens) == 1 and re.fullmatch(r"1[/／]1(?:쪽)?", tokens[0]) is not None
+
+
 def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None) -> QualificationResult:
     del today
     # OCR text ordering uses pixel buckets; reconstruct comparison text from
@@ -213,13 +238,18 @@ def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None)
     text = " ".join(line_text(row) for page, ocr in pages for row in common.page_lines(page, ocr))
     flat = squash(text)
     detected = DocType.NHIS_QUALIFICATION if "건강보험자격확인" in flat else DocType.UNKNOWN
-    recognized = (is_notification(text) and "통보번호" in flat and "가입자" in flat and
-                  "자격확인내역" in flat and "문서확인번호" not in flat)
+    lines = common.page_lines(*pages[0]) if len(pages) == 1 else []
+    gov = ("문서확인번호" in flat and "통보번호" not in flat and
+           all(key in flat for key in ("건강보험자격확인(통보)서", "증번호", "가입자", "사업장관리번호",
+                                       "자격확인요청일", "자격확인내역")))
+    recognized = gov or (is_notification(text) and "통보번호" in flat and "가입자" in flat and
+                         "자격확인내역" in flat and "문서확인번호" not in flat)
+    single = _government_single_page(pages, lines) if gov else forms.single_page(pages)
     checks = [common.Validation("document_type", detected == DocType.NHIS_QUALIFICATION),
               common.Validation("form_recognized", recognized),
-              common.Validation("nhis_single_page", forms.single_page(pages))]
+              common.Validation("nhis_single_page", single)]
     result = QualificationResult(detected, .95 if detected != DocType.UNKNOWN else .2, {}, checks,
-                                 form_kind="nhis" if recognized else "unknown")
+                                 form_kind="government_qualification" if gov else "nhis" if recognized else "unknown")
     if not pages:
         result.fields["사업장관리번호_상태"] = common.make_field(
             "못 읽음", "못 읽음", [], {}, .4, {})
@@ -243,7 +273,9 @@ def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None)
             result.diagnostics[label] = f"{label} 값 셀을 읽지 못함"
     notices = _labeled_value(lines, "통보번호")
     numbers = [NOTICE_RE.fullmatch(value) for value, _ in notices]
-    if len(numbers) == 1 and numbers[0]:
+    if gov:
+        result.document_number = _government_number(lines)
+    elif len(numbers) == 1 and numbers[0]:
         result.document_number = numbers[0].group()
     checks.append(common.Validation("notice_number_read", result.document_number is not None))
     requests = _labeled_value(lines, "자격확인요청일")

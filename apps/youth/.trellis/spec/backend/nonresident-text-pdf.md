@@ -13,7 +13,7 @@ from local own OCR clears only the source hold. For all other reads, a bounded c
 PDF `PDF_TEXT_UNVERIFIED`; inspection failure is unverified too. Only a completed
 text-free inspection records `PDF_RASTER_ONLY`. The source marker check itself adds no rasterization or
 ONNX inference. Existing resource limits and isolated-reader deadlines still apply.
-Low-confidence unread results already request review and do not need another scan.
+Local own OCR records raster-only provenance even at low confidence. This does not clear a confidence hold.
 
 The document-rule wrapper preserves existing FAIL, raw fields, boxes and confidence.
 Other real text-bearing PDF results request original review. FixtureOcr is exempt
