@@ -309,6 +309,37 @@ def _note_cells(doc, pages, ra):
     return verified
 
 
+def _section_breaks(path, original, visible):
+    """Cross-check a misread military section heading before ending an address table."""
+    import pymupdf
+    from engine_v2.extractors import nhis_common
+    from engine_v2.pipeline.layout import squash
+
+    checked = list(visible)
+    for (image, read), (full, other) in zip(original, visible):
+        lines = nhis_common.page_lines(image, read)
+        headers = [line[0] for line in lines if 40 <= line[0].cy < 77.5 and line[0].x0 < 12
+                   and squash(line[0].text) == "병역" and line[0].conf >= MIN_CONFIDENCE]
+        if len(headers) != 1:
+            continue
+        header = headers[0]
+        target = nhis_common.page_lines(full, other)
+        hits = [line[0] for line in target if abs(line[0].cy - header.cy) < .7
+                and abs(line[0].x0 - header.x0) < 1 and re.fullmatch("[가-힣]{2}", squash(line[0].text))]
+        if len(hits) != 1 or hits[0].text == "병역":
+            continue
+        with pymupdf.open(path) as doc:
+            clip = pymupdf.Rect(header.px) / (image.dpi / 72)
+            for padding in (0, 1, 2):
+                label, score = _read_clip(doc[image.page], clip + (-padding, -padding, padding, padding))
+                if squash(label) == "병역" and score >= MIN_CONFIDENCE:
+                    words = [replace(w, text=label, confidence=score) if w.bbox_px == hits[0].px else w
+                             for w in other.words]
+                    checked[image.page] = (full, replace(other, words=words))
+                    break
+    return checked
+
+
 def _scan_facts(ra, pages, first, *, masked=False):
     from engine_v2.pipeline.layout import group_lines, line_text, normalize, squash
 
@@ -537,6 +568,7 @@ def corroborate_scan(first, path, pages, *, masked=False):
                 visible = localocr.rendered_ocr_pages(path, "own", dpi=300 if applicant < MIN_CONFIDENCE else 250)
             if not _all_pages_read(first, visible):
                 raise _ResidentReview("전체 쪽을 다시 판독했는지")
+            visible = _section_breaks(path, pages, visible)
             other, comparison = _scan_facts(ra, visible, first)
             if facts != comparison and not _same_print_history(
                     path, pages, original, other, facts, comparison):
@@ -766,13 +798,92 @@ def _embedded_payment_page(path, pages):
                                  for kind, box in page.get_bboxlog())
 
 
-def _nhis_print(path, kind):
+def _margin_only(page):
+    """Allow short numeric print marks above the form, never data in the body."""
+    words = page.get_text("words")
+    return (bool(words) and sum(len(w[4]) for w in words) <= 12
+            and all(w[3] <= page.rect.height * .07 and not re.search("[가-힣A-Za-z]", w[4])
+                    for w in words))
+
+
+def vector_insurance(path, initial):
+    """Only a sparse single-sheet vector print can take this bounded OCR retry."""
+    import pymupdf
+    from engine_v2.extractors import insurance_4
+    from engine_v2.pipeline.layout import normalize
+
+    if (len(initial) != 1 or initial[0][0].source != PageSource.RENDER
+            or initial[0][1].engine != "own" or initial[0][1].error):
+        return None
+    with pymupdf.open(path) as doc:
+        if len(doc) != 1 or doc.needs_pass:
+            return None
+        page = doc[0]
+        if not _margin_only(page):
+            return None
+        if (page.rotation or page.first_widget or page.first_annot
+                or sum(k == "fill-path" for k, _ in page.get_bboxlog()) < 10):
+            return None
+        if localocr._page_draw_kinds(path) != [{"fill-path", "stroke-path", "fill-text", "fill-image"}]:
+            return None
+        pages = _nhis_print(path, DocType.INSURANCE_4)
+        if not pages:
+            return None
+        image, read = pages[0]
+        if read.error or read.engine != "own":
+            return None
+        # Only the masked suffix may vary. Verify all visible digits on
+        # their original crop, including the century marker.
+        _, _, birth, words = insurance_4._portal_identity(normalize(read.words, 0, image.pixel_size))
+        if not birth and len(words) == 1:
+            w = words[0]
+            value = w.text.strip()
+            if (MIN_CONFIDENCE <= w.conf <= 1 and re.fullmatch(r"\d{6}-[1-8]\D{6}", value)
+                    and sum(c in "*＊●•○◦∙·xX×✱✳Ｘ" for c in value[8:]) >= 5
+                    and not re.search("[A-WYZa-wyz가-힣]", value[8:])):
+                token, score = _read_clip(page, pymupdf.Rect(w.px) / (image.dpi / 72))
+                if MIN_CONFIDENCE <= score <= 1 and re.fullmatch(re.escape(value[:8]) + r"\D{6}", token):
+                    for word in read.words:
+                        if word.bbox_px == w.px:
+                            word.text = value[:8] + "******"
+    result = localocr.LocalOcr()._from_ocr_pages(pages, [image], path, "own", retry=False)
+    if not result or result.detected_doc_type != DocType.INSURANCE_4:
+        return None
+    complete = _complete(result) and result.fields.get("양식판독상태") == "완전"
+    result.fallback_reason = "RENDER_RETRY:TEXT_RECLASS_DISCARD"
+    if not complete:
+        return result
+    secondary = _nhis_print(path, DocType.INSURANCE_4, dpi=250)
+    if not _all_pages_read(result, secondary):
+        return result
+    second, tokens = secondary[0]
+    _, _, _, cells = insurance_4._portal_identity(normalize(tokens.words, 0, second.pixel_size))
+    if (len(words) != 1 or len(cells) != 1 or not re.fullmatch(r"\d{6}-[1-8]\D{6}", cells[0].text)
+            or cells[0].text[:8] != words[0].text[:8]):
+        return result
+    check = localocr.LocalOcr()._from_ocr_pages(secondary, [second], path, "own", retry=False)
+    if (not check or check.detected_doc_type != result.detected_doc_type
+            or set(check.fields.get("판독검증실패", "").split(", ")) - {"", "생년월일_required", "생년월일_consistent"}
+            or check.issue_date != result.issue_date or check.fields.get("열람용표시")):
+        return result
+    # Compare all enrollment rows, dates and workplace identifiers across
+    # both renders. Only masking glyphs and diagnostic counters may differ.
+    left, right = _facts(result.fields), _facts(check.fields)
+    for key in ("생년월일", "양식판독상태", "판독검증", "판독검증실패", "판독경고"):
+        left.pop(key, None)
+        right.pop(key, None)
+    if left == right and not localocr.unshown_text_pages(path):
+        result.fallback_reason = RENDER_MATCH
+    return result
+
+
+def _nhis_print(path, kind, *, dpi=300):
     """One bounded second read of a watermarked NHIS print."""
     import cv2
     import numpy as np
     from engine_v2.pipeline.ocr import run_ocr
 
-    with localocr.render_pages(path) as (images, loaders):
+    with localocr.render_pages(path, dpi=dpi) as (images, loaders):
         if len(images) != 1 and not (kind == DocType.NHIS_ACQUISITION_LOSS and 2 <= len(images) <= 4):
             return []
         results = []
@@ -1210,9 +1321,16 @@ def _scan_acquisition_agrees(original, cleaned, issue_date):
             or not a.history or len(a.history) != len(b.history)):
         return False
     for x, y in zip(a.history, b.history):
-        if (x.number, x.category, x.employer, x.acquired, x.lost) != (
-                y.number, y.category, y.employer, y.acquired, y.lost):
+        if (x.number, x.category, x.acquired, x.lost) != (y.number, y.category, y.acquired, y.lost):
             return False
+        if x.employer != y.employer:
+            # A completed historical job may have detached watermark
+            # fragments after the exact employer name. Never trim current jobs.
+            tail = x.employer.removeprefix(y.employer).split()
+            if (not x.lost or not y.employer or not x.employer.startswith(y.employer + " ")
+                    or not 1 <= len(tail) <= 2 or any(len(t) > 3 or re.search("[가-힣0-9]", t)
+                    or not any(w.text == t and w.conf < MIN_CONFIDENCE for w in x.words) for t in tail)):
+                return False
     lines = nhis_common.page_lines(*original[0])
     return _printed_issue_agrees(lines, issue_date)
 
@@ -1237,6 +1355,24 @@ def _qualification_agrees(original, cleaned, path, issue_date):
     from engine_v2.pipeline.layout import line_text, squash
 
     a, b = (qual.extract(pages) for pages in (original, cleaned))
+    if not a.structure_complete and b.structure_complete and len(a.members) >= len(b.members):
+        # An isolated, weak token on a pale watermark is not a member.
+        # Reparse the original without only those boxes proven free of ink.
+        image, read = original[0]
+        stray = [w for m in a.members for w in m.words
+                 if len(w.text.strip()) == 1 and 0 <= w.conf < MIN_CONFIDENCE]
+        if 1 <= len(stray) <= 6 and image.dpi == localocr.RENDER_RETRY_DPI:
+            with pymupdf.open(path) as doc:
+                page = doc[0]
+                blank = set()
+                for w in stray:
+                    clip = pymupdf.Rect(w.px) / (image.dpi / 72)
+                    if (page.rect.contains(clip) and 0 < clip.get_area() <= 500
+                            and min(page.get_pixmap(clip=clip, dpi=image.dpi, colorspace=pymupdf.csGRAY).samples) > 180):
+                        blank.add(tuple(w.px))
+                if blank:
+                    words = [w for w in read.words if tuple(w.bbox_px) not in blank]
+                    a = qual.extract([(image, replace(read, words=words))])
     if (not a.document_number or a.document_number != b.document_number or a.form_kind != b.form_kind
             or not b.structure_complete or not a.members or len(a.members) != len(b.members)
             or a.request_date != b.request_date or a.valid_until != b.valid_until):
@@ -1296,6 +1432,38 @@ def _qualification_agrees(original, cleaned, path, issue_date):
     return True
 
 
+def _verified_sum_row(path, pages, cleaned, period, table):
+    """Require the same printed totals and prove optional zero cells independently."""
+    import pymupdf
+    from engine_v2.extractors import nhis_common
+    from engine_v2.pipeline.layout import squash
+
+    start, end = period["period"]
+    if (period.get("periods") != [[start, end]] or period["status"] != "UNDETERMINED"
+            or any(row["explicit_year"] or (row["positive"] and not start <= row["month"] <= end)
+                   for row in period["month_rows"])):
+        return False
+    # The original sum row can have a low-confidence zero. All eight
+    # tokens must still be present and match the independently balanced table.
+    raw, clean = [nhis_common.page_lines(*ps[0]) for ps in (pages, cleaned)]
+    totals = [line for line in raw if squash(line[0].text) == "합계"]
+    if (len(totals) != 1 or len(totals[0]) != 9 or totals[0][0].conf < MIN_CONFIDENCE
+            or any(squash(w.text).replace(",", "") != str(value) or value and w.conf < MIN_CONFIDENCE
+                   for w, value in zip(totals[0][1:], table[-1])) or any(row[2] for row in table)):
+        return False
+    with pymupdf.open(path) as doc:
+        page = doc[0]
+        if page.rotation or page.first_annot or page.first_widget:
+            return False
+        for month in range(int(start[-2:]), int(end[-2:]) + 1):
+            labels = {f"{month}월", f"{month:02d}월"}
+            before, after = [[line for line in ls if squash(line[0].text) in labels] for ls in (raw, clean)]
+            if (len(before) != 1 or len(after) != 1 or not _printed_zero(
+                    page, before[0], after[0], 2, require_glyph=False, paired_care_missing=False)):
+                return False
+    return True
+
+
 def _retry_calendar_zeros(first, path, pages, check):
     """Verify OCR O/o in the unused rows of a partial-year, eight-column calendar."""
     import pymupdf
@@ -1306,7 +1474,7 @@ def _retry_calendar_zeros(first, path, pages, check):
     table = json.loads(first.fields.get(payment_completeness.FIELD, "{}"))
     if (period.get("status") not in ("UNDETERMINED", "CONFLICT") or not period.get("period")
             or not _complete(first) or not _all_pages_read(first, pages)
-            or not all(table.get(k) for k in ("arithmetic_complete", "printed_total_observed", "issue_information_read"))
+            or not all(table.get(k) for k in ("arithmetic_complete", "issue_information_read"))
             or not payment_paging.fallback_allowed(json.loads(first.fields[payment_paging.FIELD]), 1)):
         return first
     image, read = pages[0]
@@ -1316,7 +1484,7 @@ def _retry_calendar_zeros(first, path, pages, check):
     if (not all(re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", m) for m in (start, end))
             or start > end or start[:4] != end[:4]):
         return first
-    if period["status"] == "CONFLICT":
+    if period["status"] == "CONFLICT" or not table.get("printed_total_observed"):
         # Vector print without a text layer. Keep all already validated
         # financial fields, verify the unused rows against the original ink.
         kinds = localocr._page_draw_kinds(path)
@@ -1326,9 +1494,15 @@ def _retry_calendar_zeros(first, path, pages, check):
         if not _all_pages_read(first, cleaned):
             return first
         _reread_cells(path, cleaned, DocType.NHIS_PAYMENT, raster=True)
-        if (not _annual_table(cleaned, visible=False, check=check,
-                              placeholder_period=(int(start[-2:]), int(end[-2:])))
-                or not _outside_zero_rows(path, pages, cleaned, period, text_zeros=False)):
+        calendar = _annual_table(cleaned, visible=False, check=check,
+                                 placeholder_period=(int(start[-2:]), int(end[-2:])))
+        if not calendar:
+            return first
+        if not table.get("printed_total_observed"):
+            if not _verified_sum_row(path, pages, cleaned, period, calendar[0]):
+                return first
+            return _confirmed_calendar(first, path, cleaned, period, check, optional_zeros=True)
+        if not _outside_zero_rows(path, pages, cleaned, period, text_zeros=False):
             return first
         return _confirmed_calendar(first, path, cleaned, period, check)
     calendar = _annual_table(pages, visible=True, check=check,
@@ -1357,14 +1531,21 @@ def _retry_calendar_zeros(first, path, pages, check):
     return _confirmed_calendar(first, path, verified, period, check)
 
 
-def _confirmed_calendar(first, path, verified, period, check):
+def _confirmed_calendar(first, path, verified, period, check, *, optional_zeros=False):
     from engine_v2.extractors import payment_period, payment_completeness
 
     candidate = localocr.LocalOcr()._from_ocr_pages(verified, [verified[0][0]], path, "own", retry=False)
+    keys = set(payment_completeness.FINANCIAL_FIELDS)
+    if optional_zeros and candidate:
+        for fields in (first.fields, candidate.fields):
+            if (fields.get("보수외소득월액_건강", "0") != "0" or any(str(value) != "0"
+                    for value in json.loads(fields.get("월별보수외소득월액_건강", "{}")).values())):
+                return first
+        keys -= {"보수외소득월액_건강", "월별보수외소득월액_건강"}
     if (not _complete(candidate) or candidate.detected_doc_type != first.detected_doc_type
             or first.issue_date != candidate.issue_date
             or any(first.fields.get(k) != candidate.fields.get(k) for k in
-                   ("성명", "생년월일", "가입구분", *payment_completeness.FINANCIAL_FIELDS))
+                   ("성명", "생년월일", "가입구분", *keys))
             or not payment_completeness.confirmed(json.loads(candidate.fields[payment_completeness.FIELD]),
                                                   candidate.fields, candidate.issue_date, [])
             or json.loads(candidate.fields[payment_period.FIELD])["period"] != period["period"]):
@@ -1470,7 +1651,8 @@ def retry_raster_nhis(first, path, pages):
                 return check.hold(first)
     elif qualification:
         if (first.fields.get("양식판독상태") != "불완전" or not failures <= {
-                "발급일_consistent", "nhis_issue_location_unique", "nhis_blank_marker", "발급일_required"}):
+                "발급일_consistent", "nhis_issue_location_unique", "nhis_blank_marker", "발급일_required",
+                "household_rows_read", "subscriber_matches_first_member"}):
             return first
     elif (first.fields.get("양식판독상태") != "불완전" or not failures <= {
             "발급일_consistent", "nhis_issue_location_unique", "nhis_history_cells_read", "nhis_blank_marker",
