@@ -251,6 +251,59 @@ def _check_workload_before_decoding(doc: pymupdf.Document) -> None:
             workload.add(*rendered)
 
 
+def _reduced_jpeg_scan(doc: pymupdf.Document) -> PageImage | None:
+    """Decode a single oversized, unaltered A4 JPEG directly at 1/4 resolution.
+
+    Do not ask MuPDF for xrefs, image hashes or a pixmap here. Each can expand
+    the original before the normal pixel budget is checked.
+    """
+    import io
+    from PIL import Image
+
+    if len(doc) != 1:
+        return None
+    page = doc[0]
+    pw, ph = page.rect.width, page.rect.height
+    if (not 590 <= pw <= 600 or not 837 <= ph <= 847 or page.rotation
+            or page.first_annot or page.first_widget or page.cropbox != page.mediabox):
+        return None
+    images = page.get_images(full=True)
+    if len(images) != 1:
+        return None
+    ref, mask, w, h, bits, space, _, name, codec, parent = images[0]
+    if (not ref or mask or parent or bits != 8 or space != 'DeviceRGB' or codec != 'DCTDecode'
+            or not limits.MAX_PAGE_PIXELS < w * h <= 150_000_000
+            or abs(w / h - pw / ph) > .01 or not name.isalnum()):
+        return None
+    if (doc.xref_get_key(ref, 'Filter') != ('name', '/DCTDecode')
+            or any(doc.xref_get_key(ref, key)[0] != 'null'
+                   for key in ('Decode', 'DecodeParms', 'SMask', 'Mask', 'ImageMask', 'OC'))
+            or not 0 < int(doc.xref_get_key(ref, 'Length')[1]) <= 16_000_000):
+        return None
+    # A single draw with no clipping path, overlays, rotation or reflection.
+    tokens = page.read_contents().split()
+    if (len(tokens) != 11 or tokens[0] != b'q'
+            or tokens[7:] != [b'cm', b'/' + name.encode('ascii'), b'Do', b'Q']
+            or tuple(map(float, tokens[1:7])) != (pw, 0, 0, ph, 0, 0)):
+        return None
+    data = doc.xref_stream_raw(ref)
+    if len(data) > 16_000_000:
+        return None
+    with Image.open(io.BytesIO(data), formats=['JPEG']) as image:
+        if (image.size != (w, h) or image.mode != 'RGB' or image.info.get('progressive')
+                or image.info.get('progression')):
+            return None
+        # libjpeg scales during IDCT. Check the negotiated size *before* load.
+        image.draft('RGB', (w // 4, h // 4))
+        if image.size != ((w + 3) // 4, (h + 3) // 4):
+            return None
+        OcrWorkload().add(*image.size)
+        out = io.BytesIO()
+        image.save(out, format='PNG')
+        return PageImage(0, PageSource.EMBEDDED, (pw, ph), pixel_size=image.size,
+                         dpi=image.width * 72 / pw, image_xref=ref, png=out.getvalue())
+
+
 def preprocess(file_path: str | Path) -> list[PageImage]:
     path = Path(file_path)
     suffix = path.suffix.lower()
@@ -262,7 +315,17 @@ def preprocess(file_path: str | Path) -> list[PageImage]:
         with pymupdf.open(path) as doc:
             if doc.needs_pass:
                 raise ValueError("암호가 걸린 PDF")
-            _check_workload_before_decoding(doc)
+            try:
+                _check_workload_before_decoding(doc)
+            except limits.OcrWorkloadExceeded as exc:
+                if exc.code == "PAGE_PIXELS":
+                    try:
+                        reduced = _reduced_jpeg_scan(doc)
+                    except Exception:
+                        reduced = None  # retain the workload hold, never fall through to a full decode
+                    if reduced is not None:
+                        return [reduced]
+                raise
             pages = [_process_pdf_page(doc, i, workload) for i in range(doc.page_count)]
             _mark_shared_images(doc, pages)
         return pages

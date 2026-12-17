@@ -217,6 +217,10 @@ def read_document(file_path: str, expected: DocType | None = None) -> OcrResult:
         _cap_unshown_text(result, file_path, matched_form=checked.detected_doc_type if matched else None)
         if result.confidence > UNSHOWN_TEXT_CONFIDENCE_CAP:
             result = checked
+        elif (result.detected_doc_type == DocType.NHIS_PAYMENT and not result.payment_retry_note
+              and "TEXT_NOT_SHOWN:" in (result.fallback_reason or "")):
+            step = "글자 표시 확인" if matched else "화면 재판독과 글자층 대조"
+            result.payment_retry_note = f"납부확인서 재판독 보류 · PDF {step} 단계에서 확인을 마치지 못했습니다."
     else:
         _cap_unshown_text(result, file_path)
         result = corroborate(result, file_path)

@@ -228,6 +228,11 @@ def _print_scan(path, pages):
 
     if not 2 <= len(pages) <= 6 or len({p.image_xref for p, _ in pages}) != len(pages):
         return False
+    # Some issuers also print at 130 dpi. Require one consistent profile,
+    # and still compare the entire visible page against the embedded body.
+    if not any(all(abs((image.dpi or 0) - nominal) <= 5 for image, _ in pages)
+               for nominal in (130, 250)):
+        return False
     with pymupdf.open(path) as doc:
         if len(doc) != len(pages):
             return False
@@ -235,7 +240,7 @@ def _print_scan(path, pages):
             page = doc[index]
             width, height = page.rect.width, page.rect.height
             if (image.source != PageSource.EMBEDDED or read.engine != "own" or read.error
-                    or image.page != index or not image.image_xref or not 245 <= image.dpi <= 255
+                    or image.page != index or not image.image_xref
                     or not 590 <= width <= 600 or not 837 <= height <= 847
                     or page.rotation or page.cropbox != page.mediabox or page.first_annot
                     or len(image.aux) not in (2, 3)
@@ -466,7 +471,12 @@ def corroborate_scan(first, path, pages, *, masked=False):
             other = _masked_comparison(path, ra, pages, first, original, facts)
         else:
             applicant = localocr._identity_source_confidence(original, pages, only_keys=_RESIDENT_KEYS[:2])
-            visible = localocr.rendered_ocr_pages(path, "own", dpi=300 if applicant < MIN_CONFIDENCE else 250)
+            if pages[0][0].dpi and pages[0][0].dpi < 150:
+                # Avoid introducing interpolation artifacts on smaller prints.
+                visible = localocr.rendered_ocr_pages(path, "own", dpi=130,
+                                                      native_sizes=[p.pixel_size for p, _ in pages])
+            else:
+                visible = localocr.rendered_ocr_pages(path, "own", dpi=300 if applicant < MIN_CONFIDENCE else 250)
             if not _all_pages_read(first, visible):
                 raise _ResidentReview("전체 쪽을 다시 판독했는지")
             other, comparison = _scan_facts(ra, visible, first)
@@ -812,9 +822,16 @@ def _legacy_payment_match(text, path, pages):
     from engine_v2.extractors import payment_completeness, payment_paging, payment_period
 
     layers = localocr._text_layer_pages(path)
-    printed = _annual_table(layers, visible=False)
-    visible = _annual_table(pages, visible=True)
-    if not printed or not visible or printed[0] != visible[0]:
+    check = _PaymentCheck()
+    printed = _annual_table(layers, visible=False, check=check)
+    if not printed:
+        check.stage = "PDF 글자층 " + check.stage
+        check.hold(text)
+        return None
+    visible = _annual_table(pages, visible=True, check=check)
+    if not visible or printed[0] != visible[0]:
+        check.stage = "PDF 화면 " + check.stage if not visible else "PDF 화면과 글자층의 월별 금액 대조"
+        check.hold(text)
         return None
     # Zero recognition on the visible copy has now been independently checked.
     table, zeros = visible

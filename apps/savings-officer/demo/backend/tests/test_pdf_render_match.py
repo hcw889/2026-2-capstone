@@ -989,3 +989,31 @@ def test_care_omission_can_suppress_a_legible_zero_in_the_same_month(tmp_path, m
     assert recovered is (defect in ("none", "letters", "grid_ok", "grid_wash"))
     if recovered:
         assert len(crops) == 8
+
+
+def test_text_payment_calendar_hold_names_stage_without_values(monkeypatch, tmp_path):
+    from demo.backend.ocr.base import OcrResult
+    from demo.backend.rules.doc_types import DocType
+
+    text = OcrResult(detected_doc_type=DocType.NHIS_PAYMENT, tier="localocr", engine="pdftext",
+                     fields={"성명": "FAKE-NAME"}, confidence=.99, image_quality=1.)
+    monkeypatch.setattr(localocr, "_text_layer_pages", lambda _: _calendar())
+    visible = _calendar()
+    words = visible[0][1].words
+    words[next(i for i, w in enumerate(words) if w.text == "5월") + 1].text = "FAKE-SECRET"
+    assert render_match._legacy_payment_match(text, tmp_path / "FAKE.pdf", visible) is None
+    assert "PDF 화면" in text.payment_retry_note and "5월" in text.payment_retry_note
+    assert "FAKE" not in text.payment_retry_note
+
+
+def test_native_render_uses_bounded_print_size(tmp_path):
+    import pymupdf
+    path = tmp_path / "FAKE-scan.pdf"
+    with pymupdf.open() as doc:
+        doc.new_page(width=595, height=842)
+        doc.save(path)
+    with localocr.render_pages(path, dpi=130, native_sizes=[(1074, 1520)]) as (_, loaders):
+        assert loaders[0]()[1] == (1074, 1520)
+    with pytest.raises(ValueError, match="UNEXPECTED_PRINT_SIZE"):
+        with localocr.render_pages(path, dpi=130, native_sizes=[(9999, 9999)]):
+            pytest.fail("unexpected size should be rejected before rendering")

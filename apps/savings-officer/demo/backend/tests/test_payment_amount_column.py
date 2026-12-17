@@ -111,3 +111,11 @@ def test_application_income_never_passes_on_an_uncertain_amount_even_if_status_i
     assert score_income(facts).status == "UNDETERMINED"
     del docs[1]["fields"]["월별고지금액상태"]
     assert build_facts({}, docs).monthly_premium == int(value)
+
+
+def test_officer_zero_review_names_the_specific_guard_without_waiving_it():
+    from ..review_reasons import describe
+    fields = {"월별고지금액불확실사유": "ZERO_AMOUNT", "판독검증실패": "insurance_type_found"}
+    info = describe(CODE, fields)
+    assert "0원" in info["title"] and "가입 구분" in info["details"][0]
+    assert "0원" not in describe(CODE, {"월별고지금액불확실사유": "HEADER_CARE"}).get("title", "")

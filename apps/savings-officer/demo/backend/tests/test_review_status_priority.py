@@ -494,3 +494,40 @@ def test_replaced_evidence_clears_form_difference_on_rejudgment(isolated_db):
         assert updated.revision == review.revision + 1
         assert_status(updated, "PASS", "PASS")
         assert not updated.review_payload_json["reasons"]
+
+
+def test_payment_hold_preserves_independent_household_difference(client, monkeypatch):
+    from demo.backend.officer_summary import rule_summary, summary_payload
+
+    authenticate_officer(client, monkeypatch)
+    app = make_application(premium=0, size=2)
+    app.form1_json = {**app.form1_json, "householdSize": "1인"}
+
+    def hold_payment(doc):
+        doc.stage1_status = "NEEDS_REVIEW"
+        doc.ocr_json = {**doc.ocr_json, "tier": "localocr", "engine": "pdftext",
+                        "confidence": .4, "fallback_reason": "TEXT_NOT_SHOWN:1"}
+
+    alter_document(app, DocType.NHIS_PAYMENT, hold_payment)
+    review = _run_review(app)
+    code = "APPLICATION_HOUSEHOLD_SIZE_DIFFERS"
+    assert code in {r["code"] for r in review.review_payload_json["reasons"]}
+    store_submitted(app, review, "FAKE-PAYMENT-HOLD")
+    detail = assert_officer_views(client, app.id, "NEEDS_REVIEW", "NEEDS_REVIEW")
+    assert detail["score_sheet"]["income_unverified"]
+    reasons = {r["code"] for r in detail["ai"]["reasons"]}
+    assert {code, "HISTORICAL_INCOME_SOURCE_REVIEW"} <= reasons
+    payload = summary_payload(detail, app.form1_json, app.identity_json)
+    assert code in {r["code"] for r in payload["ai"]["reasons"]}
+    assert code in {c for point in rule_summary(payload)["check_points"] for c in point["codes"]}
+
+
+@pytest.mark.parametrize("documents", [[], [{"slot_key": "nhis_qualification", "ocr_confidence": .4}]])
+def test_unverified_household_count_is_not_a_confirmed_difference(documents):
+    from demo.backend.officer_summary import summary_payload
+
+    code = "APPLICATION_HOUSEHOLD_SIZE_DIFFERS"
+    detail = {"ai": {"reasons": [{"code": code, "message": "FAKE-HOUSEHOLD"}]},
+              "eligibility": [{"key": "income", "unverified_ocr_source": True}], "documents": documents}
+    payload = summary_payload(detail)
+    assert code not in {r["code"] for r in payload["ai"]["reasons"]}

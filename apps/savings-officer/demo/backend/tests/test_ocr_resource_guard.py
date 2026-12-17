@@ -456,3 +456,48 @@ def test_upload_is_stored_in_chunks(tmp_path):
         assert documents.STORAGE not in staged.parents and all(0 < size <= 1024 * 1024 for size in sizes)
         documents._place_upload(staged, tmp_path / "placed.pdf")
         assert (tmp_path / "placed.pdf").read_bytes() == content and not staged.exists()
+
+
+@pytest.mark.parametrize("defect", ["none", "overlay", "rotated", "multi", "progressive", "decode",
+                                     "header", "no-reduction", "still-too-large"])
+def test_single_oversized_scan_requires_bounded_jpeg_decode(tmp_path, monkeypatch, defect):
+    # Exercise the real libjpeg path with smaller synthetic limits. The original
+    # JPEG must never be expanded, even if draft() declines the requested size.
+    monkeypatch.setattr(limits, "MAX_PAGE_PIXELS", 10000 if defect == "still-too-large" else 100000)
+    path = tmp_path / "scan.pdf"
+    raw = io.BytesIO()
+    Image.new("RGB", (596, 842), "white").save(raw, "JPEG", progressive=defect == "progressive")
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=595, height=842)
+        ref = page.insert_image(page.rect, stream=raw.getvalue(), keep_proportion=False)
+        doc.xref_set_key(ref, "ColorSpace", "/DeviceRGB")
+        doc.update_stream(page.get_contents()[0], b"q 595 0 0 842 0 0 cm /fzImg0 Do Q")
+        if defect == "overlay":
+            page.draw_rect((0, 0, 100, 100), fill=(1, 1, 1))
+        elif defect == "rotated":
+            page.set_rotation(180)
+        elif defect == "multi":
+            doc.new_page()
+        elif defect == "decode":
+            doc.xref_set_key(ref, "Decode", "[1 0 1 0 1 0]")
+        elif defect == "header":
+            doc.xref_set_key(ref, "Width", "595")
+        doc.save(path)
+    from PIL import JpegImagePlugin
+    if defect == "no-reduction":
+        monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "draft", lambda *args: None)
+    original = JpegImagePlugin.JpegImageFile.load
+
+    def bounded(image, *args, **kwargs):
+        if image.width * image.height > limits.MAX_PAGE_PIXELS:
+            pytest.fail("oversized image expanded")
+        return original(image, *args, **kwargs)
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "load", bounded)
+    if defect == "none":
+        image, = v2preprocess.preprocess(path)
+        assert image.pixel_size == (149, 211)
+        assert Image.open(io.BytesIO(image.png)).size == image.pixel_size
+    else:
+        with pytest.raises(limits.OcrWorkloadExceeded, match="PAGE_PIXELS"):
+            v2preprocess.preprocess(path)

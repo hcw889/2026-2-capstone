@@ -110,17 +110,22 @@ def project_historical_reasons(reasons, eligibility, documents=()):
     """Stored derived findings remain history, not current confirmed conclusions."""
     uncertain = {row.get("key") for row in eligibility if row.get("unverified_ocr_source")}
     income_codes = {"INCOME_OVER_THRESHOLD", "INCOME_UNDETERMINED", "INCOME_SCORE_UNAVAILABLE",
-                    "HEALTH_INSURANCE_HOUSEHOLD_SIZE_UNCONFIRMED", "APPLICATION_HOUSEHOLD_SIZE_DIFFERS"}
+                    "HEALTH_INSURANCE_HOUSEHOLD_SIZE_UNCONFIRMED"}
     qualifiers = [d for d in documents if d.get("slot_key") != "unassigned" and (
                   d.get("slot_key") == "nhis_qualification" or
                   "건강보험자격확인서" in {d.get("detected_doc_type"), d.get("expected_doc_type")})]
     household_unverified = not qualifiers or any(unverified_document(d,
         confidence_key="ocr_confidence", reason_key="ocr_fallback_reason") for d in qualifiers)
+    # The form comparison depends on the qualification alone. A hold on
+    # payment blocks income scoring, not an independent count discrepancy.
+    count_unverified = household_unverified or any(
+        d.get("status") not in (None, "PASS") for d in qualifiers)
     household_codes = {"HEALTH_INSURANCE_HOUSEHOLD_OVERLAP", "HEALTH_INSURANCE_HOUSEHOLD_RECHECK"}
     result = []
     for reason in reasons:
         code = str(reason.get("code") or "")
         key = ("household" if household_unverified and code in household_codes else
+               "income" if count_unverified and code == "APPLICATION_HOUSEHOLD_SIZE_DIFFERS" else
                "work" if "work" in uncertain and code.startswith("WORK_") else
                "income" if "income" in uncertain and code in income_codes else None)
         if key:
