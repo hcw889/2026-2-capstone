@@ -64,6 +64,16 @@ def test_high_ocr_confidence_never_hides_completeness_review():
     assert item["category"] == "completeness" and item["severity"] == "NEEDS_REVIEW"
 
 
+def test_qualification_date_conflict_has_specific_review_title():
+    kind = "건강보험자격확인서"
+    source = doc(kind, findings=[finding("REQUIRED_FIELD_UNREADABLE", message="자격취득일을 확인하세요.")],
+                 extracted={"판독검증실패": "household_acquisition_dates_valid"})
+    [item] = project_reasons([low(kind)], [source])
+    assert item["title"] == "가구원 자격취득일 대조 필요"
+    assert item["message"] == "자격취득일을 확인하세요."
+    assert item["severity"] == "NEEDS_REVIEW"
+
+
 @pytest.mark.parametrize("sub,title", [
     ("END_UNCONFIRMED,SCAN_UNVERIFIED", "주소이력 끝 표시 미확인"),
     ("NUMBER_GAP,SCAN_UNVERIFIED", "주소이력 일부 판독 불완전"),

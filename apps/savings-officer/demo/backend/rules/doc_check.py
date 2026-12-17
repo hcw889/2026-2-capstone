@@ -718,6 +718,14 @@ def _check_document(
             if not valid:
                 missing.append(label)
         if ocr.fields.get("양식판독상태") == "불완전":
+            if (ocr.detected_doc_type is DocType.NHIS_QUALIFICATION and
+                    "household_acquisition_dates_valid" in str(ocr.fields.get("판독검증실패", "")).split(", ")):
+                return CheckResult(status="NEEDS_REVIEW", findings=[_finding(
+                    CODE_REQUIRED_FIELD_UNREADABLE,
+                    "건강보험 자격확인서에서 출생 전 또는 발급일 이후로 읽힌 자격취득일이 있습니다. "
+                    "담당자가 가구원의 생년월일·자격취득일과 발급일을 원본에서 확인합니다.",
+                    req, field="가구원 자격취득일",
+                )])
             return CheckResult(status="NEEDS_REVIEW", findings=[_finding(
                 CODE_REQUIRED_FIELD_UNREADABLE,
                 f"{_display_doc_type(ocr.detected_doc_type)}의 양식 또는 표 구조를 완전히 확인하지 못했습니다. 담당자가 원본을 확인합니다.",

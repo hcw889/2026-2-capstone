@@ -147,6 +147,9 @@ def describe(code: str, extracted: Mapping[str, Any] | None = None) -> dict[str,
     out: dict[str, Any] = {"category": category, "category_label": CATEGORIES[category][0]}
     if code in TITLES:
         out["title"] = TITLES[code]
+    if (code == "REQUIRED_FIELD_UNREADABLE" and extracted and
+            "household_acquisition_dates_valid" in str(extracted.get("판독검증실패", "")).split(", ")):
+        out["title"] = "가구원 자격취득일 대조 필요"
     if code == "RESIDENT_ABSTRACT_MANUAL_REVIEW":
         out["explanation"] = ("스캔 초본의 판독값과 원본 화면을 자동으로 대조하지 못했습니다. "
                               "아래 항목을 원본에서 확인해 주세요."

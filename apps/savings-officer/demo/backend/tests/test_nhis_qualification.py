@@ -38,6 +38,30 @@ def test_matching_subscriber_has_no_identity_warning():
     assert result.findings == []
 
 
+@pytest.mark.parametrize("y, acquired, valid", [
+    (47, "1989.12.31", False), (51, "2000.12.31", False), (51, "2026.03.04", False),
+    (47, "1990.01.01", True), (51, "2001.01.01", True), (51, "2026.03.03", True),
+])
+def test_member_acquisition_must_be_between_own_birth_and_issue(y, acquired, valid):
+    from demo.backend.rules.facts import build_facts
+
+    cells = [(x, row, acquired if (x, row) == (49, y) else value)
+             for x, row, value in qualification_cells()]
+    ocr = converted(cells)
+    result = checked(ocr)
+    if valid:
+        assert result.status == "PASS"
+        assert ocr.fields["가구원수"] == "2"
+        return
+    assert result.status == "NEEDS_REVIEW"
+    assert result.findings[0].severity == "NEEDS_REVIEW"
+    assert "자격취득일" in result.findings[0].message
+    assert f"{1 if y == 47 else 2}행" in ocr.fields["판독경고"]
+    assert "가구원목록" not in ocr.fields and "가구원수" not in ocr.fields
+    facts = build_facts({}, [{"doc_type": str(DocType.NHIS_QUALIFICATION), "fields": ocr.fields}])
+    assert facts.household_size is None and facts.household_size_issue
+
+
 def test_dependent_uses_existing_payment_pair_and_member_rules():
     ocr = converted()
     payment = (str(DocType.NHIS_PAYMENT), {"성명": NAME, "생년월일": "1990-01-01"})

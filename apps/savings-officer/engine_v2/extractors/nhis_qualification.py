@@ -291,10 +291,17 @@ def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None)
         result.valid_until = expiry[0]
     members, marker_ok, rows_ok = _household(lines, ocr_page=page.source != PageSource.TEXT_LAYER)
     result.members = members
+    # The validity end and the request date are not the date of issue.
+    conflicts = [i for i, row in enumerate(members, 1) if row.acquired and (
+        (row.birth and row.acquired < row.birth) or (issue_ok and issue and row.acquired > issue))]
+    if conflicts:
+        rows = ", ".join(map(str, conflicts))
+        result.warnings.append(f"가구원 표 {rows}행의 자격취득일이 출생 전이거나 발급일 이후입니다. 원본을 대조하세요.")
     first_matches = bool(members and header.name and header.birth and
                          members[0].name == header.name and members[0].birth == header.birth)
     checks.extend((common.Validation("nhis_blank_marker", marker_ok),
                    common.Validation("household_rows_read", rows_ok),
+                   common.Validation("household_acquisition_dates_valid", not conflicts),
                    common.Validation("subscriber_matches_first_member", first_matches)))
     result.structure_complete = all(check.passed for check in checks)
     management, management_words = _management_cell(lines)

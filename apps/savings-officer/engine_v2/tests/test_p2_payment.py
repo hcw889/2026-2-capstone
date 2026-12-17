@@ -155,3 +155,29 @@ def test_legacy_three_month_table_with_government_identity_keeps_legacy_contract
         key: field.value for key, field in original.fields.items()}
     assert [(check.name, check.passed) for check in result.validations] == [
         (check.name, check.passed) for check in original.validations]
+
+
+@pytest.mark.parametrize("higher", ["고지금액", "납부금액"])
+@pytest.mark.parametrize("defect", ["none", "missing", "weak", "wrong", "total", "flat"])
+def test_tilted_payment_requires_complete_and_legible_component_labels(higher, defect):
+    cells, size = sample.payment(optional=True)
+    changed = []
+    for x, y, right, bottom, text, confidence in cells:
+        if text == higher and defect != "flat":
+            y, bottom = y - 7, bottom - 7
+        if text == "보수외" and x == (1559 if higher == "납부금액" else 752):
+            y = 807
+            if defect == "missing":
+                continue
+            if defect == "wrong":
+                text = "다른열"
+            if defect == "weak":
+                confidence = .5
+        if x == 738 and defect == "total":
+            text = "166,101"
+        changed.append((x, y, right, bottom, text, confidence))
+    result = nhis_payment.extract([sample.page(changed, size=size)])
+    assert result.structure_complete is (defect == "none")
+    if defect == "none":
+        assert result.fields["건강보험료"].value == "50000"
+        assert result.fields["납부총액"].value == "166100"
