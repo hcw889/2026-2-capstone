@@ -277,6 +277,10 @@ def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None)
         result.document_number = _government_number(lines)
     elif len(numbers) == 1 and numbers[0]:
         result.document_number = numbers[0].group()
+    elif (len(notices) == 1 and len(pages) == 1 and pages[0][0].source == PageSource.RENDER
+          and re.fullmatch(r"\d-\d{4}-\d{8}-\d{5}", notices[0][0])
+          and all(w.conf >= .85 for w in notices[0][1])):
+        result.document_number = notices[0][0]
     checks.append(common.Validation("notice_number_read", result.document_number is not None))
     requests = _labeled_value(lines, "자격확인요청일")
     if len(requests) == 1 and common.DATE_RE.fullmatch(common.normalize_format_text(requests[0][0])):

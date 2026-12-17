@@ -228,3 +228,51 @@ def test_numbered_acquisition_history_requires_matching_pages(fault):
         pages.append((page, read))
     result = acq.extract(pages)
     assert result.structure_complete == (fault == "none"), [v.name for v in result.validations if not v.passed]
+
+
+@pytest.mark.parametrize("label,score,expected", [
+    ("병역", .99, "병역"), ("병역", .7, "병력"), ("병력", .99, "병력"), ("", .99, "병력"),
+])
+def test_print_section_must_be_confirmed_on_crop(tmp_path, monkeypatch, label, score, expected):
+    embedded = _page([(8, 70, "병역")])
+    rendered = _page([(8, 70, "병력")])
+    monkeypatch.setattr(match, "_read_clip", lambda *_: (label, score))
+    result = match._section_breaks(_pdf(tmp_path), embedded, rendered)
+    assert result[0][1].words[0].text == expected
+    assert rendered[0][1].words[0].text == "병력"
+
+
+@pytest.mark.parametrize("fault", ["none", "sum", "nonzero", "crop", "period"])
+def test_optional_zero_recovery_needs_original_sum_and_crop(tmp_path, monkeypatch, fault):
+    pages, cleaned = _calendar(), _calendar()
+    table, _ = match._annual_table(cleaned, visible=False)
+    period = ["2025-10", "2025-12"]
+    proof = dict(period=period, periods=[period], status="UNDETERMINED", month_rows=[])
+    if fault == "sum":
+        pages[0][1].words[-1].text = "1"
+    if fault == "nonzero":
+        table[9][2] = 1
+    if fault == "period":
+        proof["status"] = "CONFLICT"
+    monkeypatch.setattr(match, "_read_clip", lambda *_: ("1" if fault == "crop" else "0", .99))
+    assert match._verified_sum_row(_pdf(tmp_path), pages, cleaned, proof, table) == (fault == "none")
+
+
+@pytest.mark.parametrize("top,text,accepted", [(30, "1/1", True), (360, "1/1", False),
+                                                (30, "9999999999999", False), (30, "ABC", False)])
+def test_vector_print_text_must_be_confined_to_margin(top, text, accepted):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((35, top), text)
+        assert match._margin_only(page) == accepted
+
+
+@pytest.mark.parametrize("digits,accepted", [(4, False), (5, True), (6, True), (7, False)])
+def test_short_notice_suffix_is_bounded_on_rendered_page(digits, accepted):
+    from engine_v2.extractors import nhis_qualification as qual
+
+    cells = [(x, y, t.replace("20260301-000000", "20260301-" + "0" * digits))
+             for x, y, t in qualification_cells()]
+    assert bool(qual.extract(_page(cells)).document_number) == accepted
+    if digits == 5:
+        assert not qual.extract([coordinate_page(cells)]).document_number

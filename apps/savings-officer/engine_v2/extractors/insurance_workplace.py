@@ -24,6 +24,28 @@ def comparison_key(value: str) -> str:
     return unicodedata.normalize("NFC", " ".join(value.split()))
 
 
+# Match a complete legal form, never an unbracketed syllable in a trade name.
+_CORPORATE_MARKER = re.compile(r"\(\s*[주유]\s*\)|（\s*[주유]\s*）|㈜|주식회사|유한회사")
+
+
+def has_corporate_marker(value: str) -> bool:
+    return _CORPORATE_MARKER.search(value) is not None
+
+
+def same_management_key(value: str) -> tuple[str, str]:
+    """Compare only within an established management number, keeping the legal form."""
+    name = comparison_key(value)
+    markers = list(_CORPORATE_MARKER.finditer(name))
+    if len(markers) == 1:
+        match = markers[0]
+        if match.start() == 0 or match.end() == len(name):
+            body = (name[:match.start()] + name[match.end():]).strip()
+            if body:
+                marker = re.sub(r"[\s()（）]", "", match.group()).replace("㈜", "주")
+                return marker, body
+    return "", name
+
+
 def _rows_digest(rows_json: str) -> str:
     # Byte-separated hex cannot resemble an RRN in the existing privacy masker.
     return hashlib.sha256(rows_json.encode()).digest().hex(":")
@@ -72,7 +94,7 @@ def name_review(fields: Mapping) -> bool:
                         not isinstance(name, str) or not comparison_key(name)):
                     return False
                 numbers.add(number)
-                names.add(comparison_key(name))
+                names.add(same_management_key(name))
             if len(numbers) != 1 or len(names) < 2:
                 return False
         listed = json.loads(fields.get("사업장명칭목록", "null"))

@@ -1534,6 +1534,13 @@ class LocalOcr:
                     classified.classification_evidence = evidence
                 else:
                     detected, evidence = pdftext.classify_pages_with_evidence(pages)
+                if detected == DocType.INSURANCE_4 and engine == "own":
+                    # The sparse text layer was inconclusive, but the complete
+                    # page OCR recognized a portal form. Verify the visible print.
+                    from .render_match import vector_insurance
+                    checked = vector_insurance(path, pages)
+                    if checked:
+                        return checked
                 if detected == DocType.DAILY_WORK_RECORD:
                     from engine_v2.extractors import daily_work_record
                     result = _from_nhis(daily_work_record.extract(pages), pages, v2types, evidence, detected)

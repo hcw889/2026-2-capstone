@@ -469,7 +469,7 @@ def _conflict_groups(rows: list[InsuranceRow]) -> list[list[int]]:
         if row.status == "가입" and row.management_reliable and workplace.comparison_key(row.workplace_name):
             groups.setdefault(row.management_number, []).append(i)
     return [indices for indices in groups.values()
-            if len({workplace.comparison_key(rows[i].workplace_name) for i in indices}) > 1]
+            if len({workplace.same_management_key(rows[i].workplace_name) for i in indices}) > 1]
 
 
 def _parse_row(insurance: str, lines: list[list[Word]], anchors: dict[str, float],
@@ -578,7 +578,13 @@ def _parse_row(insurance: str, lines: list[list[Word]], anchors: dict[str, float
     row.subscriber_name = _normalize_cell(row.subscriber_name)
     row.management_number = _normalize_cell(row.management_number)
     row.workplace_joined = row.workplace_name
-    row.workplace_name = _normalize_cell(row.workplace_name)
+    # Generic cell trimming loses the outer bracket of a prefix/suffix.
+    # Recover complete markers even when the OCR split them from the name.
+    observed_name = "".join(word.text for word in row.workplace_words).strip()
+    if not row.workplace_fused and workplace.has_corporate_marker(observed_name):
+        row.workplace_name = observed_name
+    else:
+        row.workplace_name = _normalize_cell(row.workplace_name)
     row.management_reliable = bool(observed_columns and management_clean and grouping_clean and
                                    _reliable_management(row, observed_columns))
     return row
