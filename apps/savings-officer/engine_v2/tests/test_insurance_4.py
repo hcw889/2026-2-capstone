@@ -329,3 +329,18 @@ def test_requires_parseable_parenthesized_receipt_date():
     result = insurance_4.extract([page(words)], today=date(2026, 11, 11))
     checks = {item.name: item.passed for item in result.validations}
     assert not checks["date_formats"]
+    assert "건강보험 신고접수일을 확인하지 못했습니다." in result.warnings
+    assert not any("자격취득일을 확인하지" in w for w in result.warnings)
+
+
+def test_government_same_day_report_needs_two_explicit_date_tokens():
+    for receipt in ("(2023.01.06)", "(2023.01.06", "(2023.01.06) (2023.01.06)", "(2023.99.06)"):
+        words = employed_words()
+        next(word for word in words if word.text == "(2023.01.07)").text = receipt
+        result = insurance_4.extract([page(words)], today=date(2026, 11, 11))
+        row = result.rows[-1]
+        ok = receipt == "(2023.01.06)"
+        assert next(v.passed for v in result.validations if v.name == "date_formats") == ok
+        assert (row.received == row.acquired == date(2023, 1, 6)) == ok
+        if ok:
+            assert row.acquired_words != row.received_words

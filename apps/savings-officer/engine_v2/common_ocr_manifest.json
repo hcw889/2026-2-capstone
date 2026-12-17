@@ -5,7 +5,7 @@
   "demo/backend/ocr/file_evidence.py": "d0c9a09ed240e238782db4d97584724fc2795752cc36b668b03d52982b8bcbde",
   "demo/backend/ocr/fixture.py": "45ad43cf9f7ac09acf1c7a4cd3d0d3c6e4de41b625db81c740be24013953ada6",
   "demo/backend/ocr/jbai.py": "4fbd0760d3756b4ece88830bf8794e9a417996f79563dc8b632ed5d1586d61ae",
-  "demo/backend/ocr/render_match.py": "eddd0be2eb44ae4d95fce30cf7750c43f7fbee7a380074ec1dbbf8af19238bc1",
+  "demo/backend/ocr/render_match.py": "45522b76ec4b1d9164a9cc0f8dd4c9b5d4b3a5db5a979f653640f72523f1651b",
   "demo/backend/ocr/upstage.py": "d693a55bf3efda2209f884f3dc227ba3bfd617a9ee8d8eda9abe15e34ba9df7b",
   "demo/backend/ocr_gate.py": "cf0780c0fa08013a8ae9b0b4da9b7d792acf0af1801c0e864d7ce71de3cb1766",
   "demo/backend/ocr_worker.py": "2a00533766fe37e9289ba58f3d151e711084b7c21d689c18e998b04b22c0bb31",
@@ -33,7 +33,7 @@
    "blocks": {
     "ENGINE_ENV": "aa4a996aff11740bb18697aa5fdc520956184f5a0de02b9d6047b238dbf7f13e",
     "GENERIC_CONFIDENCE_CAP": "298a41c7c64f3bed3f220c27aa3ee7d2025214dab4698052bbae437d8b536bd6",
-    "LocalOcr": "df1842b25411b27b6cbf8ce556a4d8f14515a2f689fe4c6b28079a2e3b21e5cb",
+    "LocalOcr": "4ac3bf7596874fc05ae1a8580632f37aabf47c5386e9851a2edb4e06dad3ff4f",
     "NAME": "3df6491815fe08d9490f6c6e0d896c4c58c16e2aa521d43757ed7a6ebcb09c6a",
     "RENDER_RETRY_DPI": "46d5ae50821257faf4094d45f7ac865892f7661d0ef01bfac08222989acf9c24",
     "RETRY_CODES": "27bd582e3b8df619df3feee8adcc5868790ee5f385fa084634d4c04979ffa7de",

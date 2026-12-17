@@ -1560,6 +1560,17 @@ class LocalOcr:
             result.engine = result.engine or _pages_engine(pages)
             return result
 
+        # Some print PDFs store the background as the largest image and
+        # the text as image masks. Read the composited pages first so a
+        # blank background does not consume the document verification pass.
+        if engine == "own" and path.suffix.lower() == ".pdf":
+            from .render_match import masked_print
+            if masked_print(path):
+                pages = rendered_ocr_pages(path, engine)
+                if not pages:
+                    return None
+                return self._from_ocr_pages(pages, [p for p, _ in pages], path, engine,
+                                            retry=False, masked=True)
         try:
             page_images = preprocess(path)
         except ValueError:
@@ -1633,7 +1644,8 @@ class LocalOcr:
             result.quality_note = " ".join(filter(None, (result.quality_note, classified.quality_note)))
         return result
 
-    def _from_ocr_pages(self, pages, page_images, path: Path, engine: str, *, retry: bool) -> OcrResult | None:
+    def _from_ocr_pages(self, pages, page_images, path: Path, engine: str, *,
+                        retry: bool, masked: bool = False) -> OcrResult | None:
         """OCR한 쪽들로 서식을 판별하고 그 서식의 판독기를 고른다."""
         from . import pdftext
 
@@ -1700,6 +1712,9 @@ class LocalOcr:
             from engine_v2.extractors import nhis_qualification
             if nhis_qualification.is_notification(text):
                 result = _from_supported_form(nhis_qualification, pages, v2types, evidence, detected)
+                if (retry or masked) and engine == "own":
+                    from .render_match import retry_raster_nhis
+                    result = retry_raster_nhis(result, path, pages)
                 if path.suffix.lower() != ".pdf":
                     _merge_image_heuristics(result, path)
                 return result
@@ -1710,7 +1725,7 @@ class LocalOcr:
             else:
                 extractor = payment_extractor if detected == DocType.NHIS_PAYMENT else acquisition_extractor
                 result = _from_supported_form(extractor, pages, v2types, evidence, detected)
-                if retry and engine == "own":
+                if (retry or masked) and engine == "own":
                     from .render_match import retry_raster_nhis
                     result = retry_raster_nhis(result, path, pages)
             if path.suffix.lower() != ".pdf":
@@ -1718,11 +1733,14 @@ class LocalOcr:
             return result
 
         if detected in (DocType.RESIDENT_ABSTRACT, DocType.RESIDENT_CERTIFICATE):
+            if masked and detected == DocType.RESIDENT_ABSTRACT:
+                from .render_match import _masked_note_cells
+                pages = _masked_note_cells(path, pages, ra)
             ex = ra.extract(pages)
             result = _from_resident(ex, pages, ra, v2types, detected)
-            if detected == DocType.RESIDENT_ABSTRACT and retry and engine == "own":
+            if detected == DocType.RESIDENT_ABSTRACT and (retry or masked) and engine == "own":
                 from .render_match import corroborate_scan
-                result = corroborate_scan(result, path, pages)
+                result = corroborate_scan(result, path, pages, masked=masked)
             result.detected_doc_type = detected
             result.classification_evidence = evidence
             result.classification_confidence = 0.95
