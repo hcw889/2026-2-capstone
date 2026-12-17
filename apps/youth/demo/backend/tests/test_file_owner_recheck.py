@@ -97,3 +97,18 @@ def test_officer_still_opens_any_original(client, monkeypatch):
     authenticate_officer(client, monkeypatch)
     response = client.get(f"/api/files/{document}")
     assert response.status_code == 200 and response.content == content
+
+
+def test_officer_viewer_save_link_reuses_the_inline_original():
+    """12-17: 담당자 원본 뷰어의 '내려받기'는 같은 권한 검사 inline 주소를 브라우저가 저장하게 할 뿐이다.
+
+    새 서버 경로나 attachment 응답을 만들지 않고, P4 소스 검사는 이 뷰어 파일 하나만 더 허용한다(기관 결정 D20 전 기본값).
+    """
+    from demo.backend.tests.run_p4_scenarios import DEMO_ROOT, OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST, _scan
+
+    assert set(OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST) == {"frontend/src/pages/officer/DocumentViewer.tsx"}
+    viewer = (DEMO_ROOT / "frontend/src/pages/officer/DocumentViewer.tsx").read_text(encoding="utf-8")
+    assert "href={doc.file_url}" in viewer and "download={doc.file_name}" in viewer
+    assert "createObjectURL" not in viewer and "attachment" not in viewer.lower()
+    assert files.DISPOSITION == "inline"
+    assert _scan(DEMO_ROOT) == []

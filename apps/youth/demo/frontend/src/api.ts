@@ -646,7 +646,8 @@ export const saveOfficerCriteria = (code: string, role: string, data: Omit<Crite
 /* ------------------------------------------------------------------ 담당자 화면
  *
  * 원본 파일은 `/api/files/{id}`가 `inline`으로만 흘린다. 이 파일 어디에도 파일을
- * 로컬에 저장하는 경로를 만들지 않는다 — 뷰어가 URL을 직접 읽는 것이 전부다 (R4.1).
+ * 로컬에 저장하는 경로를 만들지 않는다 — 뷰어가 URL을 직접 읽고, 12-17부터 뷰어의
+ * '내려받기' 링크가 같은 주소를 쓰는 것이 전부다 (R4.1과 그 예외).
  */
 
 /** 원본에서 값을 읽어낸 위치. PDF 포인트, **좌상단 원점**이다. */
@@ -878,7 +879,7 @@ export interface FormExport {
   public_form: string | null
   title: string
   label: string
-  /** 인라인 스트리밍 주소. 저장 링크가 아니다. */
+  /** 인라인 스트리밍 주소. 뷰어의 '내려받기' 링크도 이 주소를 그대로 쓴다(12-17). */
   file_url: string
   file_name: string
 }

@@ -125,3 +125,9 @@ API 목록은 서버를 띄운 뒤 `http://127.0.0.1:8000/docs`(youth 8010)에�
 - 미납 안내에 성명이 필요해 B3와 달리 성명·생년월일이 들어갑니다. 저장한 파일은 시군 PC에 남으므로 넣을 열과 보관·파기는 기관이 정합니다(D19).
 - P4 검사는 저장 버튼 파일 하나만 새 목록(`OFFICER_ARREARS_ALLOWLIST`)에 올립니다.
 - 설계: `apps/savings-officer/.trellis/spec/backend/officer-arrears.md`
+
+2026-12-17부터 세 번째 예외가 있습니다. 두배적금·청년정책 담당자 원본 뷰어 도구줄에 '내려받기' 링크가 생겼습니다(사용자 결정, 기관 결정 [D20](12-institution-decisions.md) 전 기본값).
+- 서버는 바뀌지 않았습니다. 링크는 뷰어가 보는 권한 검사된 inline 주소(`documents[].file_url`)를 브라우저가 저장하게 할 뿐이고, 원본 응답은 그대로 `inline`·`no-store`입니다. 담당자는 역할과 관계없이 열람할 수 있는 원본을 내려받을 수 있습니다.
+- Chrome·Edge는 바로 저장하고, inline을 앞세우는 브라우저(Firefox 등)는 새 탭에서 열어 그 창에서 저장합니다.
+- 누가 언제 내려받았는지는 기록하지 않습니다(D6·D11 감사 기록 미정). 담당자 PC에 남는 원본의 보관·파기, 내려받을 수 있는 역할은 기관이 정합니다(D20).
+- P4 검사는 뷰어 파일 하나만 새 목록(`OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST`)에 올리고, 원본 응답의 inline 검사는 그대로 둡니다.
