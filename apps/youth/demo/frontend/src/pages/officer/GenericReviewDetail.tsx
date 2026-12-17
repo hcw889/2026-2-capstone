@@ -62,7 +62,9 @@ function GenericReviewContent({ postingId, applicationId, onBack, onReject }: Pr
               {(item.ocr_engine || item.findings.length > 0 || item.ocr_fallback_reason || Object.keys(item.extracted).length > 0) && <details><summary>자세히</summary><div className="om-review__details">
                 {item.findings.map((finding, index) => <p key={index}>{finding.message}</p>)}
                 {item.ocr_engine && <p>판독 방식: {officerLabel(item.ocr_engine, '기타 판독 방식')}</p>}
+                {item.ocr_quality_note && <p>{item.ocr_quality_note}</p>}
                 {caution ? <p className="ocr-field-caution" role="note" data-ocr-field-caution>{caution}</p>
+                  : item.ocr_fallback_reason === 'PDF_RENDER_MATCH_V1' ? <p>PDF 글자층과 화면에서 읽은 심사 항목이 일치합니다.</p>
                   : item.ocr_fallback_reason && <p>{/[가-힣]/.test(item.ocr_fallback_reason) ? item.ocr_fallback_reason : '보조 판독 경로를 사용했습니다.'}</p>}
                 {Object.keys(item.extracted).length > 0 && <>
                   <button type="button" className="generic-review__doc-link" onClick={() => setActive(item.document_id)}>{item.label} 원본 보기</button>

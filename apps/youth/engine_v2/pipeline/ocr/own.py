@@ -310,16 +310,24 @@ def recognize(png: bytes, size: tuple[int, int]) -> list[OcrWord]:
     words = []
     for box in _detect(image, det):
         crop = _crop(image, box)
-        h, w = crop.shape[:2]
-        width = max(320, math.ceil(48 * w / h))
-        if width > 4096:
-            raise ValueError('own text line exceeds supported width (4096)')
-        content_w = min(width, math.ceil(48 * w / h))
-        tensor = np.zeros((1, 3, 48, width), dtype=np.float32)
-        normalized = cv2.resize(crop, (content_w, 48)).astype(np.float32) / 127.5 - 1
-        tensor[0, :, :, :content_w] = normalized.transpose(2, 0, 1)
-        pred = rec.run(None, {rec.get_inputs()[0].name: tensor})[0][0]
-        text, confidence = ctc_decode(pred, chars)
+        text, confidence = recognize_line(crop, rec, chars)
         if text.strip():
             words.append(OcrWord(text, confidence, polygon_bbox(box, size, size)))
     return mask_words(sorted(words, key=lambda word: (round(word.bbox_px[1] / 15), word.bbox_px[0])))
+
+
+def recognize_line(crop, rec, chars):
+    """Recognize an already localized line with the same scaling and decoder as a page."""
+    import cv2
+    import numpy as np
+
+    h, w = crop.shape[:2]
+    width = max(320, math.ceil(48 * w / h))
+    if width > 4096:
+        raise ValueError('own text line exceeds supported width (4096)')
+    content_w = min(width, math.ceil(48 * w / h))
+    tensor = np.zeros((1, 3, 48, width), dtype=np.float32)
+    normalized = cv2.resize(crop, (content_w, 48)).astype(np.float32) / 127.5 - 1
+    tensor[0, :, :, :content_w] = normalized.transpose(2, 0, 1)
+    pred = rec.run(None, {rec.get_inputs()[0].name: tensor})[0][0]
+    return ctc_decode(pred, chars)

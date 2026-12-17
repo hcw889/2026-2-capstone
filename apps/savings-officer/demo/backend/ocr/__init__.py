@@ -208,6 +208,8 @@ def read_document(file_path: str, expected: DocType | None = None) -> OcrResult:
 
     _cap_unshown_text(result, file_path)
     from engine_v2.pipeline.text_layer_trust import mark_text_pdf
+    from .render_match import corroborate
+    result = corroborate(result, file_path)
     mark_text_pdf(result, file_path)
 
     # 모든 OCR 계층이 공통으로 지난 뒤 추출값이 머리표만으로 구성됐는지 확인한다.

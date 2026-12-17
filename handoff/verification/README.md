@@ -10,7 +10,7 @@
 
 | 파일 | 하는 일 | 쓰는 곳 |
 |---|---|---|
-| `make_upload_set.py` | 데모 본인인증 신원(김전북/1999-01-01)과 맞는 글자층 초본 PDF·스캔 그림(11-30부터 둘 다 기대 확인필요 — D10 초본 자동 PASS 보류) | [06 §3](../06-run-and-verify.md#3-합성-데이터로-실행) 업로드 따라 하기 |
+| `make_upload_set.py` | 데모 본인인증 신원(김전북/1999-01-01)과 맞는 글자층 초본 PDF·스캔 그림(12-17부터 자체 OCR 대조 성공 PDF는 적합, 스캔은 확인필요) | [06 §3](../06-run-and-verify.md#3-합성-데이터로-실행) 업로드 따라 하기 |
 | `gen_onepage.py` | 1쪽 글자층 초본 완결성 말뭉치 25건(쪽표기·끝 표시·잘린 줄 등) | 11-29 완결성 감사 |
 | `render_scans.py` | 글자층 없는 가상 스캔 PDF(11-26) | 스캔 안전장치 |
 | `run_common_ocr.py` | 저장소 하나의 실제 PP-OCRv5 판독(`read_document`)과 그 사업의 초본 판정(`assess_upload`)을 말뭉치마다 JSONL로 | 아래 `run_corpus.sh`가 부른다 |
@@ -25,7 +25,7 @@ WORK="$ROOT/.run/verification-work"; mkdir -p "$WORK"      # 말뭉치·결과(�
 (cd apps/savings-officer && .venv/bin/python "$ROOT/handoff/verification/gen_onepage.py" "$WORK/onepage")
 (cd "$WORK" && zsh "$ROOT/handoff/verification/run_corpus.sh" onepage "$WORK/onepage")
 python3 handoff/verification/summ.py "$WORK/results/onepage"
-# 기대(11-30, D10 보류 뒤): WRONG PASS 0. 초본은 모두 확인필요 이하이므로 PASS_OK로 표시된 정상 사례는 LOST PASS로 표시된다(보류의 비용).
+# 12-17 두 사업의 관측 결과는 handoff/33-pdf-render-match.md 참고. 명백히 누락된 NO_PASS 사례의 WRONG PASS는 0이어야 한다.
 #   보류 전 main에서는 C4, C5, F2, F3, F5, R1, R2, R3이 두 사업 모두 WRONG PASS였다 — 08 §2의 '쪽표기도 끝 표시도 없는 1쪽',
 #   '글자층을 편집해 이력 줄·쪽표기·끝 표시를 지운 초본' 줄(정책 결정 D3, 진위 문제). 보류를 풀면 이 8줄이 다시 나와야 판독이 그대로인 것이다.
 # D9 의존 범위

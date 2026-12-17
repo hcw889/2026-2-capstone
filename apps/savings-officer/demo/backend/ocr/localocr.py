@@ -329,6 +329,26 @@ def render_pages(path: Path):
         yield pages, [loader(image) for image in pages]
 
 
+def rendered_ocr_pages(path: Path, engine: str) -> list:
+    """Read every rendered page or return no evidence. Never use embedded text or a partial read."""
+    run_ocr = _import_v2()[3]
+    # 11-27: 쪽 그림은 읽을 차례에 만들고 읽은 뒤 놓는다(render_pages). 문서는 모든 쪽을 읽을 때까지 열어 둔다.
+    with render_pages(path) as (page_images, loaders):
+        if not page_images:
+            return []
+        pages = []
+        reads = _read_pages(run_ocr, engine, page_images, loaders)
+        try:
+            for page, reader in zip(page_images, reads):
+                read = reader()
+                if read.error:
+                    return []
+                pages.append((page, read))
+        finally:
+            getattr(reads, "close", lambda: None)()  # 중간에 그만두면 시작하지 않은 쪽은 만들지도 읽지도 않는다.
+    return pages if len(pages) == len(page_images) else []
+
+
 def engine_decision() -> tuple[str, str]:
     """선택한 엔진과 대체 사유(대체 없으면 빈 문자열). 모델 로드·검증·로그 없음."""
     configured = os.environ.get(ENGINE_ENV)
@@ -1454,7 +1474,7 @@ class LocalOcr:
             pages.append((p, r))
         return self._from_ocr_pages(pages, page_images, path, engine, retry=True)
 
-    def _render_retry(self, path: Path, engine: str, code: str) -> OcrResult | None:
+    def _render_retry(self, path: Path, engine: str, code: str, *, abstract=None) -> OcrResult | None:
         """1차 경로가 서식을 정하지 못한 PDF만 300dpi 렌더링 OCR로 한 번 더 판별한다.
 
         서식을 찾았을 때만 결과를 돌려주고 사유 코드를 남긴다. 못 찾으면 None으로
@@ -1464,21 +1484,16 @@ class LocalOcr:
             return None
         if code in TEXT_RETRY_CODES and not (page_has_cover_image(path) or page_has_hidden_text(path)):
             return None
-        run_ocr = _import_v2()[3]
-        # 11-27: 쪽 그림은 읽을 차례에 만들고 읽은 뒤 놓는다(render_pages). 문서는 모든 쪽을 읽을 때까지 열어 둔다.
-        with render_pages(path) as (page_images, loaders):
-            if not page_images:
-                return None
-            pages = []
-            reads = _read_pages(run_ocr, engine, page_images, loaders)
-            try:
-                for page, reader in zip(page_images, reads):
-                    read = reader()
-                    if read.error:
-                        return None
-                    pages.append((page, read))
-            finally:
-                getattr(reads, "close", lambda: None)()  # 중간에 그만두면 시작하지 않은 쪽은 만들지도 읽지도 않는다.
+        pages = rendered_ocr_pages(path, engine)
+        if not pages:
+            return None
+        if abstract is not None and engine == "own":
+            # Reuse the same page OCR when a text PDF includes e.g. a stamp.
+            from .render_match import corroborate
+            checked = corroborate(abstract, str(path), rendered=pages)
+            if checked is not abstract:
+                return checked
+        page_images = [page for page, _ in pages]
         result = self._from_ocr_pages(pages, page_images, path, engine, retry=False)
         if result is None or result.detected_doc_type is None:
             return None
@@ -1495,7 +1510,11 @@ class LocalOcr:
         from engine_v2.pipeline.limits import OcrWorkloadExceeded
 
         try:
-            result = self._render_retry(path, engine, "TEXT_RASTER_CONTENT")
+            from engine_v2.pipeline.text_layer_trust import render_matched
+            classified.engine = "pdftext"
+            result = self._render_retry(path, engine, "TEXT_RASTER_CONTENT", abstract=classified)
+            if result and render_matched(result.tier, result.engine, result.fallback_reason):
+                return result
         except OcrWorkloadExceeded as exc:  # 11-27: 한도 초과 → 한 쪽도 읽지 않고 담당자 확인 (사유를 따로 남긴다)
             return _abstract_review_result(classified, f"TEXT_RASTER_CONTENT:RESOURCE_LIMIT_{exc.code}",
                                            workload_message(exc.code))
@@ -1509,6 +1528,8 @@ class LocalOcr:
         # 안전장치로 자동 PASS가 없고, OCR 오독으로 확정 FAIL(본인 불일치·발급일·쪽 누락)을 내지 않도록 신뢰도를
         # 엔진 임계값 아래(0.4)로 묶어 확정 사유도 담당자 확인으로 보낸다.
         result.confidence = min(result.confidence, .4)
+        if classified.quality_note and classified.quality_note != result.quality_note:
+            result.quality_note = " ".join(filter(None, (result.quality_note, classified.quality_note)))
         return result
 
     def _from_ocr_pages(self, pages, page_images, path: Path, engine: str, *, retry: bool) -> OcrResult | None:

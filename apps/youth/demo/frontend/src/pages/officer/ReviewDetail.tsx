@@ -414,7 +414,8 @@ function ReviewDetailContent({
                       <em> · {activeDoc.ocr_quality_note}</em>
                     )}
                     {activeDoc.ocr_fallback_reason && (
-                      <em> (대체 사유: {activeDoc.ocr_fallback_reason})</em>
+                      <em>{activeDoc.ocr_fallback_reason === 'PDF_RENDER_MATCH_V1'
+                        ? ' (PDF 글자층과 화면 판독 일치)' : ` (대체 사유: ${activeDoc.ocr_fallback_reason})`}</em>
                     )}
                   </dd>
                 </>

@@ -121,7 +121,10 @@ def _form_kind(pages) -> str:
         return "unknown"
     grid_y = grid_rows[0][0].cy
     output = any(row[0].cy < grid_y and "출력일시" in squash(line_text(row)) for row in lines)
-    purpose = any(row[0].cy < grid_y and any(squash(w.text) == "확인용" for w in row) for row in lines)
+    # OCR sometimes joins the purpose badge to the adjacent title.
+    purpose = any(row[0].cy < grid_y and
+                  any(squash(w.text) in {"확인용", "확인용가입자가입내역확인서"} for w in row)
+                  for row in lines)
     return "portal" if _looks_like_insurance4(pages) and output and purpose else "unknown"
 
 
@@ -214,7 +217,7 @@ def _portal_table_layout(lines):
 
 def _portal_body(lines, header_bottom):
     end = min((min(w.cy for w in row) for row in lines
-               if row[0].cy > header_bottom and any(w.text.startswith("▷") for w in row)), default=float('inf'))
+               if row[0].cy > header_bottom and any(w.text.startswith("▷") or re.match(r"^>\s*[가-힣]", w.text) for w in row)), default=float('inf'))
     return [row for row in lines if header_bottom < row[0].cy < end]
 
 

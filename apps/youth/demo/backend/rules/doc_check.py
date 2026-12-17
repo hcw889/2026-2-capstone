@@ -1096,22 +1096,13 @@ def _image_quality_basis(ocr: OcrResult) -> str:
     return basis
 
 
-#: 11-30 D10 임시 안전장치. 주민등록초본은 실제 판독 경로(글자층 PDF·own OCR·전북AI)와 관계없이 자동 적합(PASS)을
-#: 내지 않는다. 화면에 보이는 내용과 다른 글자층을 짜 맞춘 PDF(겹친 숨김 글자·ToUnicode/ActualText 재대응·읽는 순서 조작)가
-#: 다른 사람의 초본을 신청인 것으로 자동 적합시키는 것이 두 사업 main에서 재현됐고(11-30), 막으려던 렌더링 OCR 대조는 두 차례
-#: 독립 검토로 뚫렸다(초안 officer #62·youth #59). 판독값이 보이는 원본과 같은지 자동으로 확인할 검증된 방법이 생길 때까지
-#: 초본 칸의 PASS를 확인필요로 보낸다. 기관의 영구 정책이 아니라 검증되지 않은 자동 오승인을 막는 보수적 기술 조치다.
-#: 제외: 시험·시드 도구용 고정 판독(tier "fixture") — 파일 내용을 읽지 않는 시험 대역이고, 서버 판독에서는 켤 수 없다
-#: (FixtureOcr 격리, tests/test_fixture_ocr_isolation.py CI 필수). 본인 대조도 같은 이유로 fixture를 빼 왔다.
-#: 바꾸지 않는 것: 확정 FAIL(그대로 FAIL), OCR·필드 추출 값, 신뢰도, 다른 서류의 판정, 신청자 응답 범위(두배적금 신청자 API는
-#: FAIL 재제출 코드만 싣는다; youth 신청자에게는 아래 일반 안내 문구만 보이고 담당자용 근거 detail은 직렬화되지 않는다).
-#: 해제 조건: capstone handoff 08 D10의 결정과, 실제 발급 초본 표본으로 독립 검증된 판독 일관성 확인(두 차례 반례 포함).
-#: 시험: tests/test_resident_auto_pass_hold.py (CI 필수). 다른 초본 로직 시험은 tests/resident_hold.py의 resident_hold_off로 끈다.
+#: D10 — leave uncorroborated reads on hold. Only a fresh full-page render match
+#: can clear the source hold. Independent failures and other review reasons remain.
 RESIDENT_ABSTRACT_AUTO_PASS_HOLD = True
 CODE_RESIDENT_ABSTRACT_MANUAL_REVIEW = "RESIDENT_ABSTRACT_MANUAL_REVIEW"
 RESIDENT_ABSTRACT_HOLD_DETAIL = (
-    "초본은 판독 경로와 관계없이 자동 적합으로 확정하지 않습니다(11-30 D10 임시 안전장치). PDF 글자층·판독값이 화면에 보이는 "
-    "원본과 같은지 자동으로 확인할 검증된 방법이 없습니다. 판독값은 그대로 두었으니 원본 화면의 신청인 성명·생년월일, 발급일, "
+    "초본의 화면과 글자층을 독립적으로 대조해 필수 항목의 일치를 확인하지 못했습니다(D10). "
+    "원본 화면의 신청인 성명·생년월일, 발급일, "
     "쪽표기와 모든 쪽 제출 여부, 마지막 주소이력·전입일을 판독값과 대조하세요."
 )
 
@@ -1125,12 +1116,16 @@ def _resident_abstract_hold(req, ocr, result):
     if not RESIDENT_ABSTRACT_AUTO_PASS_HOLD or result.status == "FAIL" or ocr.tier == "fixture":
         return result
     abstract_read = ocr.detected_doc_type is DocType.RESIDENT_ABSTRACT
+    from engine_v2.pipeline.text_layer_trust import render_matched
+    if (abstract_read and render_matched(ocr.tier, ocr.engine, ocr.fallback_reason)
+            and ocr.confidence >= engine_config.OCR_CONFIDENCE_THRESHOLD):
+        return result
     abstract_slot = req.accepts(DocType.RESIDENT_ABSTRACT)
     if not (abstract_read or abstract_slot) or (not abstract_read and result.status != "PASS"):
         return result
     if any(f.code == CODE_RESIDENT_ABSTRACT_MANUAL_REVIEW for f in result.findings):
         return result
-    path = "글자층(OCR 없음)" if ocr.engine == "pdftext" or ocr.tier == "pdftext" else f"판독 계층 {ocr.tier or '없음'}"
+    path = "PDF 글자층" if ocr.engine == "pdftext" or ocr.tier == "pdftext" else f"판독 계층 {ocr.tier or '없음'}"
     result.findings.append(CheckFinding(
         CODE_RESIDENT_ABSTRACT_MANUAL_REVIEW,
         "주민등록초본은 담당자가 원본을 직접 확인합니다.",

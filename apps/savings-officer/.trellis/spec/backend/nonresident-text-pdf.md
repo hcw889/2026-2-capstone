@@ -8,9 +8,10 @@ reproduced wrong PASS in both programs, including nonresident evidence. The
 existing visible-ink comparison is retained, but cannot certify value equivalence.
 
 `engine_v2.pipeline.text_layer_trust` is common OCR code protected by both manifests.
-After every real reader, a bounded check of all PDF pages marks a text-bearing
+For fresh reads since 2026-12-17, a complete [render match](../../../../../handoff/33-pdf-render-match.md)
+from local own OCR clears only the source hold. For all other reads, a bounded check of all PDF pages marks a text-bearing
 PDF `PDF_TEXT_UNVERIFIED`; inspection failure is unverified too. Only a completed
-text-free inspection records `PDF_RASTER_ONLY`. It does not add rasterization or
+text-free inspection records `PDF_RASTER_ONLY`. The source marker check itself adds no rasterization or
 ONNX inference. Existing resource limits and isolated-reader deadlines still apply.
 Low-confidence unread results already request review and do not need another scan.
 

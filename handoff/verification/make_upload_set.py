@@ -1,11 +1,8 @@
 """데모 본인인증 신원과 맞는 합성 주민등록초본 업로드 파일을 만든다. officer 또는 youth 저장소 루트에서 그 저장소의 .venv로 실행한다.
 
 usage: python <이 파일> OUTDIR [--name 김전북]   (apps/savings-officer 또는 apps/youth 폴더에서 그 앱의 .venv로)
-  OUTDIR/초본-글자층.pdf   그림 없는 글자층 1쪽 초본(쪽표기 1/1, 끝 표시, 발급일 2026-03-03). 기대: NEEDS_REVIEW, 신뢰도 0.95, 사유
-                           RESIDENT_ABSTRACT_MANUAL_REVIEW 하나(11-30 D10 초본 자동 PASS 보류 — 보류를 끄면 PASS).
-  OUTDIR/초본-스캔.png     같은 내용을 200dpi 그림으로. 기대: NEEDS_REVIEW, 신뢰도 0.4(스캔 초본 자동 PASS 금지, 결정 사항 D1). 사유는
-                           ISSUE_DATE_MISSING·LOW_OCR_CONFIDENCE·PAGES_UNREADABLE·ADDRESS_HISTORY_INCOMPLETE(youth는 ISSUE_DATE_MISSING 없음)
-                           + RESIDENT_ABSTRACT_MANUAL_REVIEW — 200dpi 작은 글자의 발급일·이력 줄을 OCR이 다 읽지 못한 것과 스캔 안전장치·보류가 함께 나온 결과다.
+  OUTDIR/초본-글자층.pdf   그림 없는 글자층 1쪽 초본(쪽표기 1/1, 끝 표시, 발급일 2026-03-03). 자체 OCR 대조 성공 시 기대 PASS.
+  OUTDIR/초본-스캔.png     같은 내용을 200dpi 그림으로. 기대 NEEDS_REVIEW(스캔 초본 안전장치).
 가상 인물·가상 주소·예시 주민번호만 쓴다(engine_v2/tests의 합성 표본 도우미). 생년월일은 1999-01-01 고정 — 데모 본인인증에
 같은 생년월일을 넣는다. 글꼴은 PyMuPDF 내장 CJK 글꼴(korea)이라 다른 기기에서도 같은 파일이 나온다.
 """
