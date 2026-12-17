@@ -27,7 +27,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { BBox, OfficerDocument } from '../../api.ts'
 import { officerSessionResponse } from '../../officer-session.ts'
 import { pdfLoadError } from './pdf-error.ts'
-import { fitDocumentScale } from './viewer-layout.ts'
+import { fitDocumentScale, pdfCanvasSize } from './viewer-layout.ts'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -124,8 +124,21 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
   const pageCount = pdfDoc?.sizes.length ?? 1
   // 100% means fit to the available width, capped at the original size.
   // The same scale drives canvas geometry and the evidence overlay.
-  const fitScale = fitDocumentScale(pdfDoc?.sizes ?? [imageSize], stageWidth, rotation)
+  const fitScale = fitDocumentScale(pdfDoc?.sizes ?? [imageSize], stageWidth, rotation, isPdf)
   const scale = fitScale * ZOOM_STEPS[zoomIndex]
+
+  // 모니터 이동이나 브라우저 확대 시 뷰어 너비가 그대로여도 픽셀 밀도는 바뀐다.
+  const [pixelRatio, setPixelRatio] = useState(() => window.devicePixelRatio || 1)
+  useEffect(() => {
+    const query = window.matchMedia(`(resolution: ${pixelRatio}dppx)`)
+    const update = () => setPixelRatio(window.devicePixelRatio || 1)
+    query.addEventListener('change', update)
+    window.addEventListener('resize', update)
+    return () => {
+      query.removeEventListener('change', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [pixelRatio])
 
   useLayoutEffect(() => {
     const stage = stageRef.current
@@ -355,6 +368,7 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
                 pageNo={i + 1}
                 size={size}
                 scale={scale}
+                pixelRatio={pixelRatio}
                 rotation={rotation}
                 rootRef={stageRef}
                 pageRef={(el) => {
@@ -396,6 +410,7 @@ function PdfPage({
   pageNo,
   size,
   scale,
+  pixelRatio,
   rotation,
   rootRef,
   pageRef,
@@ -406,6 +421,7 @@ function PdfPage({
   pageNo: number
   size: Size
   scale: number
+  pixelRatio: number
   rotation: Rotation
   rootRef: RefObject<HTMLDivElement | null>
   pageRef: (el: HTMLDivElement | null) => void
@@ -415,6 +431,7 @@ function PdfPage({
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const holderRef = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
+  const shown = displaySize(size, scale, rotation)
 
   // 화면 위아래로 한 화면 반 이내에 들어오면 그린다.
   useEffect(() => {
@@ -449,20 +466,15 @@ function PdfPage({
       const page = await pdf.getPage(pageNo)
       if (cancelled) return
       const viewport = page.getViewport({ scale, rotation })
-      // 캔버스 픽셀을 CSS 크기와 같게 잡으면 72dpi로 그려진다. 고배율 모니터에선
-      // 브라우저가 그걸 늘려 흐려지고, 300dpi 스캔 원본의 잔글씨도 뭉개진다.
-      // 그래서 기기 배율과 최소 2배 중 큰 값으로 그리고 CSS 크기만 화면에 맞춘다.
-      // 브라우저 캔버스 한도를 넘지 않도록 총 픽셀 수는 제한한다.
-      const MAX_PIXELS = 16_000_000
-      let outputScale = Math.max(window.devicePixelRatio || 1, 2)
-      const pixels = viewport.width * viewport.height * outputScale * outputScale
-      if (pixels > MAX_PIXELS) outputScale *= Math.sqrt(MAX_PIXELS / pixels)
-      canvas.width = Math.floor(viewport.width * outputScale)
-      canvas.height = Math.floor(viewport.height * outputScale)
+      // 소수점이 있는 PDF 크기를 별도로 반올림하면 표시 영역과 한 픽셀만 달라도
+      // 가는 획이 흐려진다. 실제 표시 크기에 맞추고 PDF 전체를 그 안에 그린다.
+      const pixels = pdfCanvasSize(shown.width, shown.height, pixelRatio)
+      canvas.width = pixels.width
+      canvas.height = pixels.height
       task = page.render({
         canvas,
         viewport,
-        transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
+        transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0],
       })
       await task.promise
       if (cancelled) return
@@ -481,9 +493,8 @@ function PdfPage({
       cancelled = true
       task?.cancel()
     }
-  }, [near, pdf, pageNo, scale, rotation, onError])
+  }, [near, pdf, pageNo, scale, rotation, pixelRatio, shown.width, shown.height, onError])
 
-  const shown = displaySize(size, scale, rotation)
   return (
     <div
       ref={(el) => {
