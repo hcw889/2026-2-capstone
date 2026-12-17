@@ -624,7 +624,7 @@ def _reread_cells(path, pages, kind, *, raster=False):
 
     payment = kind == DocType.NHIS_PAYMENT
     label = "국민건강보험공단" if payment else "세무서장"
-    dpi = localocr.RENDER_RETRY_DPI
+    dpi = getattr(pages[0][0], "dpi", None) or localocr.RENDER_RETRY_DPI
     scale = pymupdf.Matrix(dpi / 72, dpi / 72)
     with pymupdf.open(path) as doc:
         page = doc[0]
@@ -1377,6 +1377,41 @@ def retry_raster_nhis(first, path, pages):
         return check.hold(first, error=True)
 
 
+def _partial_payment_matches(text, original):
+    """Only missing cells may reach the second read. Never fill them from PDF text."""
+    from engine_v2.extractors import payment_completeness, payment_period
+
+    if (text.detected_doc_type != DocType.NHIS_PAYMENT or "양식판독상태" in text.fields
+            or "양식판독상태" in original.fields or payment_completeness.FIELD not in text.fields
+            or "monthly_amounts_numeric" not in original.fields.get("판독검증실패", "").split(", ")):
+        return False
+    left, right = _facts(text.fields), _facts(original.fields)
+    period = left.get(payment_period.FIELD)
+    other_period = right.get(payment_period.FIELD)
+    if (not all(isinstance(p, dict) and p.get("status") == "READABLE" and p.get("period")
+                for p in (period, other_period)) or other_period["period"] != period["period"]):
+        return False
+    if right.get("가입구분") and right["가입구분"] != left.get("가입구분"):
+        return False
+    billed = left.get("월별고지금액")
+    observed = right.get("월별고지금액")
+    if not (isinstance(billed, dict) and isinstance(observed, dict) and observed
+            and observed.items() < billed.items()):
+        return False
+    for name in ("월별장기요양보험료", "월별보수외소득월액_건강"):
+        values = right.get(name, {})
+        expected = left.get(name, {})
+        if not isinstance(values, dict) or not isinstance(expected, dict):
+            return False
+        # The legacy text extractor sometimes omits the all-zero outside column.
+        # _legacy_payment_match still compares all 8 physical columns and totals.
+        if name == "월별보수외소득월액_건강" and not expected:
+            expected = dict.fromkeys(billed, "0")
+        if not values.items() <= expected.items():
+            return False
+    return True
+
+
 def _retry_nhis(text, path, original):
     if (text.page_count != 1 or text.detected_doc_type not in
             (DocType.NHIS_PAYMENT, DocType.NHIS_ACQUISITION_LOSS, DocType.NHIS_QUALIFICATION)):
@@ -1388,7 +1423,12 @@ def _retry_nhis(text, path, original):
             or original.fields.get("열람용표시") or original.is_screen_capture or original.is_encrypted
             or original.issue_date and original.issue_date != text.issue_date
             or any(original.fields.get(k) and original.fields[k] != text.fields.get(k)
-                   for k in ("성명", "생년월일", "발급일", "월별고지금액", "취득일", "가구원목록", "가구원수"))):
+                   for k in ("성명", "생년월일", "발급일", "취득일", "가구원목록", "가구원수"))):
+        return None
+    if (original.fields.get("월별고지금액") and original.fields["월별고지금액"] != text.fields.get("월별고지금액")
+            and not _partial_payment_matches(text, original)):
+        if text.detected_doc_type == DocType.NHIS_PAYMENT:
+            text.payment_retry_note = "납부확인서 재판독 보류 · PDF 화면과 글자층의 월별 금액 또는 조회기간을 대조하지 못했습니다."
         return None
     pages = _nhis_print(path, text.detected_doc_type)
     if not _all_pages_read(text, pages):
