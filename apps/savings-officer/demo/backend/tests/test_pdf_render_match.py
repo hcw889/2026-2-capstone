@@ -813,3 +813,57 @@ def test_raster_inset_only_rechecks_weak_literal_zero(tmp_path, monkeypatch, fir
         assert len(clips) == 2 and clips[0].contains(clips[1])
     else:
         assert len(clips) == 1
+
+
+@pytest.mark.parametrize("defect", ["none", "letters", "weak", "unpaired", "blank", "different", "bad_crop"])
+def test_care_omission_can_suppress_a_legible_zero_in_the_same_month(tmp_path, monkeypatch, defect):
+    import json
+    import pymupdf
+    from engine_v2.extractors import payment_completeness, payment_paging, payment_period
+
+    path = tmp_path / "synthetic.pdf"
+    with pymupdf.open() as pdf:
+        pdf.new_page()
+        pdf.save(path)
+    months = [f"2025-{m:02}" for m in range(1, 13)]
+    fields = {
+        payment_paging.FIELD: json.dumps({"markers": [[1, 1]], "status": "READABLE", "marker_confidences": [.97]}),
+        payment_period.FIELD: json.dumps({"period": [months[0], months[-1]], "status": "READABLE"}),
+        payment_completeness.FIELD: "{}",
+    }
+    original, cleaned = _calendar(), _calendar()
+    words = original[0][1].words
+    original_fields = dict(fields, 판독검증실패="monthly_amounts_numeric, monthly_total_matches, paid_total_matches")
+    gaps = [("월별고지금액", {3, 4, 5, 6}), ("월별장기요양보험료", {3, 4, 6}), ("월별보수외소득월액_건강", {5})]
+    for col, (key, missing) in enumerate(gaps, 1):
+        amounts = {m: "100" if col == 1 and i == 12 else "0" for i, m in enumerate(months, 1)}
+        fields[key] = json.dumps(amounts)
+        for month in missing:
+            del amounts[months[month - 1]]
+            index = next(i for i, w in enumerate(words) if w.text == f"{month}월")
+            if col != 1 or month == 5 or defect == "letters":
+                words[index + col].text = "o"
+        original_fields[key] = json.dumps(amounts)
+    march = next(i for i, w in enumerate(words) if w.text == "3월")
+    if defect == "weak":
+        words[march + 1].confidence = .4
+    if defect == "unpaired":
+        words[next(i for i, w in enumerate(words) if w.text == "5월") + 1].text = "0"
+    if defect == "blank":
+        words.pop(march + 2)
+    if defect == "different":
+        words[march + 1].text = "4"
+    crops = []
+
+    def crop(page, box):
+        crops.append(box)
+        return ("3" if defect == "bad_crop" and len(crops) == 2 else "0", .99)
+
+    monkeypatch.setattr(payment_completeness, "confirmed", lambda *_: True)
+    monkeypatch.setattr(render_match, "_read_clip", crop)
+    first = SimpleNamespace(fields=original_fields, issue_date=date(2026, 3, 3))
+    candidate = SimpleNamespace(fields=fields, issue_date=first.issue_date)
+    recovered = render_match._scan_payment_agrees(first, candidate, original, cleaned, path=path)
+    assert recovered is (defect in ("none", "letters"))
+    if recovered:
+        assert len(crops) == 8
