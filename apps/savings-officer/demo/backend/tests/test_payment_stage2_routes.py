@@ -25,8 +25,15 @@ def test_normal_text_upload_uses_text_words_without_calling_own(tmp_path, monkey
     path = _text_pdf(tmp_path / "FAKE-stage2-text.pdf", cells, size)
     monkeypatch.setenv("ENGINE_V2_OCR", "own")
     monkeypatch.setattr(chain, "CHAIN", [LocalOcr()])
+    # 12-17 PR #86부터 판독을 마친 글자층 PDF는 화면 대조(render_match.corroborate)를 거치고, 자체 모델이 있으면
+    # 그 단계에서만 화면을 다시 읽는다(test_pdf_render_match). 이 시험은 글자층 판독 자체가 자체 OCR 없이
+    # 글자층 단어를 쓰는지 본다: 화면 대조는 받은 결과를 그대로 돌려주게 하고, pdftext 결과가 넘어갔는지만 확인한다.
+    from demo.backend.ocr import render_match
+    corroborated = []
+    monkeypatch.setattr(render_match, "corroborate", lambda text, *_args, **_kwargs: corroborated.append(text.engine) or text)
     monkeypatch.setitem(ocr.ENGINES, "own", lambda *_: pytest.fail("text page invoked own"))
     result = read_document(str(path), DocType.NHIS_PAYMENT)
+    assert corroborated == ["pdftext"]
     assert result.engine == "pdftext"
     assert json.loads(result.fields[payment_period.FIELD])["status"] == "READABLE"
     assert _check_billing_months(result, requirement()) == []
