@@ -361,7 +361,7 @@ def test_income_uses_three_real_synthetic_files(outcome, status, blocked, tmp_pa
     if outcome == "excess":
         assert "reason: INCOME_ABOVE_BOTH_LIMITS\n" in output.out
     if outcome == "pair-mismatch":
-        assert "reason: NHIS_SUBSCRIBER_IDENTITY_REVIEW\n" in output.out
+        assert "reason: NHIS_SUBSCRIBER_CONFLICT\n" in output.out
     assert {line.split(":", 1)[0] for line in output.out.splitlines()} <= {
         "membership", "income_status", "reason", "blockers",
     }

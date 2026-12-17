@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 from .engine_adapter import engine_config
+from .rules.identity import only_payment_amounts_failed
 
 #: 분류 → (담당자 화면 이름, 우선순위; 작을수록 먼저 확인)
 CATEGORIES: dict[str, tuple[str, int]] = {
@@ -46,7 +47,7 @@ _CODE_CATEGORY: dict[str, str] = {
         "DECLARED_DATE_MISMATCH", "DECLARED_DATE_UNCERTAIN", "IDENTITY_MISMATCH",
         "INSURANCE_WORKPLACE_NAME_INCONSISTENT", "WORK_DOCUMENTS_CONFLICT", "AGE_IDENTITY_MISMATCH",
         "APPLICATION_HOUSEHOLD_SIZE_DIFFERS", "ACCOUNT_HOLDER_MISMATCH", "RECEIPT_AMOUNT_MISMATCH",
-        "ADMIN_CONSENT_IDENTITY_MISMATCH", "PAGE_IMAGE_SHARED",
+        "ADMIN_CONSENT_IDENTITY_MISMATCH", "PAGE_IMAGE_SHARED", "NHIS_SUBSCRIBER_CONFLICT",
     ), "conflict"),
     **dict.fromkeys((
         "MISSING_REQUIRED_DOC", "MISSING_REQUIRED_FIELD", "MISSING_SIGNATURE", "ISSUE_DATE_MISSING",
@@ -62,7 +63,7 @@ _CODE_CATEGORY: dict[str, str] = {
         "LOW_IMAGE_QUALITY", "IMAGE_RESOLUTION_TOO_LOW", "SCREEN_CAPTURE_SUSPECTED", "UNREADABLE_FILE",
     ), "quality"),
     **dict.fromkeys((
-        "LOW_OCR_CONFIDENCE",
+        "LOW_OCR_CONFIDENCE", "NHIS_SUBSCRIBER_UNVERIFIED",
         "RECEIPT_AMOUNT_UNREADABLE", "RECEIPT_OCR_UNAVAILABLE", "PAGES_UNREADABLE",
         "NHIS_HISTORY_PERIOD_UNREADABLE", "PAYMENT_AMOUNT_COLUMN_UNCERTAIN",
         "PAYMENT_COMPONENT_HEADER_INCOMPLETE", "NHIS_PAYMENT_PAGING_UNCERTAIN", "PAYMENT_PAGING_UNCERTAIN",
@@ -84,6 +85,8 @@ _CODE_CATEGORY: dict[str, str] = {
 TITLES: dict[str, str] = {
     "PDF_TEXT_UNVERIFIED": "PDF 표시 내용과 판독값 원본 대조 필요",
     "LOW_OCR_CONFIDENCE": "OCR 판독 신뢰도 부족",
+    "NHIS_SUBSCRIBER_CONFLICT": "건강보험 서류 간 가입자 정보 불일치",
+    "NHIS_SUBSCRIBER_UNVERIFIED": "건강보험 가입자 정보 판독 보류",
     "UNKNOWN_DOCUMENT_TYPE": "문서 종류 판별 불가",
     "WRONG_DOCUMENT_TYPE": "요구한 서류와 종류가 다름",
     "MISSING_REQUIRED_FIELD": "필수 항목 누락",
@@ -146,6 +149,15 @@ def describe(code: str, extracted: Mapping[str, Any] | None = None) -> dict[str,
     if code == "RESIDENT_ABSTRACT_MANUAL_REVIEW":
         out["explanation"] = RESIDENT_HOLD_EXPLANATION
         out["details"] = list(RESIDENT_HOLD_DETAILS)
+    if code == "LOW_OCR_CONFIDENCE" and extracted and only_payment_amounts_failed(extracted):
+        out["title"] = "건강보험료 금액 검증 보류"
+        out["explanation"] = "납부확인서의 월별 금액과 합계를 검증하지 못했습니다. 원본의 고지·납부 금액을 확인하세요."
+    if code == "NHIS_SUBSCRIBER_CONFLICT":
+        out["explanation"] = ("납부확인서와 자격확인서에서 읽은 가입자 성명 또는 생년월일이 다릅니다. "
+                              "두 원본에서 가입자 정보를 대조하세요.")
+    if code == "NHIS_SUBSCRIBER_UNVERIFIED":
+        out["explanation"] = ("판독 근거가 부족해 가입자 정보를 자동 대조하지 못했습니다. "
+                              "원본의 성명·생년월일을 확인하세요.")
     if code == "NHIS_SUBSCRIBER_IDENTITY_REVIEW":
         # 명의 판독 실패만으로 생년월일·피부양자 관계 확인을 마친 것처럼 안내하지 않는다.
         # 추출 지원 여부나 신원 판정을 바꾸지 않는 담당자용 원본 대조 업무다.

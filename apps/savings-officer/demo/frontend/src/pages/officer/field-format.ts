@@ -87,6 +87,7 @@ const CHECKS: Record<string, string> = {
   four_rows_in_order: '4대보험 네 줄의 순서',
   history_dates_ordered: '주소 이력 날짜 순서',
   history_dates_read: '자격 이력 날짜 판독',
+  history_interior_report: '주소 이력 중간에 신고일이 발생일보다 앞선 건의 날짜 대조',
   history_numbers_sequential: '주소 이력 순번 연속',
   history_tables_readable: '주소 이력 표 판독',
   household_rows_read: '가구원 표 판독',

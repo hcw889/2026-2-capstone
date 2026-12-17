@@ -475,6 +475,8 @@ CODE_LABELS: dict[str, str] = {
     "MISSING_BILLING_MONTHS": "고지 월 누락",
     "NHIS_PAYMENT_PAGING_UNCERTAIN": "납부확인서 쪽 구성 불확실",
     "PAYMENT_PAGING_UNCERTAIN": "납부확인서 쪽 구성 불확실",
+    "NHIS_SUBSCRIBER_CONFLICT": "건강보험 서류 간 가입자 정보 불일치",
+    "NHIS_SUBSCRIBER_UNVERIFIED": "건강보험 가입자 정보 판독 보류",
     "NHIS_SUBSCRIBER_IDENTITY_REVIEW": "건강보험 가입자 명의 확인 필요",
     "NHIS_DEPENDENT_INSURED_PERSON": "피부양자로 가입됨",
     "NHIS_HISTORY_PERIOD_MISSING": "조회 기간 부족",

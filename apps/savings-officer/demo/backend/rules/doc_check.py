@@ -23,7 +23,7 @@ from ..engine_adapter import (IMAGE_QUALITY_REVIEW_MESSAGE, engine_check_single_
 from ..ocr.base import OcrResult
 from .document_dates import DATE_FIELDS, document_date, requires_date, decision_date_confidence
 from .doc_types import DocType
-from .identity import Identity, compare, nhis_subscriber_assessment
+from .identity import Identity, compare, nhis_subscriber_assessment, only_payment_amounts_failed
 from .ocr_trust import unverified_ocr
 from .months import format_month_ranges
 from .required_docs import DocRequirement
@@ -480,6 +480,29 @@ def _check_resident_pages(ocr: OcrResult, req: DocRequirement) -> list[CheckFind
     return []
 
 
+def _payment_identity_readable(ocr: OcrResult, file_format: str) -> bool:
+    """Only remove a redundant review for this applicant. Never release a payment or a related document."""
+    from engine_v2.extractors.payment_completeness import FIELD
+    from engine_v2.pipeline.text_layer_trust import RASTER_ONLY
+
+    # The extractor caps failed arithmetic at .4. A missing or invalid
+    # document score cannot substitute for this known cap.
+    if (ocr.detected_doc_type != DocType.NHIS_PAYMENT or ocr.tier != "localocr"
+            or ocr.engine != "own" or ocr.page_count != 1 or ocr.is_screen_capture or ocr.confidence != .4
+            or ocr.fallback_reason != (RASTER_ONLY if file_format.lower() == "pdf" else "")
+            or not only_payment_amounts_failed(ocr.fields)
+            or not {"성명", "생년월일"} <= ocr.bboxes.keys()):
+        return False
+    try:
+        proof = json.loads(ocr.fields[FIELD])
+        score = proof["subscriber_confidence"]
+    except (KeyError, ValueError, TypeError):
+        return False
+    return (proof.get("version") == 1 and type(score) in (float, int)
+            and engine_config.OCR_CONFIDENCE_THRESHOLD <= score <= 1
+            and engine_config.OCR_CONFIDENCE_THRESHOLD <= ocr.classification_confidence <= 1)
+
+
 def _check_billing_months(ocr: OcrResult, req: DocRequirement) -> list[CheckFinding]:
     """Reject only independently proven range or bounded amount omissions."""
     from engine_v2.extractors.payment_period import FIELD
@@ -889,11 +912,24 @@ def _check_document(
         and req.accepts(ocr.detected_doc_type)
     ):
         if ocr.detected_doc_type in (DocType.NHIS_PAYMENT, DocType.NHIS_QUALIFICATION):
-            assessment = nhis_subscriber_assessment(
-                identity, str(ocr.detected_doc_type),
-                {} if unverified_ocr(ocr.confidence, ocr.fallback_reason) else ocr.fields,
-                related_nhis_docs or []
-            )
+            if unverified_ocr(ocr.confidence, ocr.fallback_reason):
+                assessment = (
+                    "NHIS_SUBSCRIBER_UNVERIFIED", "NEEDS_REVIEW",
+                    "가입자 정보의 자동 대조가 보류되어 담당자가 확인합니다.",
+                    "판독 신뢰도 또는 출처가 불확실해 가입자 정보를 대조할 수 없습니다.",
+                )
+                if _payment_identity_readable(ocr, file_format):
+                    checked, mismatched = compare(identity, ocr.fields)
+                    if len(checked) == 2:
+                        assessment = None if not mismatched else (
+                            CODE_NHIS_SUBSCRIBER_IDENTITY_REVIEW, "NEEDS_REVIEW",
+                            "가입자와 신청자의 관계를 담당자가 확인합니다.",
+                            "가입자 정보가 본인인증 정보와 다릅니다. 자격확인서에서 피부양자 관계를 확인하세요.",
+                        )
+            else:
+                assessment = nhis_subscriber_assessment(
+                    identity, str(ocr.detected_doc_type), ocr.fields, related_nhis_docs or []
+                )
             if assessment:
                 code, severity, applicant_message, officer_detail = assessment
                 findings.append(CheckFinding(
@@ -1260,7 +1296,7 @@ def finalize_image_quality(
         required_fields_unreadable = any(
             f.code in ESSENTIAL_FIELD_UNREADABLE_CODES
             or f.code == CODE_MISSING_BILLING_MONTHS and f.severity == "NEEDS_REVIEW"
-            or f.code == CODE_NHIS_SUBSCRIBER_IDENTITY_REVIEW
+            or f.code in {CODE_NHIS_SUBSCRIBER_IDENTITY_REVIEW, "NHIS_SUBSCRIBER_UNVERIFIED"}
             and not str(ocr.fields.get("성명") or ocr.fields.get("가입자성명") or "").strip()
             for f in result.findings
         )
