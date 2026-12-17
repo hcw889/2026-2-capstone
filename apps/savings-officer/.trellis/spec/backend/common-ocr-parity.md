@@ -117,3 +117,13 @@ with a digit still blocks recovery. Keep the existing identity, date, month,
 total and prior amount checks. The previous per-cell path still handles ordinary
 O/o confusions. A blank or total alone never supplies a zero. Youth lacks the
 required independent payment evidence and keeps its existing review behavior.
+
+### Raster payment retry diagnostics
+
+For a single-page savings payment scan with both independent proofs, a blocked
+amount retry may add a payment_retry_note to the first OCR result. Use only fixed
+stage labels and physical table positions. Never include raw OCR tokens, exception
+messages, paths, identity, amounts or dates. Keep the initial fields and confidence,
+and leave success and review rules unchanged. Only the savings officer document
+view displays this optional note. It is separate from quality_note, extracted
+facts, applicant responses and the AI summary input. No backfill is needed.

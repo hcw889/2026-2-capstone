@@ -605,7 +605,7 @@ def test_no_raster_payment_retry_without_both_proofs(proof, tmp_path, monkeypatc
     "crop_nonzero", "crop_error", "different_name", "missing_row", "month_label", "changed_care",
     "low_amount_guard", "wrong_period", "extra_failure", "header", "strong_digit", "weak_digit",
     "multi_letters", "multi_blank", "multi_digit", "multi_crop", "multi_shift", "multi_limit",
-    "multi_care", "multi_outside", "multi_outside_conflict",
+    "multi_care", "multi_outside", "multi_outside_conflict", "retry_failed", "bad_paid_cell",
 ])
 def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatch, tmp_path):
     import json
@@ -686,6 +686,10 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
         first.fields[payment_period.FIELD] = fields[payment_period.FIELD].replace("2025-01", "2025-02")
     elif defect == "extra_failure":
         first.fields["판독검증실패"] += ", page_names_match"
+    elif defect == "retry_failed":
+        result.fields["판독검증실패"] = "paid_total_matches, PRIVATE_EXCEPTION_TEXT"
+    elif defect == "bad_paid_cell":
+        cleaned[0][1].words[index+9*4+6].text = "PRIVATE_CELL_TEXT"
     elif defect == "header":
         cleaned[0][1].words[2].text = "보수"
     elif defect in ("strong_digit", "weak_digit"):
@@ -702,7 +706,7 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
         if defect == "padded_zero":
             return ("0", .7) if len(crops) == 1 else ("0", .99)
         if defect == "crop_error":
-            raise ValueError
+            raise ValueError("PRIVATE_EXCEPTION_TEXT /storage/private.pdf")
         return {"weak_crop": ("0", .7), "crop_letter": ("O", .99),
                 "crop_nonzero": ("1", .99)}.get(defect, ("0", .99))
 
@@ -712,7 +716,9 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
     monkeypatch.setattr(localocr.LocalOcr, "_from_ocr_pages", lambda *args, **kwargs: result)
     monkeypatch.setattr(render_match, "_read_clip", crop)
     monkeypatch.setattr(payment_completeness, "confirmed", lambda *args: True)
+    before = dict(first.fields)
     checked = render_match.retry_raster_nhis(first, path, original)
+    assert first.fields == before
     recovered = defect in {"none", "padded_zero", "embedded_zero", "paid_ok",
                            "multi_letters", "multi_care", "multi_outside"}
     if recovered and defect.startswith("multi_"):
@@ -720,6 +726,33 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
     assert checked is (result if recovered else first)
     assert len(json.loads(first.fields["월별고지금액"])) < 12
     assert ("0원" in checked.quality_note) is recovered
+    note = checked.payment_retry_note
+    assert bool(note) is not recovered
+    assert not any(raw in note for raw in ("가상", "1999", "PRIVATE_", "storage", "FAKE", "100", "2025"))
+    expected = {
+        "crop_error": "1월 건강보험료 고지 칸 원본 대조 단계에서 처리 중 오류",
+        "multi_crop": "6월 건강보험료 고지 칸 원본 대조",
+        "different_name": "발급일·가입자 정보 대조",
+        "wrong_period": "쪽 표기와 조회기간 대조",
+        "header": "고지·납부 열 머리글 확인",
+        "retry_failed": "재판독한 납부금액 합계 검증",
+        "bad_paid_cell": "5월 장기요양보험료 납부 금액 판독",
+        "multi_limit": "첫 판독의 월별 고지금액과 월 수 확인",
+    }
+    if defect in expected:
+        assert expected[defect] in note
+    if defect == "crop_error":
+        from demo.backend.api.common import document_dict
+        from demo.backend.officer_summary import summary_payload
+
+        doc = stored(checked, "NEEDS_REVIEW")
+        doc.doc_type = doc.expected_doc_type = str(checked.detected_doc_type)
+        view = _document_view(doc, {})
+        assert view["payment_retry_note"] == note
+        assert note not in str(document_dict(doc))
+        assert note not in str(summary_payload({"documents": [view]}))
+        del doc.ocr_json["payment_retry_note"]
+        assert _document_view(doc, {})["payment_retry_note"] is None
     if defect == "padded_zero":
         assert len(crops) == 2 and crops[1].contains(crops[0])
     if defect in ("crop_letter", "crop_nonzero"):
@@ -921,7 +954,12 @@ def test_care_omission_can_suppress_a_legible_zero_in_the_same_month(tmp_path, m
     monkeypatch.setattr(render_match, "_read_clip", crop)
     first = SimpleNamespace(fields=original_fields, issue_date=date(2026, 3, 3))
     candidate = SimpleNamespace(fields=fields, issue_date=first.issue_date)
-    recovered = render_match._scan_payment_agrees(first, candidate, original, cleaned, path=path)
+    check = render_match._PaymentCheck()
+    recovered = render_match._scan_payment_agrees(first, candidate, original, cleaned, path=path, check=check)
+    if defect.endswith("bad_crop"):
+        assert check.stage == "3월 장기요양보험료 고지 칸 원본 대조"
+    if defect == "grid_strong":
+        assert check.stage == "5월 원본 행의 숫자 모양 대조"
     assert recovered is (defect in ("none", "letters", "grid_ok"))
     if recovered:
         assert len(crops) == 8

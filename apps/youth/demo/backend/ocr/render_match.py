@@ -6,7 +6,7 @@ the original read and its existing review/failure policies.
 """
 import json
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from engine.config import OCR_CONFIDENCE_THRESHOLD as MIN_CONFIDENCE
@@ -524,32 +524,62 @@ def _nhis_print(path, kind):
         return [(images[0], read)]
 
 
-def _annual_table(pages, *, visible):
+_PREMIUM_COLUMNS = ("건강보험료", "장기요양보험료", "보수 외 소득월액(건강)", "보수 외 소득월액(요양)")
+
+
+def _row_label(index):
+    # Physical positions only, never interpolate OCR tokens or exception text.
+    return f"{index + 1}월" if index < 12 else ("연말정산" if index == 12 else "합계")
+
+
+def _column_label(index):
+    return _PREMIUM_COLUMNS[index % 4] + (" 고지" if index < 4 else " 납부")
+
+
+@dataclass
+class _PaymentCheck:
+    stage: str = "원본 쪽 확인"
+
+    def hold(self, first, *, error=False):
+        if first.detected_doc_type == DocType.NHIS_PAYMENT:
+            reason = "처리 중 오류가 발생했습니다." if error else "확인을 마치지 못했습니다."
+            first.payment_retry_note = f"납부확인서 재판독 보류 · {self.stage} 단계에서 {reason}"
+        return first
+
+
+def _annual_table(pages, *, visible, check=None):
     """Bound the legacy 12-month, eight-column form, including its zero placeholders."""
     from engine_v2.extractors import nhis_common as common
     from engine_v2.pipeline.layout import line_text, squash
 
+    check = check or _PaymentCheck()
+    check.stage = "월별 표 시작 위치 확인"
     lines = common.page_lines(*pages[0])
     starts = [i for i, row in enumerate(lines) if squash(row[0].text) in ("1월", "01월")]
     if len(starts) != 1:
         return None
     start = starts[0]
+    check.stage = "고지·납부 열 머리글 확인"
     header = squash("".join(line_text(row) for row in lines[:start]))
     if (header.count("보수외") < 4 or header.count("소득월액") < 4 or
             not all(key in header for key in ("고지금액", "납부금액", "월별", "사업장명칭", "납부자번호"))):
         return None
+    check.stage = "월별 표와 합계 행 구성 확인"
     body = lines[start:start + 14]
     if len(body) != 14 or sum(squash(row[0].text) == "합계" for row in lines) != 1:
         return None
     values, zeros = [], set()
     for i, row in enumerate(body, 1):
+        check.stage = f"{_row_label(i - 1)} 행 구성 확인"
         key = squash(row[0].text)
         labels = {f"{i}월", f"{i:02d}월"} if i <= 12 else {"연말정산" if i == 13 else "합계"}
         if (key not in labels or len(row) != (5 if i == 13 else 9)
                 or not MIN_CONFIDENCE <= row[0].conf <= 1):
             return None
         amounts = []
-        for w in row[1:]:
+        for col, w in enumerate(row[1:]):
+            if i != 13:
+                check.stage = f"{_row_label(i - 1)} {_column_label(col)} 금액 판독"
             token = squash(w.text)
             # An OCR O is a possible zero only when the other read has a
             # literal zero in that exact cell and every column balances.
@@ -565,8 +595,10 @@ def _annual_table(pages, *, visible):
                 return None
         else:
             values.append(amounts)
-    if any(sum(col[:-1]) != col[-1] for col in zip(*values)):
-        return None
+    for index, col in enumerate(zip(*values)):
+        if sum(col[:-1]) != col[-1]:
+            check.stage = f"{_column_label(index)} 합계 대조"
+            return None
     return values, zeros
 
 
@@ -714,14 +746,19 @@ def _printed_zero_row(page, raw, clean):
         for (x, y), cx, cy in zip(sorted(glyphs), xs, ys))
 
 
-def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
+def _scan_payment_agrees(first, result, original, cleaned, *, path=None, check=None):
     """Legacy raster calendar: require the complete 8-column table and all original billing facts."""
     from engine_v2.extractors import nhis_common, payment_paging, payment_period, payment_completeness
     from engine_v2.pipeline.layout import squash
 
-    table = _annual_table(cleaned, visible=False)
-    if not table or first.issue_date != result.issue_date:
+    check = check or _PaymentCheck()
+    table = _annual_table(cleaned, visible=False, check=check)
+    if not table:
         return False
+    check.stage = "발급일 대조"
+    if first.issue_date != result.issue_date:
+        return False
+    check.stage = "쪽 표기와 조회기간 대조"
     left, right = _facts(first.fields), _facts(result.fields)
     for data in (left, right):
         paging = data[payment_paging.FIELD]
@@ -732,9 +769,11 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
             return False
     if left[payment_period.FIELD]["period"] != right[payment_period.FIELD]["period"]:
         return False
+    check.stage = "납부 내역 완전성 검증"
     proof = json.loads(result.fields[payment_completeness.FIELD])
     if not payment_completeness.confirmed(proof, result.fields, result.issue_date, []):
         return False
+    check.stage = "월별 고지 내역 12개월 확인"
     months = sorted(right["월별고지금액"])
     if len(months) != 12 or months != [f"{months[0][:4]}-{i:02}" for i in range(1, 13)]:
         return False
@@ -742,12 +781,14 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
     # the exact same cells. Never repair a missing row or a partial year.
     missing = []
     for col, key in enumerate(("월별고지금액", "월별장기요양보험료", "월별보수외소득월액_건강")):
+        check.stage = f"{_column_label(col)} 내역 대조"
         observed = left.get(key)
         if (not isinstance(observed, dict) or not observed or set(right[key]) != set(months)
                 or not observed.items() <= right[key].items()
                 or any(int(right[key][m]) != row[col] for m, row in zip(months, table[0]))):
             return False
         missing.append(set(months) - observed.keys())
+    check.stage = "첫 판독에서 빠진 월 확인"
     failed = "monthly_amounts_numeric" in first.fields.get("판독검증실패", "")
     if bool(missing[0]) != failed or len(missing[0]) > 6 or (not failed and any(missing)):
         return False
@@ -755,6 +796,7 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
     checks = []
     # Reject a changed or removed legible payment, including a conflicting
     # printed total. Watermark fragments need not be present on both reads.
+    check.stage = "원본 월별 표 시작 위치 대조"
     rows = [nhis_common.page_lines(*p[0]) for p in (original, cleaned)]
     starts = [[i for i, row in enumerate(lines) if squash(row[0].text) in ("1월", "01월")] for lines in rows]
     if any(len(s) != 1 for s in starts):
@@ -764,9 +806,11 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
         return [w for w in line[1:] if (multiple or w.conf >= MIN_CONFIDENCE) and re.search(r"[1-9]", squash(w.text))]
 
     for n in range(14):
+        check.stage = f"{_row_label(n)} 행 위치 대조"
         raw, clean = [lines[s[0] + n] for lines, s in zip(rows, starts)]
         if squash(raw[0].text) != squash(clean[0].text):
             return False
+        check.stage = f"{_row_label(n)} 행 금액 대조"
         before, after = nonzero(raw), nonzero(clean)
         conflict = len(before) != len(after) or any(
             abs(w.x0 - v.x0) >= 1 or squash(w.text) != squash(v.text) for w, v in zip(before, after))
@@ -775,9 +819,10 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
         if (0 in cols and not zero_row) or (conflict and not (multiple and zero_row)):
             return False
         if cols:
-            checks.append((raw, clean, cols, zero_row, conflict))
+            checks.append((n, raw, clean, cols, zero_row, conflict))
     if not checks:
         return True
+    check.stage = "원본 PDF 쪽수와 방향 확인"
     if path is None:
         return False
     import pymupdf
@@ -786,13 +831,16 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
         if len(doc) != 1 or doc[0].rotation:
             return False
         page = doc[0]
-        for raw, clean, cols, zero_row, conflict in checks:
+        for n, raw, clean, cols, zero_row, conflict in checks:
+            check.stage = f"{_row_label(n)} 원본 행의 숫자 모양 대조"
             row_verified = multiple and zero_row and _printed_zero_row(page, raw, clean)
             if conflict and not row_verified:
                 return False
-            if not all(_printed_zero(page, raw, clean, col, require_glyph=multiple and not row_verified,
-                                     paired_care_missing=1 in cols, row_verified=row_verified) for col in cols):
-                return False
+            for col in cols:
+                check.stage = f"{_row_label(n)} {_column_label(col)} 칸 원본 대조"
+                if not _printed_zero(page, raw, clean, col, require_glyph=multiple and not row_verified,
+                                     paired_care_missing=1 in cols, row_verified=row_verified):
+                    return False
         return True
 
 
@@ -826,6 +874,7 @@ def retry_raster_nhis(first, path, pages):
             or first.is_encrypted or first.is_screen_capture or first.fallback_reason
             or first.fields.get("열람용표시") or not first.fields.get("성명") or not first.fields.get("생년월일")):
         return first
+    check = _PaymentCheck()
     payment = kind == DocType.NHIS_PAYMENT
     failures = set(first.fields.get("판독검증실패", "").split(", "))
     if payment:
@@ -835,48 +884,70 @@ def retry_raster_nhis(first, path, pages):
         missing_amount = {"monthly_amounts_numeric", "monthly_total_matches", "paid_total_matches"}
         if "양식판독상태" in first.fields or failures not in (
                 {"paid_total_matches"}, missing_amount, missing_amount - {"paid_total_matches"}):
+            if missing_amount & failures:
+                check.stage = "첫 판독의 양식·검증 항목 확인"
+                return check.hold(first)
             return first
         if "monthly_amounts_numeric" in failures:
+            check.stage = "첫 판독의 월별 고지금액과 월 수 확인"
             if first.fields.get("월별고지금액상태") == "불확실":
-                return first
+                return check.hold(first)
             try:
                 billed = json.loads(first.fields.get("월별고지금액", ""))
             except (TypeError, ValueError):
-                return first
+                return check.hold(first)
             if not isinstance(billed, dict) or not 6 <= len(billed) <= 11:
-                return first
+                return check.hold(first)
     elif (first.fields.get("양식판독상태") != "불완전" or not failures <= {
             "발급일_consistent", "nhis_issue_location_unique", "nhis_history_cells_read", "nhis_blank_marker",
             "recent_five_years_covered", "발급일_required"}):
         return first
+    check.stage = "원본 쪽 확인"
     try:
         if not _all_pages_read(first, pages) and not (payment and _embedded_payment_page(path, pages)):
-            return first
+            return check.hold(first)
+        check.stage = "PDF 이미지 구성 확인"
         kinds = localocr._page_draw_kinds(path)
         if len(kinds) != 1 or "fill-image" not in kinds[0] or kinds[0] - {"fill-image", "fill-path", "stroke-path"}:
-            return first
+            return check.hold(first)
+        check.stage = "배경 무늬 제거 후 쪽 판독"
         cleaned = _nhis_print(path, kind)
         if not _all_pages_read(first, cleaned):
-            return first
+            return check.hold(first)
         if payment:
+            check.stage = "표의 작은 글자 재판독"
             _reread_cells(path, cleaned, kind, raster=True)
+        check.stage = "재판독 결과 검증"
         candidate = localocr.LocalOcr()._from_ocr_pages(cleaned, [cleaned[0][0]], path, "own", retry=False)
-        if (not _complete(candidate) or candidate.detected_doc_type != kind
-                or (first.issue_date and first.issue_date != candidate.issue_date)
+        if not candidate or candidate.detected_doc_type != kind:
+            check.stage = "재판독 서류 종류 확인"
+            return check.hold(first)
+        if not _complete(candidate):
+            failed = candidate.fields.get("판독검증실패", "").split(", ")
+            if "monthly_amounts_numeric" in failed:
+                check.stage = "재판독한 월별 금액의 숫자 확인"
+            elif "monthly_total_matches" in failed:
+                check.stage = "재판독한 고지금액 합계 검증"
+            elif "paid_total_matches" in failed:
+                check.stage = "재판독한 납부금액 합계 검증"
+            return check.hold(first)
+        check.stage = "발급일·가입자 정보 대조"
+        if ((first.issue_date and first.issue_date != candidate.issue_date)
                 or any(first.fields.get(k) != candidate.fields.get(k) for k in ("성명", "생년월일", "가입구분"))):
-            return first
+            return check.hold(first)
         if payment:
-            if not _scan_payment_agrees(first, candidate, pages, cleaned, path=path):
-                return first
+            if not _scan_payment_agrees(first, candidate, pages, cleaned, path=path, check=check):
+                return check.hold(first)
         elif not _scan_acquisition_agrees(pages, cleaned, candidate.issue_date):
             return first
+        check.stage = "재판독 결과 반영"
         candidate.quality_note = "배경 무늬를 줄여 다시 읽고 원래 화면의 판독값과 대조했습니다."
         if payment and "monthly_amounts_numeric" in failures:
             candidate.quality_note += " 첫 판독에서 빠진 금액은 각 칸을 원본과 월별 표에서 대조해 0원으로 확인했습니다."
         candidate.image_quality = min(first.image_quality, candidate.image_quality)
         return candidate
     except Exception:
-        return first
+        return check.hold(first, error=True)
 
 
 def _retry_nhis(text, path, original):

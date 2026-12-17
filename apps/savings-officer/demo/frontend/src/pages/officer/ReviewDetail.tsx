@@ -204,6 +204,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
                 {finding.how_to_fix && <p>{plainText(finding.how_to_fix)}</p>}
                 {finding.link && /^https?:\/\//.test(finding.link) && <a href={finding.link} target="_blank" rel="noreferrer">기존 안내 보기</a>}
               </li>)}</ul> : <p className="muted">이 서류에 저장된 확인 사유가 없습니다.</p>}
+              {activeDoc.payment_retry_note && <p className="ocr-note" role="note">{activeDoc.payment_retry_note}</p>}
               {activeDoc.ocr_quality_note && <p className="ocr-note">{activeDoc.ocr_quality_note}</p>}
               {activeDoc.ocr_fallback_reason && <p className="ocr-note">{ocrSourceNote(activeDoc.ocr_fallback_reason) ?? activeDoc.ocr_fallback_reason}</p>}
               {fieldCaution && <p className="ocr-field-caution" role="note" data-ocr-field-caution>{fieldCaution}</p>}

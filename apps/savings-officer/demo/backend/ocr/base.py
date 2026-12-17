@@ -74,6 +74,8 @@ class OcrResult:
     classification_confidence: float = 0.0
     #: 판독 소요 시간(ms). R2.1의 5초 기준을 화면에서 보여주기 위해 남긴다.
     elapsed_ms: int = 0
+    #: Fixed labels only. For officer inspection, outside extracted facts and AI input.
+    payment_retry_note: str = ""
 
     def __post_init__(self) -> None:
         self.fields = mask_data(self.fields)
