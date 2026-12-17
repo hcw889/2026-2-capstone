@@ -125,9 +125,54 @@ def classify_with_evidence(text: str) -> tuple[DocType | None, str]:
     return None, "본문에서 지원 서류의 제목·서식 단서를 찾지 못했습니다."
 
 
+def _resident_with_family_notice(pages) -> tuple[DocType | None, str]:
+    """Only discount family-certificate mentions in small, lower-page notice lines."""
+    from statistics import median
+    from engine_v2.pipeline.layout import group_lines, line_text, normalize
+    from engine_v2.pipeline.resident_title import classify_resident_title
+
+    keyword = DocType.FAMILY_RELATION_CERTIFICATE.value
+    kind = None
+    mentions = 0
+    for page, result in pages:
+        # Require a distinct, consistent resident title on *each* sheet. A
+        # different certificate or a page without a title cannot borrow one.
+        title, evidence = classify_resident_title([(page, result)])
+        if not title or (kind and kind != title):
+            return None, ""
+        kind = title
+        words = normalize(result.words, page.page, page.pixel_size)
+        ordinary = median(w.y1 - w.y0 for w in words if re.search("[가-힣]", w.text))
+        flat = _squeeze(result.text)
+        if classify(flat.replace(keyword, "")) is not None:
+            return None, ""  # A competing form keyword is not a footer-only collision.
+        count = flat.count(keyword)
+        footer_count = 0
+        for row in group_lines(words):
+            text = _squeeze(line_text(row))
+            if keyword not in text:
+                continue
+            if (any(w.cy < 75 or w.cy > 100 for w in row)
+                    or median(w.y1 - w.y0 for w in row) > ordinary
+                    or len(text.replace(keyword, "")) < 4):
+                return None, ""
+            footer_count += text.count(keyword)
+        if count != footer_count:
+            return None, ""
+        mentions += count
+    if not mentions:
+        return None, ""
+    detected = DocType.RESIDENT_ABSTRACT if kind == "abstract" else DocType.RESIDENT_CERTIFICATE
+    return detected, evidence + " 가족관계증명서 문구는 하단 안내문에서만 확인했습니다."
+
+
 def classify_pages_with_evidence(pages) -> tuple[DocType | None, str]:
-    """Preserve legacy keywords, then use coordinates only when unclassified."""
+    """Check a possible footer collision before accepting a family certificate."""
     detected, evidence = classify_with_evidence("\n".join(r.text for _, r in pages))
+    if detected == DocType.FAMILY_RELATION_CERTIFICATE:
+        resident, title = _resident_with_family_notice(pages)
+        if resident:
+            return resident, title
     if detected is not None:
         return detected, evidence
     from engine_v2.extractors.daily_work_record import recognizes

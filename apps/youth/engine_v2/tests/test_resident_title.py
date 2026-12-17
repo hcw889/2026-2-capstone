@@ -56,3 +56,27 @@ def test_side_notice_and_footer_only_are_not_subtitle_evidence():
     cells = s.resident(subtitle=False)
     cells += [s.word(960, 300, 300, '초 본 등 본', 65)]
     assert classify_resident_title([s.page(cells, size=(2065, 2923))])[0] is None
+
+
+@pytest.mark.parametrize('scope,expected', [('개인별', 'abstract'), ('세대별', 'register')])
+@pytest.mark.parametrize('phrase', ['원본 내용과', '기재 내용을'])
+def test_attestation_next_to_large_heading_can_recover_missing_subtitle(scope, expected, phrase):
+    cells = [c for c in s.resident(subtitle=False) if not (c[0] > 900 and c[1] < 300)]
+    cells += [s.word(960, 155, 700, f'{scope} 주민 등록 표의', 38),
+              s.word(960, 211, 610, phrase + ' 가상 증명 문구', 38)]
+    pages = [s.page(cells, size=(2065, 2923))]
+    kind, evidence = classify_resident_title(pages)
+    assert kind == expected
+    assert '증명 문구' in evidence
+
+
+@pytest.mark.parametrize('options,y,phrase', [
+    ({'main': False}, 160, '개인별 주민등록표의 원본 내용과'),
+    ({'subtitle': False}, 2220, '개인별 주민등록표의 원본 내용과'),
+    ({'subtitle': False}, 160, '개인별 주민등록표'),
+    ({'kind': '등본'}, 160, '개인별 주민등록표의 원본 내용과'),
+    ({'kind': '초본'}, 160, '세대별 주민등록표의 기재 내용을'),
+])
+def test_attestation_needs_heading_position_and_no_contradiction(options, y, phrase):
+    cells = s.resident(**options) + [s.word(960, y, 720, phrase, 35)]
+    assert classify_resident_title([s.page(cells, size=(2065, 2923))])[0] is None

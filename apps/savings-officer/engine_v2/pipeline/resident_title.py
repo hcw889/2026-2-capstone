@@ -8,15 +8,11 @@ from .layout import group_lines, normalize, squash
 
 
 def classify_resident_title(pages) -> tuple[str | None, str]:
-    """Return abstract/register only from large adjacent upper-page title words.
-
-    Callers run their legacy keyword classifier first. Reading order outside the
-    title, small side notices and lower-page combined notices are not evidence.
-    """
+    """Use the large resident heading with its subtitle or adjacent attestation."""
     from ..extractors.nhis_forms import label_hits
 
     kinds = set()
-    seen = False
+    attested = False
     for page, result in pages:
         if not page.pixel_size:
             continue
@@ -33,7 +29,17 @@ def classify_resident_title(pages) -> tuple[str | None, str]:
             height = bottom - top
             if height < 1.25 * ordinary:
                 continue
-            seen = True
+            # OCR may interleave the title with the adjacent attestation or
+            # lose its opening words. Never search the body for these phrases.
+            side = [w for w in upper if w.x0 >= right and top - height <= w.cy <= bottom + height]
+            statement = ''.join(squash(w.text) for row in group_lines(side) for w in row)
+            for match in re.finditer(r'(개인별|세대별)주민등록표의(?:원본내용과|기재내용을)', statement):
+                attested = True
+                kinds.add('abstract' if match[1] == '개인별' else 'register')
+                if '등본은' in statement:
+                    kinds.add('register')
+                if '초본은' in statement:
+                    kinds.add('abstract')
             glyph_width = (right - left) / 5
             below = [w for w in upper if w not in main and
                      top < w.cy <= bottom + 1.8 * height and
@@ -51,6 +57,8 @@ def classify_resident_title(pages) -> tuple[str | None, str]:
                     kinds.add('abstract')
                 if '등본' in text:
                     kinds.add('register')
-    if seen and len(kinds) == 1:
+    if len(kinds) == 1:
+        if attested:
+            return next(iter(kinds)), '좌표 제목 규칙: 쪽 상단 주민등록표 제목과 옆의 증명 문구를 확인했습니다.'
         return next(iter(kinds)), '좌표 제목 규칙: 쪽 상단 큰 주민등록표 제목과 인접한 구분 글자를 확인했습니다.'
     return None, '좌표 제목 규칙: 제목 구분 근거가 없거나 충돌합니다.'
