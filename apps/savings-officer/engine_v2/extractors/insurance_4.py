@@ -567,6 +567,14 @@ def _parse_row(insurance: str, lines: list[list[Word]], anchors: dict[str, float
             row.acquired, row.acquired_words = date_hits[0]
             if len(date_hits) > 1:
                 row.received, row.received_words = date_hits[1]
+            elif row.receipt_date_present:
+                # _dates deduplicates values. Recover a same-day report only
+                # from two explicit, unambiguous occurrences in the date cell.
+                acquired, received, _, complete = _portal_dates(row.date_column_words)
+                if (complete and len(received) == 1
+                        and acquired[0][0] == row.acquired == received[0][0]):
+                    row.acquired, row.acquired_words = acquired[0]
+                    row.received, row.received_words = received[0]
     row.subscriber_name = _normalize_cell(row.subscriber_name)
     row.management_number = _normalize_cell(row.management_number)
     row.workplace_joined = row.workplace_name
@@ -739,7 +747,13 @@ def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None)
     )
     validations.append(common.Validation("row_names_match_header", names_match))
     if not dates_read:
-        warnings.append("가입 행의 자격취득일을 모두 읽지 못했습니다.")
+        for row in nonempty:
+            if row.acquired is None:
+                warnings.append(f"{row.insurance_type} 자격취득일을 확인하지 못했습니다.")
+            if row.receipt_date_present and row.received is None:
+                warnings.append(f"{row.insurance_type} 신고접수일을 확인하지 못했습니다.")
+            elif row.acquired and not row.date_cells_complete:
+                warnings.append(f"{row.insurance_type} 날짜 칸의 표기를 확인하지 못했습니다.")
     if not dates_before_issue:
         warnings.append("발급일보다 뒤인 자격취득일 또는 신고접수일이 있거나 발급일을 확인하지 못했습니다.")
     if not names_match:

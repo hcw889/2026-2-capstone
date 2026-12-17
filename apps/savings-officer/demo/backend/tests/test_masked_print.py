@@ -1,0 +1,177 @@
+"""Synthetic print layers only. No applicant PDFs or OCR output fixtures."""
+import json
+from dataclasses import replace
+from datetime import date
+
+import pymupdf
+import pytest
+
+from demo.backend.ocr import localocr, render_match as match
+from demo.backend.tests.test_pdf_render_match import _calendar
+from engine_v2.extractors import payment_paging, payment_period, payment_completeness
+from engine_v2.extractors import resident_abstract as ra
+from engine_v2.pipeline.preprocess import PageSource
+from engine_v2.tests.nhis_form_samples import coordinate_page, qualification_cells
+
+
+def _pdf(tmp_path, *, ink=False):
+    path = tmp_path / "synthetic.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        if ink:
+            page.draw_rect(page.rect, fill=(0, 0, 0))
+        doc.save(path)
+    return path
+
+
+def _page(cells):
+    image, read = coordinate_page(cells)
+    image.dpi = 300
+    image.source = PageSource.RENDER
+    read.engine = "own"
+    return [(image, read)]
+
+
+@pytest.mark.parametrize("defect", ["none", "date", "weak", "different", "no_bracket"])
+def test_unverified_note_remains_unchanged(tmp_path, monkeypatch, defect):
+    monkeypatch.setattr(ra, "_table_bounds", lambda _: (20, 75))
+    cells = [(9, 40, "2"), (14, 40, "행정구역변경]")]
+    if defect == "date":
+        cells.append((65, 40, "2020.01.01"))
+    original = _page(cells)
+    text = {"different": "[지번변경]", "no_bracket": "행정구역변경]"}.get(defect, "[행정구역변경]")
+    monkeypatch.setattr(match, "_read_clip", lambda *_: (text, .2 if defect == "weak" else .99))
+    verified = match._masked_note_cells(_pdf(tmp_path), original, ra)
+    assert verified[0][1].words[1].text == (text if defect == "none" else cells[1][2])
+    assert original[0][1].words[1].text == cells[1][2]
+
+
+@pytest.mark.parametrize("defect", ["none", "ink", "date", "member", "missing", "extra"])
+def test_only_faint_isolated_watermark_digits_can_be_discarded(tmp_path, defect):
+    cells = [(x, y, t) for x, y, t in qualification_cells() if t != "----------"]
+    raw = [(x, y, t) for x, y, t in cells if defect != "missing" or t != "이하여백"]
+    raw.append((25, 60, "가상" if defect == "extra" else "7"))
+    if defect == "member":
+        cells = [(x, y, "다른가족" if t == "가짜가족" else t) for x, y, t in cells]
+    day = date(2026, 3, 4 if defect == "date" else 3)
+    assert match._qualification_agrees(_page(raw), _page(cells), _pdf(tmp_path, ink=defect == "ink"), day) == (defect == "none")
+
+
+@pytest.mark.parametrize("defect", ["none", "weak", "digit", "inside", "total", "identity", "amount", "unreadable"])
+def test_partial_period_requires_printed_zero_and_identical_finances(tmp_path, monkeypatch, defect):
+    pages = _calendar()
+    page, read = pages[0]
+    page.dpi, page.source, read.engine = 300, PageSource.RENDER, "own"
+    label = {"inside": "10월", "total": "합계"}.get(defect, "1월")
+    index = next(i for i, word in enumerate(read.words) if word.text == label) + 2
+    read.words[index].text = "O"
+    months = ["2025-10", "2025-11", "2025-12"]
+    billed = dict(zip(months, ["0", "0", "100"]))
+    period = [months[0], months[-1]]
+    day = date(2026, 3, 3)
+    fields = {"성명": "가상시험", "생년월일": "1999-01-01", "가입구분": "직장",
+              "월별고지금액": json.dumps(billed), "발급일": day.isoformat(),
+              payment_period.FIELD: json.dumps(dict(period=period, status="UNDETERMINED")),
+              payment_paging.FIELD: json.dumps(payment_paging.collect(pages))}
+    proof = dict(version=1, period=period, months=months, monthly_values=billed,
+                 issue_date=day.isoformat(), printed_total_observed=True, arithmetic_complete=True,
+                 issue_information_read=True, period_status="UNDETERMINED",
+                 financial_fields={k: fields[k] for k in payment_completeness.FINANCIAL_FIELDS if k in fields})
+    fields[payment_completeness.FIELD] = json.dumps(proof)
+    first = match.OcrResult(match.DocType.NHIS_PAYMENT, confidence=.95, issue_date=day, fields=fields)
+    candidate = replace(first, fields=fields.copy())
+    if defect == "identity":
+        candidate.fields["성명"] = "다른시험"
+    if defect == "amount":
+        candidate.fields["월별고지금액"] = "{}"
+    if defect != "unreadable":
+        candidate.fields[payment_period.FIELD] = json.dumps(dict(period=period, status="READABLE"))
+        candidate.fields[payment_completeness.FIELD] = json.dumps(dict(proof, period_status="READABLE"))
+
+    def extract(self, verified, *args, **kwargs):
+        assert verified[0][1].words[index].text == "0"
+        return candidate
+
+    monkeypatch.setattr(localocr.LocalOcr, "_from_ocr_pages", extract)
+    monkeypatch.setattr(match, "_read_clip", lambda *_: ("9" if defect == "digit" else "0",
+                                                        .5 if defect == "weak" else .98))
+    result = match.retry_raster_nhis(first, _pdf(tmp_path), pages)
+    assert result is (candidate if defect == "none" else first)
+    assert read.words[index].text == "O"
+
+
+@pytest.mark.parametrize("defect", ["none", "reuse", "rotated", "extra_image", "annotation", "partial"])
+def test_only_recognized_print_masks_are_eligible(monkeypatch, defect):
+    from types import SimpleNamespace
+
+    rect = pymupdf.Rect(0, 0, 595, 842)
+    background = (1, 0, 1240, 1754, 8, "DeviceRGB")
+    ops = [("fill-image", rect), ("fill-imgmask", rect)]
+    if defect == "extra_image":
+        ops.append(("fill-image", rect))
+
+    class Document(list):
+        needs_pass = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+    def page(n):
+        mask = (2 if defect == "reuse" else n, 0, 2200, 900 if defect == "partial" else 3200, 1, "")
+        info = [dict(width=1240, height=1754, bpc=8, bbox=rect),
+                dict(width=mask[2], height=mask[3], bpc=1, bbox=(15, 10, 543, 778))]
+        return SimpleNamespace(get_image_info=lambda: info, rect=rect, cropbox=rect, mediabox=rect, first_widget=None,
+                               rotation=90 if defect == "rotated" else 0, first_annot=defect == "annotation",
+                               get_images=lambda: [background, mask], get_bboxlog=lambda: ops)
+
+    monkeypatch.setattr(pymupdf, "open", lambda _: Document([page(2), page(3)]))
+    assert match.masked_print("synthetic.pdf") == (defect == "none")
+
+
+@pytest.mark.parametrize("defect", ["none", "number", "date", "note", "separator", "province",
+                                    "different_crop", "weak", "shift", "empty", "terminal"])
+def test_address_comparison_requires_both_sources(monkeypatch, defect):
+    from types import SimpleNamespace
+
+    left = dict(no=1, address="전북가상시가상로10-1", sido="전북", reported="2020-01-01", notes=[])
+    right = dict(left, address="전북가상시다상로10-1")
+    changes = {"number": dict(address="전북가상시가상로10-2"), "date": dict(reported="2020-01-02"),
+               "note": dict(notes=["[변경]"]), "separator": dict(address="전북가상시가상로10.1"),
+               "province": dict(sido="전남"), "terminal": dict(address=left["address"] + ".")}
+    right.update(changes.get(defect, {}))
+    if defect == "terminal":
+        left, right = right, left
+
+    def row(text, dx):
+        w = SimpleNamespace(x0=15, px=(100 + dx, 110, 510, 155), page=0, text=text,
+                            conf=.5 if defect == "weak" else .97)
+        return SimpleNamespace(words=[w])
+
+    def crop(page, box):
+        if defect == "empty":
+            return ""
+        if defect == "different_crop" and page == "mask":
+            return right["address"]
+        return left["address"]
+
+    monkeypatch.setattr(match, "_ink_line", crop)
+    a = row(left["address"], 0)
+    b = row(right["address"], 30 if defect == "shift" else 2)
+    assert match._address_agrees(ra, a, b, left, right, ["full"], ["mask"]) == (defect in {"none", "terminal"})
+
+
+@pytest.mark.parametrize("line_break", [True, False])
+def test_period_between_digits_requires_distinct_lines_in_both_reads(line_break):
+    from types import SimpleNamespace
+
+    def row(punct, split):
+        def word(text, top):
+            return SimpleNamespace(x0=15, px=(100, top, 250, top + 30), page=0, text=text, conf=.98)
+        return SimpleNamespace(words=[word("가상로10" + punct, 110), word("201호", 160 if split else 110)])
+
+    left = {"address": "가상로10.201호"}
+    right = {"address": "가상로10201호"}
+    assert match._address_agrees(ra, row(".", True), row("", line_break), left, right, [], []) == line_break
