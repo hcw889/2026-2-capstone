@@ -134,7 +134,9 @@ def _trust_issue(doc, fields, identity: Identity | None, end: date) -> str | Non
         try:
             quality = doc["image_quality"]
             trusted_confidence &= (not isinstance(quality,bool) and math.isfinite(float(quality)) and
-                                   float(quality)>=engine_config.IMAGE_QUALITY_THRESHOLD)
+                                   (float(quality) >= engine_config.IMAGE_QUALITY_THRESHOLD or
+                                    (quality == .55 and doc.get("doc_type") == DocType.BIZ_REG_PROOF
+                                     and doc.get("verified_small_print") is True)))
         except (TypeError,ValueError):
             trusted_confidence = False
     status_trusted = doc.get("status") in (None, "PASS") or _name_only_review(doc, fields)

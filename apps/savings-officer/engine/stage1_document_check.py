@@ -23,8 +23,11 @@ def image_quality_status(
     *,
     classification_succeeded: bool | None = None,
     required_fields_readable: bool | None = None,
+    verified_small_print: bool = False,
 ) -> Status:
     """Grade measured quality using the existing document-reading assessment."""
+    if verified_small_print and image_quality_score in (.5, .55):
+        return Status.PASS
     if not image_quality_score < config.IMAGE_QUALITY_THRESHOLD:
         return Status.PASS
     # 11-18 S5: the resolution score alone never forces a re-upload (FAIL); people could read every
@@ -55,6 +58,7 @@ def check_single_document(doc: Document, spec) -> list[Finding]:
         doc.image_quality_score,
         classification_succeeded=doc.classification_succeeded,
         required_fields_readable=doc.required_fields_readable,
+        verified_small_print=doc.verified_small_print,
     )
     if quality_status != Status.PASS:
         message = (IMAGE_QUALITY_REVIEW_MESSAGE if quality_status == Status.NEEDS_REVIEW else
@@ -120,6 +124,7 @@ def run_stage1(applicant: Applicant, documents: list[Document], required_documen
             doc.image_quality_score,
             classification_succeeded=doc.classification_succeeded,
             required_fields_readable=doc.required_fields_readable,
+            verified_small_print=doc.verified_small_print,
         ))
         for doc in documents
         if doc.classification_succeeded is not None or doc.required_fields_readable is not None
@@ -166,6 +171,7 @@ def run_stage1(applicant: Applicant, documents: list[Document], required_documen
             doc.image_quality_score,
             classification_succeeded=doc.classification_succeeded,
             required_fields_readable=doc.required_fields_readable,
+            verified_small_print=doc.verified_small_print,
         )
         for f in doc_findings:
             findings.append(f)

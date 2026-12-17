@@ -340,3 +340,86 @@ def test_actual_upload_final_check_submission_and_officer_quality_agree(client, 
         doc = next(row for row in detail["documents"] if row["document_id"] == body["document_id"])
         assert doc["status"] == "NEEDS_REVIEW"
         assert next(f for f in doc["findings"] if f["code"] == "LOW_IMAGE_QUALITY")["how_to_fix"] == QUALITY_REVIEW_GUIDANCE
+
+
+def small_form(kind):
+    from demo.backend.ocr.base import BBox
+    fields = {"성명": "가상신청", "생년월일": "1999-01-01", "발급일": ISSUED.isoformat(),
+              "원본이미지크기": json.dumps([{"page": 0, "width": 840, "height": 1200}]),
+              "판독검증": "9/9 통과", "양식판독상태": "완전"}
+    if kind == DocType.BIZ_REG_PROOF:
+        fields.update(개업일="2020-01-01", 근로근거신뢰도=".94")
+    elif kind == DocType.NHIS_PAYMENT:
+        fields.update(월별고지금액=json.dumps({"2025-10": "0", "2025-11": "90000", "2025-12": "90000"}),
+                      판독검증="10/11 통과", 판독검증실패="insurance_type_found", 월별고지금액상태="불확실")
+    return OcrResult(kind, .94, image_quality=.55, issue_date=ISSUED, tier="localocr", engine="own",
+                     page_count=1, fields=fields, bboxes={k: BBox(0, 10, 20, 30, 40) for k in fields})
+
+
+def test_verified_photo_keeps_proof_and_checks_work_after_submission():
+    from demo.backend.rules.required_docs import WorkCategory
+    from demo.backend.rules.work_continuity import assess_work
+    read = small_form(DocType.BIZ_REG_PROOF)
+    req = DocRequirement("work", read.detected_doc_type, "사업자등록증명", check_declared_date=False)
+    result = finalize_image_quality(req, read, CheckResult("PASS"), "jpg")
+    assert result.status == "PASS"
+    pipeline, converted = pipeline_for(req, read, result)
+    assert converted.image_quality_score == .55 and converted.verified_small_print
+    assert "LOW_IMAGE_QUALITY" not in {f.code.value for f in pipeline.stage1.findings}
+    fact = document_fact(_row(req, Path("FAKE-work.jpg"), read, result))
+
+    def status():
+        return assess_work(PROGRAMS[DOUBLE_SAVINGS], date(2026, 3, 3), WorkCategory.BUSINESS,
+                           [fact], {"name": "가상신청", "birth": "1999-01-01"}).status
+
+    assert status() == "MET"
+    fact["fields"]["사업자상태"] = "폐업"
+    assert status() == "NOT_MET"
+    fact["verified_small_print"] = False
+    assert status() == "UNDETERMINED"
+
+
+def test_small_payment_zero_and_membership_still_require_review():
+    read = small_form(DocType.NHIS_PAYMENT)
+    req = DocRequirement("payment", read.detected_doc_type, "납부확인서", check_declared_date=False)
+    result = check_document(req, read, file_format="jpg")
+    assert "PAYMENT_AMOUNT_COLUMN_UNCERTAIN" in result.codes
+    assert "LOW_IMAGE_QUALITY" not in result.codes
+    pipeline, converted = pipeline_for(req, read, result)
+    assert converted.verified_small_print and pipeline.stage1.status != Status.PASS
+    assert "LOW_IMAGE_QUALITY" not in {f.code.value for f in pipeline.stage1.findings}
+
+
+@pytest.mark.parametrize("defect", ["box", "confidence", "checks", "size", "screen", "type", "source", "amount"])
+def test_unproven_small_form_stays_on_review(defect):
+    read = small_form(DocType.NHIS_PAYMENT if defect == "amount" else DocType.BIZ_REG_PROOF)
+    req = DocRequirement("proof", read.detected_doc_type, "가상")
+    if defect == "box":
+        del read.bboxes["개업일"]
+    elif defect == "confidence":
+        read.confidence = .84
+    elif defect == "checks":
+        read.fields["판독검증"] = "8/9 통과"
+    elif defect == "size":
+        read.image_quality = .35
+    elif defect == "screen":
+        read.is_screen_capture = True
+    elif defect == "type":
+        read.detected_doc_type = None
+    elif defect == "source":
+        read.fallback_reason = "TEXT_NOT_SHOWN:1"
+    else:
+        read.fields["월별고지금액"] = '{"2025-10":"O"}'
+    assert "LOW_IMAGE_QUALITY" in finalize_image_quality(req, read, CheckResult("PASS"), "jpg").codes
+
+
+def test_small_abstract_requires_print_corroboration():
+    from engine_v2.pipeline.text_layer_trust import SCAN_MATCH
+    read = small_form(DocType.RESIDENT_ABSTRACT)
+    req = DocRequirement("resident", read.detected_doc_type, "초본")
+    read.image_quality = .5
+    read.fields["전입일"] = "2020-01-01"
+    read.page_count = 3
+    assert finalize_image_quality(req, read, CheckResult("PASS")).status == "NEEDS_REVIEW"
+    read.fallback_reason = SCAN_MATCH
+    assert finalize_image_quality(req, read, CheckResult("PASS")).status == "PASS"
