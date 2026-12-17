@@ -3,7 +3,8 @@
  *
  *   · 진행 상태 5단계: 접수 → 서류검토 → 자격심사 → 선정심사 → 결과발표
  *   · 올린 서류의 상태, 미리보기와 다운로드 (자동 판독 내용은 보이지 않는다)
- *   · 동의 이력 (수기 서명 없이도 '누가 언제 무엇에 동의했는지'가 남는다)
+ *   · 동의 이력 (수기 서명 없이도 '누가 언제 무엇에 동의했는지'가 남는다). 서식 한 장에 한 줄: 서식3의 두 동의도
+ *     한 줄로 묶는다(12-17, `consent-history.ts`).
  *   · 신청 취소 (12-17): 담당자가 승인·반려를 저장하기 전까지. 지우지 않고 '취소'로 남기며 담당자 화면에서 빠진다.
  *
  * 주의: **심사 점수를 표시하지 않는다** (R5.3 / 공고문 "평가결과는 공개하지 않음").
@@ -37,6 +38,7 @@ import {
   CANCEL_BUSY, CANCEL_BUTTON, CANCEL_DIALOG_TITLE, CANCEL_ERROR_COPY, CANCEL_GUIDE, CANCEL_KEEP, CANCEL_SECTION_TITLE,
   CANCELLED_TITLE, RESTART_BUTTON, canCancel, cancelDialogText, cancelledText, isCancelled,
 } from './cancel-model.ts'
+import { CONSENT_STATE_TEXT, groupConsents } from './consent-history.ts'
 import {
   REPLACE_WARNING, deadlineText, landedDocument, pickProblem, progressText, resubmissionOpen, resubmitSlots,
   type SendPhase,
@@ -343,17 +345,22 @@ export default function MyPage({ applicationId, onRestart, onCancelled }: {
               <p className="mypage__empty">아직 동의한 항목이 없습니다.</p>
             ) : (
               <ul className="mypage__consents">
-                {data.consents.map((consent) => (
-                  <li key={consent.consent_type}>
-                    <span className="mypage__consent-label">{consent.label}</span>
-                    <span className={consent.agreed ? 'badge badge--success' : 'badge badge--neutral'}>
-                      <Icon name={consent.agreed ? 'check' : 'minus'} size={16} />
-                      {consent.agreed ? '동의함' : '동의하지 않음'}
+                {groupConsents(data.consents).map((group) => (
+                  <li key={group.key}>
+                    <span className="mypage__consent-label">
+                      {group.label}
+                      {group.declined.length > 0 && (
+                        <span className="mypage__consent-note">동의하지 않은 항목: {group.declined.join(', ')}</span>
+                      )}
+                    </span>
+                    <span className={group.state === 'agreed' ? 'badge badge--success' : 'badge badge--neutral'}>
+                      <Icon name={group.state === 'agreed' ? 'check' : 'minus'} size={16} />
+                      {CONSENT_STATE_TEXT[group.state]}
                     </span>
                     <span className="mypage__time">
-                      {formatDateTime(consent.agreed_at)}
-                      {consent.signature_kind === 'electronic' && ' · 전자서명'}
-                      {consent.signature_kind === 'handwritten' && ' · 자필서명 스캔'}
+                      {formatDateTime(group.agreedAt)}
+                      {group.signatureKind === 'electronic' && ' · 전자서명'}
+                      {group.signatureKind === 'handwritten' && ' · 자필서명 스캔'}
                     </span>
                   </li>
                 ))}

@@ -152,6 +152,15 @@
 
 .mypage__consent-label { font-weight: var(--fw-medium); }
 
+/* 서식 한 장에서 일부만 동의했을 때 동의하지 않은 항목을 이름 아래에 적는다. */
+.mypage__consent-note {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--color-text-subtle);
+  font-size: var(--fs-15);
+  font-weight: var(--fw-regular);
+}
+
 .mypage__time {
   color: var(--color-text-subtle);
   font-size: var(--fs-15);
