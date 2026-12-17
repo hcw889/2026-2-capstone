@@ -216,7 +216,7 @@ def _joint_business(lines, confirmation):
     return (True if aligned else None), headers, body
 
 
-def _issue_date(lines, confirmation):
+def _issue_date(lines, confirmation, *, photo=False):
     if not confirmation:
         return None, []
     issuer = _unique_label([row for row in lines if row[0].cy > _center(confirmation)], ("세무서장",))
@@ -235,13 +235,24 @@ def _issue_date(lines, confirmation):
                  if all(word is not issuing_word for issuing_word in issuer)
                  and word.y1 > bottom and word.y0 < issuer_bottom
                  and word.x1 > left and word.x0 < right and re.search(r"\d", word.text)]
+    # In a photograph a faint fragment of the seal can cross the issuer
+    # box. Never discard another date, a clear number or a separate line.
     if competing:
-        return None, competing
+        noise = competing[0]
+        if not (photo and len(competing) == 1 and noise.conf < .3
+                and len(squash(noise.text)) <= 3 and len(re.findall(r"\d", noise.text)) <= 2
+                and not re.search(r"[년월일./-]", noise.text)
+                and noise.x0 >= min(w.x0 for w in issuer) and noise.x1 <= max(w.x1 for w in issuer)
+                and noise.y0 < bottom < noise.y1 and noise.y1 <= issuer_bottom):
+            return None, competing
     region = [word for row in lines
               if any(top < item.cy < bottom and item.x1 > left and item.x0 < right for item in row)
-              for word in row if top < word.cy < bottom and word.x1 > left]
+              for word in row if top < word.cy < bottom and word.x1 > left and word not in competing]
     candidates = [row for row in group_lines(region) if re.search(r"\d", line_text(row))]
     if len(candidates) != 1:
+        return None, region
+    if competing and (min(w.conf for w in candidates[0]) < .9
+                      or max(w.y1 for w in candidates[0]) >= competing[0].y0):
         return None, region
     return _date(candidates[0]), candidates[0]
 
@@ -291,8 +302,16 @@ def extract(pages, today=None):
     valid_rrn = common.MASKED_RRN_RE.fullmatch(identifier) or common.RRN_RE.fullmatch(identifier)
     birth = common.birth_from_rrn(identifier) if personal and valid_rrn else None
     retain("생년월일", birth, birth_words)
+    photo = page.source == "upload"
     for key in ("개업일", "사업자등록일"):
-        retain(key, _date(cells.get(key, [])), cells.get(key, []))
+        parts = cells.get(key, [])
+        if photo and len(parts) == 2:
+            first, second = sorted(parts, key=lambda w: w.x0)
+            if (first.conf >= .9 and _date([first]) and second.conf < .6
+                    and second.x0 - first.x1 > (first.x1 - first.x0) / 2
+                    and len(squash(second.text)) <= 2 and not re.search(r"[0-9년월일./-]", second.text)):
+                parts = [first]  # detached, non-date watermark fragment
+        retain(key, _date(parts), parts)
     # Optional explicit status belongs to the metadata above the business grid.
     # Never treat closure words in issuer instructions or footer notices as a
     # status. An observed damaged status label prevents a silent active result.
@@ -320,7 +339,7 @@ def extract(pages, today=None):
         items = [re.sub(r"\s+", " ", item).strip() for item in _text(source).split("|")]
         retain(key, items if items and all(item and squash(item) not in LABEL_VALUES for item in items) else None, source)
     retain("공동사업자유무", joint, joint_words)
-    issue, issue_words = _issue_date(lines, confirmation)
+    issue, issue_words = _issue_date(lines, confirmation, photo=photo)
     retain("발급일", issue, issue_words)
     checks.extend((common.Validation("business_joint_section_read", joint is not None),
                    common.Validation("business_issue_location_unique", issue is not None)))

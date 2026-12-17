@@ -323,7 +323,7 @@ def exception_code(exc: BaseException) -> str:
 
 
 @contextmanager
-def render_pages(path: Path, *, dpi=RENDER_RETRY_DPI):
+def render_pages(path: Path, *, dpi=RENDER_RETRY_DPI, native_sizes=None):
     """모든 쪽을 지정 해상도(기본 300dpi)로 렌더링해 읽을 준비를 한다 (engine_v2.tools.batch_assess._inspect와 같은 렌더링).
 
     ``(쪽 목록, 쪽 그림을 만드는 함수 목록)``을 내준다. 11-27 자원 보호: 쪽 그림은 미리 만들지 않고, 그 쪽을 읽을
@@ -344,13 +344,24 @@ def render_pages(path: Path, *, dpi=RENDER_RETRY_DPI):
         workload = OcrWorkload()
         pages = []
         for index, page in enumerate(document):
-            workload.add(page.rect.width * dpi / 72, page.rect.height * dpi / 72)
+            if native_sizes is None:
+                workload.add(page.rect.width * dpi / 72, page.rect.height * dpi / 72)
+            else:
+                w, h = native_sizes[index]
+                if max(abs(w - page.rect.width * dpi / 72), abs(h - page.rect.height * dpi / 72)) > 2:
+                    raise ValueError("UNEXPECTED_PRINT_SIZE")
+                workload.add(w + 1, h + 1)  # allow for pixmap rounding
             check_page_images(page)  # 렌더링은 쪽의 그림을 펼친다: 그림 크기도 미리 확인한다.
             pages.append(PageImage(index, PageSource.RENDER, (page.rect.width, page.rect.height), dpi=dpi))
 
         def loader(image):
             def load():
-                pix = document[image.page].get_pixmap(dpi=dpi, colorspace=pymupdf.csRGB, alpha=False)
+                page = document[image.page]
+                scale = {"dpi": dpi}
+                if native_sizes is not None:
+                    w, h = native_sizes[image.page]
+                    scale = {"matrix": pymupdf.Matrix(w / page.rect.width, h / page.rect.height)}
+                pix = page.get_pixmap(**scale, colorspace=pymupdf.csRGB, alpha=False)
                 image.pixel_size = (pix.width, pix.height)
                 png = encode_png(pix)  # 11-28: GIL을 놓는 인코더(화소는 같다)
                 del pix
@@ -361,11 +372,11 @@ def render_pages(path: Path, *, dpi=RENDER_RETRY_DPI):
         yield pages, [loader(image) for image in pages]
 
 
-def rendered_ocr_pages(path: Path, engine: str, *, dpi=RENDER_RETRY_DPI) -> list:
+def rendered_ocr_pages(path: Path, engine: str, *, dpi=RENDER_RETRY_DPI, native_sizes=None) -> list:
     """Read every rendered page or return no evidence. Never use embedded text or a partial read."""
     run_ocr = _import_v2()[3]
     # 11-27: 쪽 그림은 읽을 차례에 만들고 읽은 뒤 놓는다(render_pages). 문서는 모든 쪽을 읽을 때까지 열어 둔다.
-    with render_pages(path, dpi=dpi) as (page_images, loaders):
+    with render_pages(path, dpi=dpi, native_sizes=native_sizes) as (page_images, loaders):
         if not page_images:
             return []
         pages = []

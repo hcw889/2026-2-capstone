@@ -256,7 +256,7 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
     for reason in summary_reasons(ai.get("reasons") or [])[:30]:
         if "income" in unverified_score_keys and reason.get("code") in {
                 "INCOME_OVER_THRESHOLD", "INCOME_UNDETERMINED", "INCOME_SCORE_UNAVAILABLE",
-                "HEALTH_INSURANCE_HOUSEHOLD_SIZE_UNCONFIRMED", "APPLICATION_HOUSEHOLD_SIZE_DIFFERS"}:
+                "HEALTH_INSURANCE_HOUSEHOLD_SIZE_UNCONFIRMED"}:
             continue  # Historical income assertion depends on unverified source evidence.
         reasons.append({"code": reason.get("code"), "doc_type": reason.get("doc_type"),
                         "message": scrub.text(reason.get("message"))})

@@ -232,3 +232,23 @@ def test_multiple_pages_and_wrong_title_cannot_complete():
     result = extract(changed)
     assert result.detected_type is DocType.UNKNOWN
     assert not result.structure_complete
+
+
+@pytest.mark.parametrize("defect", ["none", "date", "number", "confident", "second", "not-photo"])
+def test_photo_detached_noise_does_not_hide_dates_or_waive_conflicts(defect):
+    from engine_v2.pipeline.preprocess import PageSource
+
+    cells, size = sample.business(noise=False)
+    cells.append(sample.cell(1160, 1096, 1420, 1140, "99" if defect == "number" else "가", .51))
+    cells.append(sample.cell(1390, 2225, 1530, 2275, "2025년 2월 2일" if defect == "date" else "가12",
+                             .94 if defect == "confident" else .18))
+    if defect == "second":
+        cells.append(sample.cell(1230, 2230, 1370, 2270, "1", .16))
+    image, words = sample.page(cells, size=size)
+    if defect != "not-photo":
+        image.source = PageSource.UPLOAD
+    result = reader.extract([(image, words)], today=date(2026, 3, 4))
+    assert result.structure_complete == (defect == "none")
+    if defect == "none":
+        assert result.fields["발급일"].value == date(2026, 3, 3)
+        assert result.fields["사업자등록일"].value == date(2018, 1, 3)

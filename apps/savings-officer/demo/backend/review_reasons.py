@@ -158,6 +158,13 @@ def describe(code: str, extracted: Mapping[str, Any] | None = None) -> dict[str,
     if code == "LOW_OCR_CONFIDENCE" and extracted and only_payment_amounts_failed(extracted):
         out["title"] = "건강보험료 금액 검증 보류"
         out["explanation"] = "납부확인서의 월별 금액과 합계를 검증하지 못했습니다. 원본의 고지·납부 금액을 확인하세요."
+    if (code == "PAYMENT_AMOUNT_COLUMN_UNCERTAIN" and extracted
+            and extracted.get("월별고지금액불확실사유") == "ZERO_AMOUNT"):
+        out["title"] = "심사 대상 월의 0원 고지액 확인 필요"
+        out["explanation"] = ("심사 대상 월 중 건강보험료가 0원으로 읽힌 달이 있습니다. "
+                              "원본의 고지금액과 해당 월의 가입 상태를 확인해 주세요.")
+        if "insurance_type_found" in str(extracted.get("판독검증실패", "")).split(", "):
+            out["details"] = ["직장·지역 가입 구분을 판독하지 못했습니다. 자격확인서와 대조해 주세요."]
     if code == "NHIS_SUBSCRIBER_CONFLICT":
         out["explanation"] = ("납부확인서와 자격확인서에서 읽은 가입자 성명 또는 생년월일이 다릅니다. "
                               "두 원본에서 가입자 정보를 대조하세요.")
