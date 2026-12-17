@@ -226,7 +226,7 @@ def _print_scan(path, pages):
     import pymupdf
     from engine_v2.pipeline.preprocess import AuxRole
 
-    if not 2 <= len(pages) <= 6 or len({p.image_xref for p, _ in pages}) != len(pages):
+    if not 1 <= len(pages) <= 6 or len({p.image_xref for p, _ in pages}) != len(pages):
         return False
     # Some issuers also print at 130 dpi. Require one consistent profile,
     # and still compare the entire visible page against the embedded body.
@@ -767,28 +767,31 @@ def _embedded_payment_page(path, pages):
 
 
 def _nhis_print(path, kind):
-    """One bounded second read of a watermarked single-page NHIS print."""
+    """One bounded second read of a watermarked NHIS print."""
     import cv2
     import numpy as np
     from engine_v2.pipeline.ocr import run_ocr
 
     with localocr.render_pages(path) as (images, loaders):
-        if len(images) != 1:
+        if len(images) != 1 and not (kind == DocType.NHIS_ACQUISITION_LOSS and 2 <= len(images) <= 4):
             return []
-        png, size = loaders[0]()
-        if size[0] * size[1] > 12_000_000:
-            return []
-        image = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
-        # Light background patterns generate spurious table rows. Keep the
-        # original render for corroboration and never edit the uploaded file.
-        payment = kind == DocType.NHIS_PAYMENT
-        image[np.min(image, axis=2) > (155 if payment else 165)] = 255
-        if not payment:
-            # The red issuer seal overlaps the organization label only.
-            seal = image[int(size[1] * .76):int(size[1] * .85), int(size[0] * .6):]
-            seal[seal[:, :, 2].astype("int16") - seal[:, :, 0] > 40] = 255
-        read = run_ocr("own", cv2.imencode(".png", image)[1].tobytes(), size)
-        return [(images[0], read)]
+        results = []
+        for page, load in zip(images, loaders):
+            png, size = load()
+            if size[0] * size[1] > 12_000_000:
+                return []
+            image = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+            # Light background patterns generate spurious table rows. Keep the
+            # original render for corroboration and never edit the uploaded file.
+            payment = kind == DocType.NHIS_PAYMENT
+            image[np.min(image, axis=2) > (155 if payment else 165)] = 255
+            if not payment and len(images) == 1:
+                # The red issuer seal overlaps the organization label only.
+                seal = image[int(size[1] * .76):int(size[1] * .85), int(size[0] * .6):]
+                seal[seal[:, :, 2].astype("int16") - seal[:, :, 0] > 40] = 255
+            read = run_ocr("own", cv2.imencode(".png", image)[1].tobytes(), size)
+            results.append((page, read))
+        return results
 
 
 _PREMIUM_COLUMNS = ("건강보험료", "장기요양보험료", "보수 외 소득월액(건강)", "보수 외 소득월액(요양)")
@@ -1261,6 +1264,12 @@ def _qualification_agrees(original, cleaned, path, issue_date):
             token = w.text.strip()
             if re.fullmatch(r"[0-9]", token):
                 extras.append(w)
+            elif (index > start and not symbol_seen and re.fullmatch("[A-Z]", token)
+                  and 0 <= w.conf < MIN_CONFIDENCE):
+                # A single pale letter from a background seal below the marker.
+                # Like stray digits it must have no foreground ink in its box.
+                symbol_seen = True
+                extras.append(w)
             elif index != start:
                 return False
             elif (not symbol_seen and len(token) == 1 and 0 <= w.conf < .5
@@ -1295,7 +1304,7 @@ def _retry_calendar_zeros(first, path, pages, check):
 
     period = json.loads(first.fields.get(payment_period.FIELD, "{}"))
     table = json.loads(first.fields.get(payment_completeness.FIELD, "{}"))
-    if (period.get("status") != "UNDETERMINED" or not period.get("period")
+    if (period.get("status") not in ("UNDETERMINED", "CONFLICT") or not period.get("period")
             or not _complete(first) or not _all_pages_read(first, pages)
             or not all(table.get(k) for k in ("arithmetic_complete", "printed_total_observed", "issue_information_read"))
             or not payment_paging.fallback_allowed(json.loads(first.fields[payment_paging.FIELD]), 1)):
@@ -1307,6 +1316,21 @@ def _retry_calendar_zeros(first, path, pages, check):
     if (not all(re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", m) for m in (start, end))
             or start > end or start[:4] != end[:4]):
         return first
+    if period["status"] == "CONFLICT":
+        # Vector print without a text layer. Keep all already validated
+        # financial fields, verify the unused rows against the original ink.
+        kinds = localocr._page_draw_kinds(path)
+        if len(kinds) != 1 or "fill-image" not in kinds[0] or kinds[0] - {"fill-image", "fill-path", "stroke-path"}:
+            return first
+        cleaned = _nhis_print(path, DocType.NHIS_PAYMENT)
+        if not _all_pages_read(first, cleaned):
+            return first
+        _reread_cells(path, cleaned, DocType.NHIS_PAYMENT, raster=True)
+        if (not _annual_table(cleaned, visible=False, check=check,
+                              placeholder_period=(int(start[-2:]), int(end[-2:])))
+                or not _outside_zero_rows(path, pages, cleaned, period, text_zeros=False)):
+            return first
+        return _confirmed_calendar(first, path, cleaned, period, check)
     calendar = _annual_table(pages, visible=True, check=check,
                              placeholder_period=(int(start[-2:]), int(end[-2:])))
     if not calendar or not 1 <= len(calendar[1]) <= 12:
@@ -1330,7 +1354,13 @@ def _retry_calendar_zeros(first, path, pages, check):
                 return check.hold(first)
             words.append(replace(word, text="0", confidence=score))
     verified = [(image, replace(read, words=words))]
-    candidate = localocr.LocalOcr()._from_ocr_pages(verified, [image], path, "own", retry=False)
+    return _confirmed_calendar(first, path, verified, period, check)
+
+
+def _confirmed_calendar(first, path, verified, period, check):
+    from engine_v2.extractors import payment_period, payment_completeness
+
+    candidate = localocr.LocalOcr()._from_ocr_pages(verified, [verified[0][0]], path, "own", retry=False)
     if (not _complete(candidate) or candidate.detected_doc_type != first.detected_doc_type
             or first.issue_date != candidate.issue_date
             or any(first.fields.get(k) != candidate.fields.get(k) for k in
@@ -1344,9 +1374,65 @@ def _retry_calendar_zeros(first, path, pages, check):
     return candidate
 
 
+def _retry_numbered(first, path, pages):
+    """Corroborate a complete numbered history against the original print."""
+    from engine_v2.extractors import nhis_acquisition_loss as acq, nhis_common
+
+    if (path.suffix.lower() != ".pdf" or first.is_encrypted or first.is_screen_capture
+            or first.fallback_reason or first.fields.get("열람용표시") or not first.issue_date
+            or not first.fields.get("판독검증실패") or not _all_pages_read(first, pages)):
+        return first
+    kinds = localocr._page_draw_kinds(path)
+    if len(kinds) != len(pages) or any("fill-image" not in k or k - {
+            "fill-image", "fill-path", "stroke-path"} for k in kinds):
+        return first
+    raw = acq.extract(pages)
+    if not any(v.name == "nhis_numbered_pages" and v.passed for v in raw.validations):
+        return first
+    cleaned = _nhis_print(path, first.detected_doc_type)
+    if not _all_pages_read(first, cleaned):
+        return first
+    parsed = acq.extract(cleaned)
+    if not parsed.structure_complete or raw.document_number != parsed.document_number:
+        return first
+    # The eligibility history contains category and dates. Compare every
+    # numbered row on the same page, reserving date tokens before parsing
+    # optional employer text. Reject extra rows except an isolated weak
+    # fragment in the middle of the table, away from either date column.
+    observed = []
+    for row in raw.history:
+        if row.number is None:
+            if (len(row.words) == 1 and 25 <= row.words[0].x0 < 65
+                    and len(row.words[0].text.strip()) == 1 and row.words[0].conf < .75):
+                continue
+            return first
+        hits = nhis_common.dates_in_line(row.words)
+        if any(w.conf < MIN_CONFIDENCE for _, words in hits for w in words):
+            return first
+        dates = [day for day, _ in hits]
+        observed.append((row.page, row.number, row.category, dates))
+    if observed != [(row.page, row.number, row.category,
+                     [row.acquired] + ([row.lost] if row.lost else [])) for row in parsed.history]:
+        return first
+    candidate = localocr.LocalOcr()._from_ocr_pages(cleaned, [p for p, _ in cleaned], path, "own", retry=False)
+    if (not _complete(candidate) or candidate.detected_doc_type != first.detected_doc_type
+            or candidate.issue_date != first.issue_date
+            or any(not first.fields.get(k) or first.fields[k] != candidate.fields.get(k)
+                   for k in ("성명", "생년월일"))):
+        return first
+    candidate.image_quality = min(first.image_quality, candidate.image_quality)
+    candidate.quality_note = "모든 쪽의 발급 정보와 자격 이력을 원본 화면과 대조했습니다."
+    return candidate
+
+
 def retry_raster_nhis(first, path, pages):
     """Check an incomplete raster-only PDF once. Keep any unresolved discrepancy on hold."""
     kind = first.detected_doc_type
+    if kind == DocType.NHIS_ACQUISITION_LOSS and 2 <= len(pages) <= 4:
+        try:
+            return _retry_numbered(first, path, pages)
+        except Exception:
+            return first
     if (kind not in (DocType.NHIS_PAYMENT, DocType.NHIS_ACQUISITION_LOSS, DocType.NHIS_QUALIFICATION)
             or path.suffix.lower() != ".pdf" or len(pages) != 1 or first.page_count != 1
             or first.is_encrypted or first.is_screen_capture or first.fallback_reason
@@ -1396,7 +1482,9 @@ def retry_raster_nhis(first, path, pages):
             return check.hold(first)
         check.stage = "PDF 이미지 구성 확인"
         kinds = localocr._page_draw_kinds(path)
-        allowed = {"fill-image", "fill-imgmask"} if qualification else {"fill-image", "fill-path", "stroke-path"}
+        allowed = {"fill-image", "fill-path", "stroke-path"}
+        if qualification and kinds == [{"fill-image", "fill-imgmask"}]:
+            allowed = kinds[0]
         if len(kinds) != 1 or "fill-image" not in kinds[0] or kinds[0] - allowed:
             return check.hold(first)
         check.stage = "배경 무늬 제거 후 쪽 판독"
@@ -1442,7 +1530,7 @@ def retry_raster_nhis(first, path, pages):
         return check.hold(first, error=True)
 
 
-def _outside_zero_rows(path, raw_pages, pages, period):
+def _outside_zero_rows(path, raw_pages, pages, period, *, text_zeros=True):
     """Reconcile only weak stray digits in zero placeholders outside a single query period."""
     import pymupdf
     from engine_v2.extractors import nhis_common
@@ -1479,7 +1567,7 @@ def _outside_zero_rows(path, raw_pages, pages, period):
         for i in conflicts:
             raw, clean = (table[i] for table in tables)
             if (not any(re.search("[1-9]", w.text) for w in raw[1:])
-                    or not _printed_zero_row(page, raw, clean, text_zeros=True)):
+                    or not _printed_zero_row(page, raw, clean, text_zeros=text_zeros)):
                 return False
     return True
 
