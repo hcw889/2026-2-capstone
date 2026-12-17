@@ -11,6 +11,9 @@ export const ARREARS_ACCEPT = '.xlsx,.csv'
 export const DEFAULT_SHEET_NAME = '적립금_납입확인.xlsx'
 
 export type ArrearsStatus = 'unpaid' | 'amount_mismatch' | 'needs_review' | 'paid'
+/** 입금 파일 종류: 거래 내역(입금마다 한 줄, 명부 필요) · 적립금 내역 확인서(사람마다 한 줄, 명부 선택). 서버가 내용으로 가린다. */
+export type ArrearsKind = 'transactions' | 'confirmation'
+export type ArrearsPeriod = 'in' | 'after_due' | 'other_month' | 'before_month' | 'after_month' | 'no_date'
 export type ArrearsFilter = ArrearsStatus | 'all'
 export const STATUS_ORDER: readonly ArrearsStatus[] = ['unpaid', 'amount_mismatch', 'needs_review', 'paid']
 export const STATUS_LABELS: Record<ArrearsStatus, string> = {
@@ -25,6 +28,7 @@ export interface ArrearsRules {
   accepted: string[]
   in_development: string[]
   max_bytes: number
+  deposit_kinds?: { key: ArrearsKind; label: string; roster_required: boolean }[]
 }
 export interface ArrearsDeposit {
   row: number
@@ -33,7 +37,7 @@ export interface ArrearsDeposit {
   name: string
   account_tail: string
   counted?: boolean
-  period?: 'in' | 'after_due' | 'other_month'
+  period?: ArrearsPeriod
 }
 export interface ArrearsParticipant {
   status: ArrearsStatus
@@ -50,17 +54,27 @@ export interface ArrearsParticipant {
   match_label: string
   deposits: ArrearsDeposit[]
   notes: string[]
+  /** 적립금 내역 확인서로 대조했을 때만: 확인서의 선정연도·납입횟수·최종납입일·납입금액 그대로. */
+  cohort?: string | null
+  count?: number | null
+  last_date?: string | null
+  amount?: number | null
 }
 export interface ArrearsUnmatched extends ArrearsDeposit { reason: string }
 export interface ArrearsSummary extends Record<ArrearsStatus, number> { unmatched_deposits: number; total: number }
 export interface ArrearsResult {
+  /** 없으면 거래 내역(12-17 밤 전 응답). */
+  kind?: ArrearsKind
   month: string
   due_day: number
   period: { from: string; to: string }
   monthly_amount: number
   scope: { role: RoleKey; role_name: string; region: string | null }
-  roster: { format: string; encoding: string | null; rows: number; in_scope: number; columns: Record<string, string>; header_row: number }
+  /** 확인서만 올렸으면 null(확인서의 사람이 곧 명단). */
+  roster: { format: string; encoding: string | null; rows: number; in_scope: number; columns: Record<string, string>; header_row: number } | null
   deposits: {
+    kind?: ArrearsKind
+    before_month?: number; after_month?: number; no_date?: number
     format: string; encoding: string | null; rows: number; counted: number; after_due: number; other_month: number
     withdrawals: number; not_deposit: number; summary_rows: number; unreadable: number; out_of_scope: number
     columns: Record<string, string>; header_row: number
@@ -75,6 +89,19 @@ export interface ArrearsResult {
 
 export function canUseArrears(role: RoleKey): boolean {
   return ARREARS_ROLES.includes(role)
+}
+
+/** 확인서(사람마다 한 줄)로 대조한 결과인가. kind가 없는 응답은 거래 내역이다. */
+export function isConfirmation(result: Pick<ArrearsResult, 'kind'>): boolean {
+  return result.kind === 'confirmation'
+}
+
+/**
+ * 대조할 수 있는가: 대상 월, 입금 파일(거래 내역 또는 적립금 내역 확인서), 시군 역할이면 시군. 명부는 고르지 않아도 된다
+ * (확인서는 명부 없이 대조하고, 거래 내역인데 명부가 없으면 서버가 안내 문장으로 알려 준다).
+ */
+export function arrearsReady(input: { month: string; deposits: File | null; role: RoleKey; region: string }): boolean {
+  return monthOk(input.month) && input.deposits !== null && (input.role !== 'city' || input.region !== '')
 }
 
 export function isArrearsPath(pathname: string): boolean {
@@ -108,6 +135,17 @@ export function formatDifference(difference: number): string {
 export function formatDay(value: string | null): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '')
   return match ? `${Number(match[2])}월 ${Number(match[3])}일` : '날짜 없음'
+}
+
+/** 납입횟수 → '8회'. 없으면 '—'. */
+export function formatCount(count: number | null | undefined): string {
+  return typeof count === 'number' ? `${count}회` : '—'
+}
+
+/** '2026-12-15' → '2026.12.15'. 최종납입일은 다른 달·해일 수 있어 연도까지 보인다. 없으면 '날짜 없음'. */
+export function formatFullDay(value: string | null | undefined): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '')
+  return match ? `${match[1]}.${match[2]}.${match[3]}` : '날짜 없음'
 }
 
 export function filterParticipants<T extends { status: ArrearsStatus }>(rows: readonly T[], filter: ArrearsFilter): T[] {

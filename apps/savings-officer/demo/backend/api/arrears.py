@@ -2,13 +2,16 @@
 
 시군·도 담당자가 참여자 명부 파일과 은행 입금 내역 파일(xlsx·CSV)을 올리면 대상 월 기준일까지의 미납·금액 차이·확인 필요·
 납입을 가려 돌려준다. 규칙은 `rules/arrears.py`, 파일 읽기는 `arrears_files.py`(작업 프로세스)에 있다.
+입금 파일이 적립금 내역 확인서(사람마다 한 줄, '최종납입일' 열)면 명부 없이도 대조한다(12-17 사용자 결정). 거래 내역은
+지금처럼 명부가 있어야 한다.
 
 - 로그인: `/api/officer/` 아래라 담당자 세션 미들웨어가 막는다(없으면 401).
 - 역할: 시군·도만(`ARREARS_ROLES`). 시군 역할은 고른 시군의 참여자만 남긴다. 역할은 화면 범위일 뿐 계정 권한이 아니다.
 - 저장하지 않는다: 올린 바이트는 메모리에서 작업 프로세스로 바로 넘기고(임시 파일 없음), DB·storage에 쓰지 않는다.
   응답은 `private, no-store`이고 기록(log)에는 개수만 남긴다.
 - 결과 표(xlsx)는 같은 응답에 base64로 싣는다. 화면의 저장 버튼(`ArrearsSheetButton.tsx`, P4 `OFFICER_ARREARS_ALLOWLIST`)이
-  그 바이트를 이 PC에 저장한다. 열은 `rules/arrears.SHEET_HEADER`이며 연락처·계좌번호는 없다(기관 결정 D19 전 기본값).
+  그 바이트를 이 PC에 저장한다. 열은 `rules/arrears.sheet_header`(거래 내역·확인서별)이며 연락처·계좌번호는 없다
+  (기관 결정 D19 전 기본값).
 - 사진·PDF는 읽지 않는다(판독은 개발 중, 12-17 사용자 결정). 판독 차례(ocr_gate.reserve)를 쓰지 않는다.
 """
 from __future__ import annotations
@@ -27,16 +30,18 @@ from ..rules.arrears import (
     DEFAULT_DUE_DAY,
     DEPOSIT_ALIASES,
     DUE_DAYS,
+    KIND_CONFIRMATION,
+    KIND_LABELS,
     MONTHLY_DEPOSIT,
     REGIONS,
     ROSTER_ALIASES,
-    SHEET_HEADER,
     STATUS_LABELS,
     STATUS_ORDER,
     ArrearsInputError,
     check,
     find_table,
     month_ok,
+    sheet_header,
     sheet_rows,
 )
 from ..rules.roles import ROLE_CITY, ROLE_PROVINCE, get_role
@@ -100,6 +105,8 @@ def arrears_rules(role: str = Query(ROLE_PROVINCE, description="city | province"
         "statuses": [{"key": key, "label": STATUS_LABELS[key]} for key in STATUS_ORDER],
         "roster_columns": {key: list(names) for key, names in ROSTER_ALIASES.items()},
         "deposit_columns": {key: list(names) for key, names in DEPOSIT_ALIASES.items()},
+        "deposit_kinds": [{"key": key, "label": label, "roster_required": key != KIND_CONFIRMATION}
+                          for key, label in KIND_LABELS.items()],
     }
 
 
@@ -133,31 +140,34 @@ def _grid(data: bytes, kind: str) -> dict[str, Any]:
 def check_arrears(
     month: str = Form(..., description="YYYY-MM"),
     due_day: int = Form(DEFAULT_DUE_DAY),
-    roster: UploadFile = File(...),
+    roster: UploadFile | None = File(None),
     deposits: UploadFile = File(...),
     role: str = Query(ROLE_PROVINCE, description="city | province"),
     region: str | None = Query(None),
 ) -> JSONResponse:
-    """명부와 입금 내역을 맞춘 결과와 결과 표(xlsx, base64). 아무것도 저장하지 않는다."""
+    """명부와 입금 파일을 맞춘 결과와 결과 표(xlsx, base64). 아무것도 저장하지 않는다.
+
+    명부(``roster``)는 입금 파일이 적립금 내역 확인서일 때 고르지 않아도 된다. 거래 내역인데 명부가 없으면 400.
+    """
     role_config, scope_region = _scope(role, region)
     if not month_ok(month):
         raise HTTPException(400, "대상 월은 2026-12처럼 YYYY-MM으로 주세요.")
     if due_day not in DUE_DAYS:
         raise HTTPException(400, "기준일은 15일 또는 20일입니다.")
-    roster_raw = _grid(_bytes_of(roster, "roster"), "roster")
+    roster_raw = _grid(_bytes_of(roster, "roster"), "roster") if roster is not None else None
     deposit_raw = _grid(_bytes_of(deposits, "deposits"), "deposits")
     try:
-        result = check(find_table(roster_raw, "roster"), find_table(deposit_raw, "deposits"),
-                       month=month, due_day=due_day, region=scope_region)
+        roster_table = find_table(roster_raw, "roster") if roster_raw is not None else None
+        result = check(roster_table, find_table(deposit_raw, "deposits"), month=month, due_day=due_day, region=scope_region)
     except ArrearsInputError as exc:
         raise HTTPException(400, str(exc)) from None
     result["scope"] = {"role": role_config.key, "role_name": role_config.name, "region": scope_region}
     place = scope_region or "전체"
     name = f"적립금_납입확인_{month}_{place}_{datetime.now():%Y%m%d}.xlsx"
-    content = build_xlsx(f"적립금 납입 확인 {month}", list(SHEET_HEADER), sheet_rows(result))
+    content = build_xlsx(f"적립금 납입 확인 {month}", list(sheet_header(result)), sheet_rows(result))
     result["sheet"] = {"filename": name, "xlsx_base64": base64.b64encode(content).decode("ascii")}
     summary = result["summary"]
-    _log.info("적립금 납입 확인: 역할=%s 명부=%d명 범위=%d명 미납=%d 금액차이=%d 확인필요=%d 납입=%d 맞지않은입금=%d",
-              role_config.key, result["roster"]["rows"], summary["total"], summary["unpaid"], summary["amount_mismatch"],
-              summary["needs_review"], summary["paid"], summary["unmatched_deposits"])
+    _log.info("적립금 납입 확인: 역할=%s 입금파일=%s 명부=%d명 범위=%d명 미납=%d 금액차이=%d 확인필요=%d 납입=%d 맞지않은줄=%d",
+              role_config.key, result["kind"], (result["roster"] or {}).get("rows", 0), summary["total"], summary["unpaid"],
+              summary["amount_mismatch"], summary["needs_review"], summary["paid"], summary["unmatched_deposits"])
     return JSONResponse(result, headers={"Cache-Control": "private, no-store"})

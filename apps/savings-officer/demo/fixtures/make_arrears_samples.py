@@ -11,6 +11,8 @@
 - 입금내역_<월>_계좌별_가상.xlsx / .csv(cp949): 농협 계좌별 일괄 자료를 가정한 표(제목 줄 + 머리글). 계좌번호로 맞춘다.
 - 입금내역_<월>_통장거래_가상.csv: 한 통장 거래내역을 가정한 표(의뢰인 이름만, 계좌번호 없음). 성명으로 맞춘다.
 - 입금내역_<월>_인쇄본_가상.pdf: 같은 자료를 인쇄한 모양의 PDF. 지금은 '사진·PDF 판독은 개발 중' 안내를 보이는 데 쓴다.
+- 적립금내역확인서_<월>_가상.xlsx / _이름가림_가상.xlsx: 12-17 도청 예시 '청년 적립금 내역 확인서'와 같은 배치(사람마다 한 줄,
+  선정연도·시군·이름·청년납입계좌·납입횟수·최종납입일·납입금액, 제목 줄 없음, 날짜는 엑셀 날짜 칸). 명부 없이 올려도 된다.
 - README.txt: 파일 조합·역할별로 나와야 하는 결과(이 생성기가 실제 대조 코드로 계산해 적는다).
 """
 from __future__ import annotations
@@ -20,6 +22,7 @@ import calendar
 import csv
 import io
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from demo.backend.arrears_files import read_table
@@ -135,6 +138,38 @@ def passbook_rows(month: str) -> list[list[object]]:
     return rows
 
 
+#: 확인서 경우: (명부 번호, 최종납입일(대상 월의 날, 음수는 지난달 날), 납입금액, 납입횟수). P19는 확인서에 없다.
+CONFIRMATION_CASES = (
+    ("P01", 1, 100_000, 8), ("P02", 2, 100_000, 8), ("P03", -14, 100_000, 7), ("P04", 3, 100_000, 8),
+    ("P05", 5, 50_000, 8), ("P06", 4, 100_000, 8), ("P07", 12, 100_000, 8), ("P08", 17, 100_000, 8),
+    ("P09", 5, 100_000, 8), ("P10", -45, 100_000, 6), ("P11", 6, 100_000, 8), ("P12", 9, 100_000, 7),
+    ("P13", 7, 100_000, 8), ("P14", 8, 100_000, 8), ("P15", 8, 100_000, 8), ("P16", 6, 150_000, 8),
+    ("P17", 9, 100_000, 8), ("P18", 10, 100_000, 8), ("P20", -1, 100_000, 7),
+)
+CONFIRMATION_HEADER = ["선정연도", "시군", "이름", "청년납입계좌", "납입횟수", "최종납입일", "납입금액"]
+
+
+def _mask(name: str) -> str:
+    """'김가람' → '김*람'(가운데 글자를 가림, 도청 예시의 '홍*동' 꼴)."""
+    return name[0] + "*" * (len(name) - 2) + name[-1] if len(name) > 2 else name[0] + "*"
+
+
+def confirmation_rows(month: str, masked: bool = False) -> list[list[object]]:
+    """도청 예시와 같은 배치의 확인서(머리글 한 줄 + 사람마다 한 줄). 경우: 미납 P03(지난달)·P10(두 달 전)·P20(지난달 말),
+    기준일 뒤 P08(17일), 부족 P05, 초과 P16, 횟수 부족 P12(7회, 이번 달은 냄), 계좌번호 다름 P14, 확인서에 없음 P19,
+    명부에 없는 줄 1개(나모름)."""
+    year, mon = (int(part) for part in month.split("-"))
+    first = date(year, mon, 1)
+    rows: list[list[object]] = []
+    for no, day, amount, count in CONFIRMATION_CASES:
+        member = _member(no)
+        paid_on = date(year, mon, day) if day > 0 else date.fromordinal(first.toordinal() + day)
+        account = "999-1002-0014-99" if no == "P14" else member.account
+        rows.append([2026, member.region, _mask(member.name) if masked else member.name, account, count, paid_on, amount])
+    rows.append([2026, "전주시", _mask("나모름") if masked else "나모름", "999-9999-0000-01", 8, date(year, mon, 10), 100_000])
+    return rows
+
+
 def printed_pdf(month: str) -> bytes:
     import pymupdf
 
@@ -153,13 +188,14 @@ def printed_pdf(month: str) -> bytes:
     return document.tobytes(garbage=3, deflate=True)
 
 
-def _summary(roster: bytes, deposit: bytes, month: str, region: str | None) -> str:
-    table = rules.find_table(read_table(roster), "roster")
-    result = rules.check(table, rules.find_table(read_table(deposit), "deposits"), month=month, due_day=15, region=region)
+def _summary(roster: bytes | None, deposit: bytes, month: str, region: str | None, due_day: int = 15) -> str:
+    table = rules.find_table(read_table(roster), "roster") if roster is not None else None
+    result = rules.check(table, rules.find_table(read_table(deposit), "deposits"), month=month, due_day=due_day, region=region)
     counts = result["summary"]
     line = (f"미납 {counts['unpaid']} · 금액 차이 {counts['amount_mismatch']} · 확인 필요 {counts['needs_review']} · "
             f"납입 {counts['paid']} · 명단과 맞지 않은 입금 {counts['unmatched_deposits']} (범위 {counts['total']}명)")
-    detail = "; ".join(f"{p['status_label']} {p['roster_no']} {p['name']}" for p in result["participants"] if p["status"] != "paid")
+    detail = "; ".join(f"{p['status_label']} {p['roster_no'] or '행' + str(p['row'])} {p['name']}"
+                       for p in result["participants"] if p["status"] != "paid")
     return f"{line}\n    {detail}"
 
 
@@ -180,12 +216,17 @@ def main(argv: list[str] | None = None) -> int:
         f"입금내역_{month}_계좌별_가상.csv": _csv(account_rows(month), "cp949"),
         f"입금내역_{month}_통장거래_가상.csv": _csv(passbook_rows(month), "utf-8-sig"),
         f"입금내역_{month}_인쇄본_가상.pdf": printed_pdf(month),
+        f"적립금내역확인서_{month}_가상.xlsx": build_xlsx("Sheet1", CONFIRMATION_HEADER, confirmation_rows(month)),
+        f"적립금내역확인서_{month}_이름가림_가상.xlsx": build_xlsx("Sheet1", CONFIRMATION_HEADER,
+                                                            confirmation_rows(month, masked=True)),
     }
     for name, content in files.items():
         (out / name).write_bytes(content)
     roster = files["참여자명부_가상.xlsx"]
     account = files[f"입금내역_{month}_계좌별_가상.xlsx"]
     passbook = files[f"입금내역_{month}_통장거래_가상.csv"]
+    confirmation = files[f"적립금내역확인서_{month}_가상.xlsx"]
+    confirmation_masked = files[f"적립금내역확인서_{month}_이름가림_가상.xlsx"]
     readme = [
         f"적립금 납입 확인(B4) 합성 시연 파일 — 대상 월 {month}, 기준일 15일. 모든 값은 가상이다(실제 사람·계좌 아님).",
         "",
@@ -199,8 +240,19 @@ def main(argv: list[str] | None = None) -> int:
         "",
         "3) 인쇄본 PDF를 입금 내역으로 올리면 'PDF 입금 내역 판독은 개발 중입니다' 안내가 나온다(읽지 않음).",
         "",
+        "4) 적립금 내역 확인서만(명부 없이, 12-17 도청 예시와 같은 배치: 사람마다 한 줄)",
+        "  도·청년허브센터(전체), 15일: " + _summary(None, confirmation, month, None),
+        "  도·청년허브센터(전체), 20일: " + _summary(None, confirmation, month, None, due_day=20),
+        "  시군 전주시: " + _summary(None, confirmation, month, "전주시"),
+        "  이름 가림 확인서만: " + _summary(None, confirmation_masked, month, None),
+        "",
+        "5) 명부 xlsx + 적립금 내역 확인서(이름 가림) — 계좌번호로 맞추고, 확인서에 없는 명부 인원은 '확인 필요'",
+        "  도·청년허브센터(전체): " + _summary(roster, confirmation_masked, month, None),
+        "",
         "경우: 미납 P03·P10, 부족 P05(5만 원), 초과 P16(15만 원), 나눠 입금 P07(5만+5만), 가족 명의 P12(입금자 '오부모'),",
         "기준일 뒤 입금 P08(17일), 계좌번호 다름 P14, 지난달에만 입금 P20, 동명이인 P02·P18(이나래), 명부에 없는 입금 1건(나모름).",
+        "확인서 경우: 최종납입일이 지난달 P03·P20, 두 달 전 P10, 기준일 뒤 P08(17일), 부족 P05, 초과 P16, 납입횟수 7회 P12(이번 달은 냄),",
+        "계좌번호 다름 P14, 확인서에 없음 P19, 명부에 없는 줄 1개(나모름). 확인서만 올리면 확인서의 사람이 곧 명단이다.",
     ]
     (out / "README.txt").write_text("\n".join(readme) + "\n", encoding="utf-8")
     print("\n".join(readme))
