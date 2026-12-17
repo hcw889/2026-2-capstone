@@ -5,7 +5,8 @@ import AiSummaryCard from './AiSummaryCard.tsx'
 import ApplicationFormPanel from './ApplicationFormPanel.tsx'
 import DocumentViewer from './DocumentViewer.tsx'
 import ScoreSheet6 from './ScoreSheet6.tsx'
-import { fieldLabel, formatField, plainText, type FieldView } from './field-format.ts'
+import { editableField, fieldLabel, formatField, plainText, type FieldView } from './field-format.ts'
+import FieldCorrectionEditor, { CorrectedValue } from './FieldCorrection.tsx'
 import { selectOfficerDocument } from './list-model.ts'
 import { useReviewDraft } from './useReviewDraft.ts'
 import { reviewSaveError } from './review-save.ts'
@@ -206,12 +207,23 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
               {activeDoc.ocr_quality_note && <p className="ocr-note">{activeDoc.ocr_quality_note}</p>}
               {activeDoc.ocr_fallback_reason && <p className="ocr-note">{activeDoc.ocr_fallback_reason}</p>}
               {fieldCaution && <p className="ocr-field-caution" role="note" data-ocr-field-caution>{fieldCaution}</p>}
+              {Object.entries(activeDoc.extracted).some(([key, value]) => formatField(key, value).kind !== 'hidden' && editableField(key, value))
+                && <p className="field-fix__note">값이 원본과 다르면 '수정'을 눌러 고칠 수 있습니다. 고친 값은 역할·시각과 함께 기록으로 남고, 원래 판독값과 자동 판정·점수는 바뀌지 않습니다.</p>}
               <dl className="fields">{Object.entries(activeDoc.extracted).map(([key, value]) => {
                 const view = formatField(key, value)
                 if (view.kind === 'hidden') return null
                 const label = fieldLabel(key)
+                const correction = activeDoc.corrections?.[key]
                 return <div key={key}>
-                  <dt>{label}</dt><dd><FieldValue view={view} />{fieldCaution && <small className="ocr-field-tag">미확인 보조값</small>}{activeDoc.bboxes[key] && <button type="button" className="btn btn--sm" onClick={() => setFocus({ documentId: activeDoc.document_id, bbox: activeDoc.bboxes[key], label, scoreKey: null })}>원본 위치</button>}</dd>
+                  <dt>{label}</dt><dd>
+                    {correction ? <CorrectedValue correction={correction} originalText={view.kind === 'text' ? view.text : '표·목록 값'} /> : <FieldValue view={view} />}
+                    {fieldCaution && !correction && <small className="ocr-field-tag">미확인 보조값</small>}
+                    {activeDoc.bboxes[key] && <button type="button" className="btn btn--sm" onClick={() => setFocus({ documentId: activeDoc.document_id, bbox: activeDoc.bboxes[key], label, scoreKey: null })}>원본 위치</button>}
+                    {editableField(key, value) && <FieldCorrectionEditor key={`${activeDoc.document_id}-${key}`}
+                      applicationId={applicationId} documentId={activeDoc.document_id} field={key} label={label} raw={value}
+                      correction={correction} role={role} revision={detail.revision ?? null} disabled={saving || draft.needsCheck}
+                      onSaved={(previousRevision, notice) => { void editor.adoptOwnWrite(previousRevision, notice) }} />}
+                  </dd>
                 </div>
               })}</dl>
             </> : <p className="muted">{activeForm ? '작성서식의 입력 내용은 원본 열람 영역의 PDF에서 확인해 주세요.' : '원본 없는 항목의 기존 저장 사유는 위 신청 전체 사유에서 확인할 수 있습니다.'}</p>}

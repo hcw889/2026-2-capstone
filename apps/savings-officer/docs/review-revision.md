@@ -39,6 +39,13 @@ own write. Role (`SUPPLEMENT_REQUEST_ROLES`, default city only, otherwise 403),
 criteria-version policy and final-decision guards (409 `SUPPLEMENT_*`) run before the
 conditional update. Contract and error matrix: `.trellis/spec/backend/officer-supplement.md`.
 
+The savings OCR value correction POST `/api/officer/applications/{id}/field-correction`
+(2026-12-17) is a fourth Review writer with the same `expected_revision` contract
+(428/422/409) and conditional update. It only appends to `Review.field_corrections_json`
+(document, field, value or `null` to revert, shown original, role, time); the stored reading
+(`Document.ocr_json`), document verdicts and scores are neither changed nor recomputed.
+The detail editor adopts only that own write. Tests: `test_officer_field_correction`.
+
 Youth generic detail/decision carries the same revision and uses the same writer,
 including the legacy individual/bulk entry points. `GenericReviewChecks` is a
 separate row protected by its existing evidence fingerprint and transaction;

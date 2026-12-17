@@ -7,7 +7,10 @@
  */
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { DecisionKey, DocStatus, OfficerRole, OfficerRow, OfficerScope, ReviewDetailData } from '../../api.ts'
-import { EMPTY_FILTERS, QUEUES, SORTS, generalReasons, importanceOf, matchesFilters, queueCounts, queueOf, sortRows, supplementChip, type ListFilters, type Queue, type SortKey } from './list-model.ts'
+import {
+  EMPTY_FILTERS, QUEUES, SORTS, SORT_COLUMNS, SORT_PRESETS, generalReasons, importanceOf, matchesFilters, nextSort, presetOf,
+  queueCounts, queueOf, sortRows, supplementChip, type ListFilters, type Queue, type SortKey, type SortState,
+} from './list-model.ts'
 
 interface Props {
   rows: OfficerRow[]
@@ -43,6 +46,28 @@ function formatDayTime(value: string | null | undefined): string {
 }
 
 /** 처리 상태 칩 옆 보완 칩(B1). 탭 분류는 바꾸지 않는다. */
+/** 심사표 총점(담당자 화면 전용). 점수가 없으면 대시. */
+function ScoreCell({ row }: { row: OfficerRow }) {
+  if (typeof row.total_score !== 'number') return <td className="alist__score">–</td>
+  return <td className="alist__score">{row.total_score}{typeof row.max_total === 'number' && <small>/{row.max_total}</small>}</td>
+}
+
+/** 열 머리글 정렬 단추. 같은 열을 다시 누르면 방향이 바뀐다. */
+function SortHeader({ field, label, sort, onSort }: {
+  field: SortState['field']; label: string; sort: SortState; onSort: (next: SortState) => void
+}) {
+  const active = sort.field === field
+  const ariaSort = active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'
+  const mark = active ? (sort.direction === 'asc' ? '▲' : '▼') : '↕'
+  return <th scope="col" aria-sort={ariaSort}>
+    <button type="button" className={active ? 'alist__th-sort alist__th-sort--on' : 'alist__th-sort'}
+      onClick={() => onSort(nextSort(sort, field))}>
+      {label}<span className="alist__th-mark" aria-hidden="true">{mark}</span>
+      <span className="sr-only">{active ? (sort.direction === 'asc' ? ' (오름차순, 누르면 내림차순)' : ' (내림차순, 누르면 오름차순)') : ' (눌러서 정렬)'}</span>
+    </button>
+  </th>
+}
+
 function SupplementChip({ row }: { row: OfficerRow }) {
   const chip = supplementChip(row)
   return chip ? <span className={`alist__chip alist__chip--${chip.tone}`}>{chip.label}</span> : null
@@ -63,7 +88,7 @@ export default function ApplicationList({
   const uid = useId()
   const [queue, setQueue] = useState<Queue>(initialQueue)
   const [filters, setFilters] = useState<ListFilters>(EMPTY_FILTERS)
-  const [sort, setSort] = useState<SortKey>(initialSort)
+  const [sort, setSort] = useState<SortState>(SORT_PRESETS[initialSort])
   const [selected, setSelected] = useState<number[]>([])
   const [openId, setOpenId] = useState<number | null>(null)
   const [reasons, setReasons] = useState<Record<number, ReasonState>>({})
@@ -77,7 +102,8 @@ export default function ApplicationList({
   const canBulk = Boolean(role?.can_bulk && onBulk)
   const allChecked = shownIds.length > 0 && picked.length === shownIds.length
   const filtered = filters.search !== '' || filters.from !== '' || filters.to !== ''
-  const columnCount = 7
+  const columnCount = 8
+  const preset = presetOf(sort)
 
   useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = picked.length > 0 && !allChecked
@@ -158,9 +184,9 @@ export default function ApplicationList({
       </div>}
       <span className="alist__notice" role="status">{notice}</span>
       <div className="alist__sorts" role="group" aria-label="정렬">
-        {SORTS.map((item) => <button key={item.key} type="button" aria-pressed={sort === item.key}
-          className={sort === item.key ? 'alist__sort alist__sort--on' : 'alist__sort'}
-          onClick={() => setSort(item.key)}>{item.label}</button>)}
+        {SORTS.map((item) => <button key={item.key} type="button" aria-pressed={preset === item.key}
+          className={preset === item.key ? 'alist__sort alist__sort--on' : 'alist__sort'}
+          onClick={() => setSort(SORT_PRESETS[item.key])}>{item.label}</button>)}
       </div>
     </div>
 
@@ -172,6 +198,7 @@ export default function ApplicationList({
           <col className="alist__col-name" />
           <col className="alist__col-region" />
           <col className="alist__col-time" />
+          <col className="alist__col-score" />
           <col className="alist__col-status" />
           <col className="alist__col-more" />
         </colgroup>
@@ -181,11 +208,7 @@ export default function ApplicationList({
               <input ref={selectAll} type="checkbox" aria-label="전체 선택" checked={allChecked} disabled={shownIds.length === 0}
                 onChange={() => setSelected(allChecked ? [] : shownIds)} />
             </th> : <td className="alist__check" aria-hidden="true" />}
-            <th scope="col">신청번호</th>
-            <th scope="col">성명</th>
-            <th scope="col">시군·읍면동</th>
-            <th scope="col">접수일시</th>
-            <th scope="col">처리상태</th>
+            {SORT_COLUMNS.map((column) => <SortHeader key={column.field} field={column.field} label={column.label} sort={sort} onSort={setSort} />)}
             <th scope="col"><span className="sr-only">확인 필요 사유</span></th>
           </tr>
         </thead>
@@ -210,6 +233,7 @@ export default function ApplicationList({
                 <td className="alist__name">{row.name}</td>
                 <td className="alist__region">{row.region ?? '–'}{row.town && <small>{row.town}</small>}</td>
                 <td className="alist__time">{formatDayTime(row.submitted_at)}</td>
+                <ScoreCell row={row} />
                 <td><StatusChip row={row} /> <SupplementChip row={row} /></td>
                 <td className="alist__more" onClick={(event) => event.stopPropagation()}>
                   {hasReasons && loadReasons && <button type="button" className="alist__toggle" aria-expanded={open}

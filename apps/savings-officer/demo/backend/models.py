@@ -277,6 +277,9 @@ class Review(SQLModel, table=True):
     supplement_submitted_at: Optional[datetime] = None
     #: 다시 요청할 때 앞 요청을 옮겨 두는 감사 기록.
     supplement_history_json: Optional[list[Any]] = Field(default=None, sa_column=Column(JSON))
+    #: 담당자가 고친 판독값(12-17) [{document_id, field, value, original, role, at}] — 덧붙이기만 한다.
+    #: 서류의 원래 판독값과 판정·점수는 바꾸지 않는다. 같은 칸은 마지막 기록이 화면 값이다(officer_corrections.py).
+    field_corrections_json: Optional[list[Any]] = Field(default=None, sa_column=Column(JSON))
     #: 담당자 판단 — 여기부터는 officer 태스크가 채운다.
     officer_role: Optional[str] = None
     officer_decision: Optional[str] = None
