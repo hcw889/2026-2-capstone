@@ -1017,3 +1017,58 @@ def test_native_render_uses_bounded_print_size(tmp_path):
     with pytest.raises(ValueError, match="UNEXPECTED_PRINT_SIZE"):
         with localocr.render_pages(path, dpi=130, native_sizes=[(9999, 9999)]):
             pytest.fail("unexpected size should be rejected before rendering")
+
+
+@pytest.mark.parametrize("change", [
+    "missing", "complete", "conflict", "extra", "care", "outside", "type", "period", "empty", "weak_second",
+])
+def test_partial_payment_may_only_retry_missing_months(monkeypatch, change):
+    import json
+    from dataclasses import replace
+    from demo.backend.ocr.base import OcrResult
+    from engine_v2.extractors import payment_completeness, payment_period
+
+    months = ["2025-04", "2025-05", "2025-06"]
+    fields = {
+        "성명": "가상인", "생년월일": "2000-01-01", "가입구분": "직장",
+        "월별고지금액": json.dumps(dict.fromkeys(months, "125")),
+        "월별장기요양보험료": json.dumps(dict.fromkeys(months, "12")),
+        payment_period.FIELD: json.dumps({"status": "READABLE", "period": [months[0], months[-1]]}),
+        payment_completeness.FIELD: "{}",
+    }
+    text = OcrResult(detected_doc_type=render_match.DocType.NHIS_PAYMENT, confidence=.99,
+                     issue_date=date(2026, 3, 3), fields=fields)
+    partial = {**fields, "판독검증실패": "monthly_amounts_numeric, monthly_total_matches",
+               "월별고지금액": json.dumps({months[0]: "125", months[2]: "125"})}
+    if change == "complete":
+        partial.pop("판독검증실패")
+    if change == "conflict":
+        partial["월별고지금액"] = json.dumps({months[0]: "123"})
+    if change == "extra":
+        partial["월별고지금액"] = json.dumps({"2025-03": "0"})
+    if change == "care":
+        partial["월별장기요양보험료"] = json.dumps({months[0]: "11"})
+    if change == "outside":
+        partial["월별보수외소득월액_건강"] = json.dumps({months[0]: "1"})
+    if change == "type":
+        partial["가입구분"] = "지역"
+    if change == "period":
+        partial[payment_period.FIELD] = "{}"
+    if change == "empty":
+        partial["월별고지금액"] = "{}"
+    first = replace(text, fields=partial, confidence=.4)
+    second = replace(text, fields=dict(fields))
+    pages = [(SimpleNamespace(page=0, source=PageSource.RENDER),
+              SimpleNamespace(engine="own", words=[1], error=None))]
+    calls = []
+    monkeypatch.setattr(render_match, "_nhis_print", lambda *_: pages)
+    monkeypatch.setattr(render_match, "_reread_cells", lambda *_: None)
+
+    def verify(*args):
+        calls.append(True)
+        return second if change != "weak_second" else None
+
+    monkeypatch.setattr(render_match, "_legacy_payment_match", verify)
+    assert render_match._retry_nhis(text, None, first) is (second if change == "missing" else None)
+    assert bool(calls) == (change in ("missing", "weak_second"))
+    assert months[1] not in json.loads(first.fields["월별고지금액"])
