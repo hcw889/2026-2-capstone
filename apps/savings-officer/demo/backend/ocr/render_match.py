@@ -565,7 +565,28 @@ def _legacy_payment_match(text, path, pages):
     return result
 
 
-def _scan_payment_agrees(first, result, original, cleaned):
+def _printed_billing_zero(path, raw, clean):
+    """Read the missed billing cell on the untouched page, never infer a zero from totals."""
+    import pymupdf
+    from engine_v2.pipeline.layout import squash
+
+    cell = clean[1]
+    if (squash(cell.text) != "0" or not MIN_CONFIDENCE <= cell.conf <= 1
+            or not MIN_CONFIDENCE <= raw[0].conf <= 1 or not 0 < cell.x0 < clean[2].x0):
+        return False
+    # Never replace an observed nonzero in this column, even a weak one.
+    limit = (cell.x1 + clean[2].x0) / 2
+    if any(w.x0 < limit and re.search(r"[1-9]", w.text) for w in raw[1:]):
+        return False
+    with pymupdf.open(path) as doc:
+        if len(doc) != 1 or doc[0].rotation:
+            return False
+        box = pymupdf.Rect(cell.px) / (localocr.RENDER_RETRY_DPI / 72)
+        token, score = _read_clip(doc[0], box)
+    return token.strip() == "0" and MIN_CONFIDENCE <= score <= 1
+
+
+def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
     """Legacy raster calendar: require the complete 8-column table and all original billing facts."""
     from engine_v2.extractors import nhis_common, payment_paging, payment_period, payment_completeness
     from engine_v2.pipeline.layout import squash
@@ -589,8 +610,15 @@ def _scan_payment_agrees(first, result, original, cleaned):
     months = sorted(right["월별고지금액"])
     if len(months) != 12 or months != [f"{months[0][:4]}-{i:02}" for i in range(1, 13)]:
         return False
+    # A missing value is different from a missing month row. Only the former
+    # can be recovered, for one otherwise empty row with a legible printed zero.
+    missing = set(months) - left["월별고지금액"].keys()
+    expected_missing = 1 if "monthly_amounts_numeric" in first.fields.get("판독검증실패", "") else 0
+    if len(missing) != expected_missing:
+        return False
     for col, key in enumerate(("월별고지금액", "월별장기요양보험료", "월별보수외소득월액_건강")):
-        if left.get(key) != right.get(key) or any(
+        expected = {m: v for m, v in right[key].items() if col or m not in missing}
+        if left.get(key) != expected or any(
                 int(right[key][m]) != row[col] for m, row in zip(months, table[0])):
             return False
     # Reject a changed or removed legible payment, including a conflicting
@@ -607,6 +635,9 @@ def _scan_payment_agrees(first, result, original, cleaned):
         raw, clean = [lines[s[0] + n] for lines, s in zip(rows, starts)]
         if squash(raw[0].text) != squash(clean[0].text):
             return False
+        if n < 12 and months[n] in missing:
+            if (path is None or any(table[0][n]) or not _printed_billing_zero(path, raw, clean)):
+                return False
         before, after = nonzero(raw), nonzero(clean)
         if len(before) != len(after) or any(
                 abs(w.x0 - v.x0) >= 1 or squash(w.text) != squash(v.text) for w, v in zip(before, after)):
@@ -650,8 +681,18 @@ def retry_raster_nhis(first, path, pages):
         # Only the savings reader supplies independent folio and table proof.
         if not {"납부쪽표기자료", "납부표완전성자료"} <= first.fields.keys():
             return first
-        if failures != {"paid_total_matches"} or "양식판독상태" in first.fields:
+        missing_amount = {"monthly_amounts_numeric", "monthly_total_matches", "paid_total_matches"}
+        if "양식판독상태" in first.fields or failures not in ({"paid_total_matches"}, missing_amount):
             return first
+        if failures == missing_amount:
+            if first.fields.get("월별고지금액상태") == "불확실":
+                return first
+            try:
+                billed = json.loads(first.fields.get("월별고지금액", ""))
+            except (TypeError, ValueError):
+                return first
+            if not isinstance(billed, dict) or len(billed) != 11:
+                return first
     elif (first.fields.get("양식판독상태") != "불완전" or not failures <= {
             "발급일_consistent", "nhis_issue_location_unique", "nhis_history_cells_read", "nhis_blank_marker",
             "recent_five_years_covered", "발급일_required"}):
@@ -671,11 +712,13 @@ def retry_raster_nhis(first, path, pages):
                 or any(first.fields.get(k) != candidate.fields.get(k) for k in ("성명", "생년월일", "가입구분"))):
             return first
         if payment:
-            if not _scan_payment_agrees(first, candidate, pages, cleaned):
+            if not _scan_payment_agrees(first, candidate, pages, cleaned, path=path):
                 return first
         elif not _scan_acquisition_agrees(pages, cleaned, candidate.issue_date):
             return first
         candidate.quality_note = "배경 무늬를 줄여 다시 읽고 원래 화면의 판독값과 대조했습니다."
+        if payment and "monthly_amounts_numeric" in failures:
+            candidate.quality_note += " 첫 판독에서 빠진 고지금액 한 칸은 원본과 월별 표에서 각각 0원으로 확인했습니다."
         candidate.image_quality = min(first.image_quality, candidate.image_quality)
         return candidate
     except Exception:

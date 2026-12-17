@@ -11,7 +11,7 @@ import re
 import json
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, Mapping
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,18 @@ def compare(identity: Identity, fields: dict[str, str]) -> tuple[list[str], list
     return checked, mismatched
 
 
+_PAYMENT_AMOUNT_CHECKS = {
+    "monthly_amounts_numeric", "monthly_total_matches", "paid_total_matches",
+    "payment_billing_absence_certain", "numeric_cell_corrections",
+    *(f"payment_column_{i}_sum" for i in range(1, 9)),
+}
+
+
+def only_payment_amounts_failed(fields: Mapping[str, Any]) -> bool:
+    failed = {item.strip() for item in str(fields.get("판독검증실패", "")).split(",")}
+    return failed <= _PAYMENT_AMOUNT_CHECKS  # An empty input produces {""} and fails closed.
+
+
 def nhis_subscriber_assessment(
     identity: Identity,
     document_type: str,
@@ -84,7 +96,7 @@ def nhis_subscriber_assessment(
 
     if not own_name:
         return (
-            "NHIS_SUBSCRIBER_IDENTITY_REVIEW", "NEEDS_REVIEW",
+            "NHIS_SUBSCRIBER_UNVERIFIED", "NEEDS_REVIEW",
             "가입자 명의 확인이 필요해 담당자가 확인합니다.",
             "건강보험 서류의 가입자 성명을 읽지 못했습니다.",
         )
@@ -110,18 +122,27 @@ def nhis_subscriber_assessment(
     qualification_name = norm_name(qualification.get("성명") or qualification.get("가입자성명"))
     if not payment_name or not qualification_name:
         return (
-            "NHIS_SUBSCRIBER_IDENTITY_REVIEW", "NEEDS_REVIEW",
+            "NHIS_SUBSCRIBER_UNVERIFIED", "NEEDS_REVIEW",
             "가입자 명의 확인이 필요해 담당자가 확인합니다.",
             "납부확인서 또는 자격확인서에서 가입자 성명을 읽지 못했습니다.",
         )
     payment_birth = payment.get("생년월일") or payment.get("가입자생년월일") or ""
     qualification_birth = qualification.get("생년월일") or qualification.get("가입자생년월일") or ""
-    birth_differs = bool(payment_birth and qualification_birth and payment_birth[:10] != qualification_birth[:10])
-    if payment_name != qualification_name or birth_differs:
+    try:
+        birth_differs = bool(payment_birth and qualification_birth and
+                             date.fromisoformat(payment_birth[:10]) != date.fromisoformat(qualification_birth[:10]))
+    except (TypeError, ValueError):
         return (
-            "NHIS_SUBSCRIBER_IDENTITY_REVIEW", "NEEDS_REVIEW",
-            "가입자 명의 확인이 필요해 담당자가 확인합니다.",
-            f"납부확인서 가입자 '{payment_name}'와 자격확인서 가입자 '{qualification_name}'가 일치하지 않습니다.",
+            "NHIS_SUBSCRIBER_UNVERIFIED", "NEEDS_REVIEW",
+            "가입자 생년월일을 담당자가 확인합니다.",
+            "납부확인서 또는 자격확인서의 가입자 생년월일을 날짜로 읽지 못했습니다.",
+        )
+    if payment_name != qualification_name or birth_differs:
+        difference = "성명이 다릅니다." if payment_name != qualification_name else "생년월일이 다릅니다."
+        return (
+            "NHIS_SUBSCRIBER_CONFLICT", "NEEDS_REVIEW",
+            "건강보험 서류 간 가입자 정보가 달라 담당자가 확인합니다.",
+            f"납부확인서와 자격확인서의 가입자 {difference}",
         )
 
     raw_members = qualification.get("가구원목록")

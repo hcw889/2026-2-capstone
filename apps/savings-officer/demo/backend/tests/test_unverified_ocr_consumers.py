@@ -64,7 +64,8 @@ def test_unverified_members_do_not_link_different_applications(confidence, reaso
 
 
 @pytest.mark.parametrize("confidence,reason", UNCERTAINTIES)
-def test_uncertain_qualification_cannot_confirm_another_payment_subscriber(confidence, reason):
+@pytest.mark.parametrize("verified_payment", [False, True])
+def test_uncertain_qualification_cannot_confirm_another_payment_subscriber(confidence, reason, verified_payment):
     qualification_ocr = converted()
     qualification = stored(DocType.NHIS_QUALIFICATION, qualification_ocr.fields,
                            confidence, reason, slot="nhis_qualification")
@@ -73,13 +74,17 @@ def test_uncertain_qualification_cannot_confirm_another_payment_subscriber(confi
     subscriber = qualification_ocr.fields["성명"]
     payment_fields = {"성명": subscriber, "생년월일": "1990-01-01", "발급일": "2026-03-03"}
     payment = stored(DocType.NHIS_PAYMENT, payment_fields, .99, "", document_id=2, slot="nhis_payment")
+    if verified_payment:
+        payment.ocr_json.update(tier="localocr", engine="own", fallback_reason="PDF_RASTER_ONLY")
     requirements = [DocRequirement("nhis_qualification", DocType.NHIS_QUALIFICATION, "가상 자격확인서"),
                     DocRequirement("nhis_payment", DocType.NHIS_PAYMENT, "가상 납부확인서")]
     assessments = assess_nhis_identity(Identity("가짜가족", date(2001, 1, 1)), requirements, [qualification, payment])
     result = next(result for row, result in assessments if row.id == payment.id)
     assert result.status == "NEEDS_REVIEW"
     assert "NHIS_DEPENDENT_INSURED_PERSON" not in result.codes
-    assert "NHIS_SUBSCRIBER_IDENTITY_REVIEW" in result.codes
+    expected = "NHIS_SUBSCRIBER_IDENTITY_REVIEW" if verified_payment else "NHIS_SUBSCRIBER_UNVERIFIED"
+    assert expected in result.codes
+    assert "NHIS_SUBSCRIBER_CONFLICT" not in result.codes
 
 
 def test_normal_high_confidence_review_preserves_scoring_and_summary_contracts():
@@ -116,7 +121,8 @@ def test_low_confidence_own_nhis_cannot_claim_confirmed_dependent_relationship(c
     req = DocRequirement("nhis_qualification", DocType.NHIS_QUALIFICATION, "가상 자격확인서")
     result = check_document(req, ocr, identity=Identity("가짜가족", date(2001, 1, 1)), related_nhis_docs=related)
     assert "NHIS_DEPENDENT_INSURED_PERSON" not in result.codes
-    assert "NHIS_SUBSCRIBER_IDENTITY_REVIEW" in result.codes
+    assert "NHIS_SUBSCRIBER_UNVERIFIED" in result.codes
+    assert "NHIS_SUBSCRIBER_CONFLICT" not in result.codes
 
 
 @pytest.mark.parametrize("confidence", [None, True, False, float("nan"), float("inf"), "unreadable"])

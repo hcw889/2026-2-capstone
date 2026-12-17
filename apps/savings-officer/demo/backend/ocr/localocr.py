@@ -907,8 +907,15 @@ def _from_nhis(ex, pages, v2types, classification_evidence: str = "",
         fields[payment_paging.FIELD] = json.dumps(
             payment_paging.collect(pages, uploaded_page_count=payment_page_count),
             ensure_ascii=False, separators=(",", ":"))
-        fields[payment_completeness.FIELD] = json.dumps(
-            payment_completeness.collect(pages, ex), ensure_ascii=False, separators=(",", ":"))
+        proof = payment_completeness.collect(pages, ex)
+        # A failed sum can cap every extracted field at .4. Retain the
+        # original identity token score separately from that document cap.
+        passed = {v.name for v in validations if v.passed}
+        if (failed and len(pages) == 1 and pages[0][1].engine == "own"
+                and {"document_type", "성명_consistent", "생년월일_consistent"} <= passed
+                and {"성명", "생년월일"} <= bboxes.keys()):
+            proof["subscriber_confidence"] = min(source_confidence, ex.type_confidence)
+        fields[payment_completeness.FIELD] = json.dumps(proof, ensure_ascii=False, separators=(",", ":"))
 
         if has_failed_payment_validation(fields):
             confidence = min(confidence, .4)

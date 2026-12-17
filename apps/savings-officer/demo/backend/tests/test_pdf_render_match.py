@@ -592,3 +592,88 @@ def test_no_raster_payment_retry_without_both_proofs(proof, tmp_path, monkeypatc
               SimpleNamespace(engine="own", words=[1], error=None))]
     monkeypatch.setattr(localocr, "_page_draw_kinds", lambda _: pytest.fail("no billing proof"))
     assert render_match.retry_raster_nhis(first, tmp_path / "FAKE.pdf", pages) is first
+
+
+@pytest.mark.parametrize("defect", [
+    "none", "two_missing", "nonzero", "conflict", "weak_cell", "weak_crop", "crop_letter",
+    "crop_nonzero", "crop_error", "different_name", "missing_row", "month_label", "changed_care",
+    "low_amount_guard", "wrong_period", "extra_failure", "header", "strong_digit", "weak_digit",
+])
+def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatch, tmp_path):
+    import json
+    import pymupdf
+    from dataclasses import replace
+    from demo.backend.ocr.base import OcrResult
+    from engine_v2.extractors import payment_completeness, payment_paging, payment_period
+
+    path = tmp_path / "FAKE-payment.pdf"
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.draw_rect(pymupdf.Rect(20, 30, 100, 60))
+        pdf.save(path)
+    months = [f"2025-{n:02d}" for n in range(1, 13)]
+    billed = {m: "100" if m == months[-1] else "0" for m in months}
+    fields = {
+        "성명": "가상시험", "생년월일": "1999-01-01", "가입구분": "직장",
+        "월별고지금액": json.dumps(billed),
+        "월별장기요양보험료": json.dumps(dict.fromkeys(months, "0")),
+        "월별보수외소득월액_건강": json.dumps(dict.fromkeys(months, "0")),
+        payment_paging.FIELD: json.dumps({"markers": [[1, 1]], "status": "READABLE", "marker_confidences": [.96]}),
+        payment_period.FIELD: json.dumps({"period": [months[0], months[-1]], "status": "READABLE"}),
+        payment_completeness.FIELD: "{}",
+    }
+    result = OcrResult(render_match.DocType.NHIS_PAYMENT, confidence=.9, issue_date=date(2026, 3, 3),
+                       fields=fields, tier="localocr", engine="own")
+    billed.pop(months[-1] if defect == "nonzero" else months[0])
+    if defect == "two_missing":
+        billed.pop(months[1])
+    if defect == "conflict":
+        billed[months[1]] = "50"
+    failed = "monthly_amounts_numeric, monthly_total_matches, paid_total_matches"
+    first = replace(result, confidence=.4, fields={**fields, "판독검증실패": failed,
+                                                 "월별고지금액": json.dumps(billed)})
+    original, cleaned = _calendar(), _calendar()
+    for page, read in (original[0], cleaned[0]):
+        page.source, read.engine = PageSource.RENDER, "own"
+    index = next(i for i, w in enumerate(original[0][1].words) if w.text == "1월")
+    words = original[0][1].words
+    words[index+1].text = "o"
+    if defect == "weak_cell":
+        cleaned[0][1].words[index+1].confidence = .4
+    elif defect == "different_name":
+        result.fields["성명"] = "가상둘"
+    elif defect == "missing_row":
+        del words[index:index+9]
+    elif defect == "month_label":
+        words[index].confidence = .4
+    elif defect == "changed_care":
+        first.fields["월별장기요양보험료"] = "{}"
+    elif defect == "low_amount_guard":
+        first.fields["월별고지금액상태"] = "불확실"
+    elif defect == "wrong_period":
+        first.fields[payment_period.FIELD] = fields[payment_period.FIELD].replace("2025-01", "2025-02")
+    elif defect == "extra_failure":
+        first.fields["판독검증실패"] += ", page_names_match"
+    elif defect == "header":
+        cleaned[0][1].words[2].text = "보수"
+    elif defect in ("strong_digit", "weak_digit"):
+        words[index+1].text = "9"
+        words[index+1].confidence = .95 if defect == "strong_digit" else .3
+
+    def crop(page, box):
+        assert page.number == 0 and not box.is_empty
+        if defect == "crop_error":
+            raise ValueError
+        return {"weak_crop": ("0", .7), "crop_letter": ("O", .99),
+                "crop_nonzero": ("1", .99)}.get(defect, ("0", .99))
+
+    monkeypatch.setattr(localocr, "_page_draw_kinds", lambda _: [{"fill-image"}])
+    monkeypatch.setattr(render_match, "_nhis_print", lambda *_: cleaned)
+    monkeypatch.setattr(render_match, "_reread_cells", lambda *_: None)
+    monkeypatch.setattr(localocr.LocalOcr, "_from_ocr_pages", lambda *args, **kwargs: result)
+    monkeypatch.setattr(render_match, "_read_clip", crop)
+    monkeypatch.setattr(payment_completeness, "confirmed", lambda *args: True)
+    checked = render_match.retry_raster_nhis(first, path, original)
+    assert checked is (result if defect == "none" else first)
+    assert len(json.loads(first.fields["월별고지금액"])) < 12
+    assert ("0원" in checked.quality_note) is (defect == "none")

@@ -21,3 +21,10 @@
 `test_unverified_ocr_consumers.py` exercises stored Document -> production document_fact -> scoring, summary, household linkage and paired NHIS reassessment. It includes real isolated SQLite Review persistence, .85 normal boundary, invalid scores, form-only sources, trusted references and immutable raw snapshots. Existing fixture-only fact tests that intentionally test confirmed comparisons must explicitly supply confirmed confidence; never lower the guard to satisfy a fixture.
 
 Historical stored Review rows remain historical. No background backfill, rescore or operational DB mutation occurs. Response annotations depend on a retained document/source link; provenance lost by external historical exports cannot be reconstructed. General document authenticity and D10 hold remain separate limitations.
+
+## Payment identity and amount review (2026-12-18)
+
+- A fresh one-page local own-OCR payment read may retain the minimum identity token and document classification score as `subscriber_confidence` inside the payment table proof. This requires boxes and successful validation of both identity fields. No additional identity values are stored.
+- When only amount validations failed, both values can be compared with the authenticated applicant for the current document. This requires a verified raster source for PDFs, the arithmetic confidence cap, and the usual OCR threshold for the independent evidence. A match removes the redundant subscriber warning. Amount review, page checks, income holds, related-document filtering and household matching remain independent.
+- Unverified readings use `NHIS_SUBSCRIBER_UNVERIFIED`. Conflicting subscriber names or valid birth dates on two trusted documents use `NHIS_SUBSCRIBER_CONFLICT`. A different applicant may be a dependent and can still require relationship review. All three reviews retain NEEDS_REVIEW severity. Stored decisions are never recomputed by projection.
+- Regression tests in `test_nhis_subscriber_evidence.py` cover synthetic image uploads, persisted reassessment, source and confidence boundaries, officer reason projection and the public response.
