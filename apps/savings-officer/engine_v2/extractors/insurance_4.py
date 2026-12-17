@@ -580,7 +580,10 @@ def _parse_row(insurance: str, lines: list[list[Word]], anchors: dict[str, float
     row.workplace_joined = row.workplace_name
     # Generic cell trimming loses the outer bracket of a prefix/suffix.
     # Recover complete markers even when the OCR split them from the name.
-    observed_name = "".join(word.text for word in row.workplace_words).strip()
+    # Portal cells already join OCR tokens and remove layout spaces. Reusing
+    # raw words here would create duplicate names before the PDF cross-check.
+    observed_name = row.workplace_joined if portal else "".join(
+        word.text for word in row.workplace_words).strip()
     if not row.workplace_fused and workplace.has_corporate_marker(observed_name):
         row.workplace_name = observed_name
     else:

@@ -5,6 +5,7 @@ import json
 import pytest
 
 from demo.backend.ocr.localocr import _from_insurance4
+from demo.backend.ocr.render_match import _same_form_fields
 from demo.backend.rules.doc_check import check_document
 from demo.backend.rules.identity import Identity
 from demo.backend.tests.test_insurance_portal import req
@@ -13,6 +14,27 @@ from engine_v2.tests.nhis_form_samples import NAME as PERSON, text_pdf
 from engine_v2.tests.test_insurance_workplace_consistency import (
     NAME, OTHER, synthetic_pages, synthetic_cells, extract,
 )
+
+
+def test_portal_name_spacing_in_one_insurance_row_does_not_split_the_list():
+    # A PDF may separate the legal form and trade name into words while OCR
+    # reads a single word with a space. The four printed rows still agree.
+    label = "주식회사" + NAME
+    observed = [label, "주식회사 " + NAME, label, label]
+    pages = synthetic_pages("portal", observed)
+    rendered = extract(pages)
+    text_pages = synthetic_pages("portal", [label] * 4)
+    text = extract(text_pages)
+    assert [row.workplace_words[0].text for row in rendered.rows] == observed
+    assert [row.workplace_name for row in rendered.rows] == [label] * 4
+    assert json.loads(rendered.fields["사업장명칭목록"].value) == [label]
+    assert not rendered.warnings
+    visible = _from_insurance4(rendered, pages)
+    assert _same_form_fields(_from_insurance4(text, text_pages), visible)
+    changed_pages = synthetic_pages("portal", [label, "주식회사" + OTHER, label, label])
+    changed = _from_insurance4(extract(changed_pages), changed_pages)
+    assert contract.name_review(changed.fields)
+    assert not _same_form_fields(changed, visible)
 
 
 def converted(form="government24", conflict=True):
