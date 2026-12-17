@@ -330,3 +330,67 @@ def test_out_of_range_ocr_never_establishes_income(isolated_db, confidence):
     review = _run_review(app)
     assert review.score_json["income_status"] == "UNDETERMINED"
     assert review.final_status == "NEEDS_REVIEW"
+
+
+@pytest.mark.parametrize("identity,title", [
+    ({"name": "가상 신청", "birth": "1999-01-01", "phone": "FAKE-OTHER"}, "본인 중복 신청 가능성"),
+    ({"name": "가상신청", "birth": "1999-01-02"}, "다른 신청자와 건강보험 가구원 겹침"),
+    ({"name": "가상타인", "birth": "1999-01-01"}, "다른 신청자와 건강보험 가구원 겹침"),
+    ({"name": "가상신청", "birth": "invalid"}, "가구원 겹침 · 신청자 대조 필요"),
+    ({"name": " ", "birth": "1999-01-01"}, "가구원 겹침 · 신청자 대조 필요"),
+    (None, "가구원 겹침 · 신청자 대조 필요"),
+])
+def test_household_guidance_uses_verified_applicants_in_both_directions(client, monkeypatch, identity, title):
+    from demo.backend.api.review import _append_household_link
+    from demo.backend.officer_summary import summary_payload, rule_summary
+
+    authenticate_officer(client, monkeypatch)
+    previous = make_application(premium=0)
+    old = _run_review(previous)
+    # The two manually entered forms stay identical, even if verified identities differ.
+    previous.identity_json = identity
+    store_submitted(previous, old, "FAKE-EARLIER")
+    current = make_application(premium=0)
+    review = _run_review(current)
+    _append_household_link(review, previous, [{"성명": "가상공통", "생년월일": "2000-02-03"}])
+    store_submitted(current, review, "FAKE-LATER")
+    for app, saved, other, code in (
+        (current, review, previous, "HEALTH_INSURANCE_HOUSEHOLD_OVERLAP"),
+        (previous, old, current, "HEALTH_INSURANCE_HOUSEHOLD_RECHECK"),
+    ):
+        detail = assert_officer_views(client, app.id, saved.final_status, saved.stage2_status)
+        row, = [r for r in detail["ai"]["reasons"] if r["code"] == code]
+        assert row["title"] == title
+        assert other.application_no in row["message"]
+        assert "가상타인" not in row["message"] and "1999-01-02" not in row["message"]
+        if app.id == current.id:
+            stored = detail["ai"]["stored_reasons"][0]
+            assert stored["message"] == row["origin"]["message"] != row["message"]
+        else:
+            assert "기존 결정" in row["message"] and not detail["ai"]["stored_reasons"]
+        payload = summary_payload(detail)
+        evidence = next(e for e in payload["evidence_codes"] if e["code"] == code)
+        assert evidence["label"] == title
+        summary = rule_summary(payload)
+        assert title in summary["headline"]
+        assert "때문에 적합" not in summary["status_explanation"]
+        text = json.dumps(payload, ensure_ascii=False)
+        assert all(s not in text for s in ("FAKE-EARLIER", "FAKE-LATER", "가상타인", "가상공통", "2000-02-03"))
+        with models.get_session() as session:
+            assert session.get(models.Review, saved.id).model_dump() == saved.model_dump()
+
+
+def test_mixed_household_summary_does_not_generalize_the_first_match():
+    from demo.backend.officer_summary import summary_payload, rule_summary
+
+    code = "HEALTH_INSURANCE_HOUSEHOLD_OVERLAP"
+    titles = ["본인 중복 신청 가능성", "다른 신청자와 건강보험 가구원 겹침"]
+    rows = [{"code": code, "title": title, "message": "FAKE-SECRET"} for title in [titles[0]] * 31 + titles[1:]]
+    detail = {"ai": {"final_status": "NEEDS_REVIEW", "reasons": rows},
+              "documents": [{"slot_key": "nhis_qualification", "ocr_confidence": .99}]}
+    payload = summary_payload(detail)
+    assert len(payload["ai"]["reasons"]) == 1 and len(rows) == 32
+    point, = rule_summary(payload)["check_points"]
+    assert point["title"] == "연관 신청별 가구원 대조 필요"
+    assert all(title in point["detail"] for title in titles)
+    assert "FAKE-SECRET" not in json.dumps(payload)
