@@ -37,3 +37,33 @@ def test_unlocated_health_column_reads_no_total_and_no_months():
     assert not monthly and not totals
     assert nhis_payment.has_failed_payment_validation(
         {'판독검증실패': ', '.join(n for n, ok in _checks(pages).items() if not ok)})
+
+
+@pytest.mark.parametrize("alignment", ["right", "center"])
+def test_grouped_paid_health_and_totals_are_not_care(alignment):
+    pages = synth.table("stacked4", align=alignment, paid_health=63000)
+    parsed = nhis_payment._extract_monthly(pages)
+    assert parsed[5] == [189000]
+    assert [v[0] for v in parsed[4].values()] == [63000] * 3
+    next(w for w in pages[0][1].words if w.text == "189,000").text = "189,001"
+    assert not _checks(pages)["paid_total_matches"]
+
+
+def test_empty_billed_health_does_not_take_zero_from_next_column():
+    pages = synth.table("stacked4", zero=True, paid_health=55000)
+    words = pages[0][1].words
+    words.remove(next(w for w in words if w.text == "110,000"))
+    parsed = nhis_payment._extract_monthly(pages)
+    assert (2025, 10) not in parsed[0]
+    assert parsed[1][2025, 10][0] == 0
+    assert not _checks(pages)["monthly_amounts_numeric"]
+
+
+@pytest.mark.parametrize("delta", [0, 1])
+def test_grand_total_compares_all_paid_columns(delta):
+    pages = synth.table("stacked4", zero=True, paid_health=55000)
+    words = pages[0][1].words
+    y = next(w.bbox_px[1] for w in words if w.text == "합계") + 64
+    words.extend([synth._word("납부총액", 150, y), synth._word(f"{165000 + delta:,}", 800, y)])
+    failed = ", ".join(k for k, v in _checks(pages).items() if not v)
+    assert nhis_payment.has_failed_payment_validation({"판독검증실패": failed}) == bool(delta)
