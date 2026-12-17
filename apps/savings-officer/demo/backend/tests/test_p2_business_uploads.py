@@ -274,3 +274,50 @@ from demo.backend.tests.text_pdf_hold import text_pdf_hold_off  # noqa: F401,E40
 import pytest as _d10b_pytest
 pytestmark = [*(globals().get("pytestmark", []) if isinstance(globals().get("pytestmark", []), list)
                else [globals()["pytestmark"]]), _d10b_pytest.mark.usefixtures("text_pdf_hold_off")]
+
+
+@pytest.mark.parametrize("change", ["clean", "different", "name", "weak", "adjacent", "conflict", "error", "text"])
+def test_masked_birth_remains_held_after_opening_retry(tmp_path, monkeypatch, change):
+    from demo.backend.ocr import localocr
+    from engine_v2.pipeline.preprocess import PageSource
+
+    cells, size = sample.business()
+    cells = [(a, b, c, d, "900101-*******" if value.startswith("900101-") else value, score)
+             for a, b, c, d, value, score in cells]
+    x = 960 if change == "adjacent" else 1280
+    noise = sample.cell(x, 1010, x + 20, 1046, "4", .96 if change == "conflict" else .3)
+    called = []
+
+    def render(path, engine, *, dpi):
+        called.append(dpi)
+        if change == "error":
+            raise ValueError()
+        image, read = sample.page(cells, size=size, scale=dpi / 250)
+        image.source = PageSource.TEXT_LAYER if change == "text" else PageSource.RENDER
+        if dpi == 300:
+            for w in read.words:
+                if change == "name" and w.text == sample.NAME:
+                    w.text = "이가상"
+                if w.text == "2018년 01월 02일":
+                    if change == "different":
+                        w.text = "2018년 01월 05일"
+                    if change == "weak":
+                        w.confidence = .2
+        return [(image, read)]
+
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", render)
+    pages = [sample.page(cells + [noise], size=size)]
+    result = localocr.LocalOcr()._from_ocr_pages(pages, [pages[0][0]], tmp_path / "fake.pdf", "own", retry=False)
+    assert "생년월일" not in result.fields and "900101" not in repr(result.fields)
+    assert result.confidence <= .4 and result.fields["양식판독상태"] == "불완전"
+    assert "뒷자리" in result.fields["판독경고"]
+    req = DocRequirement(slot_key="work_proof", doc_type=DocType.BIZ_REG_PROOF,
+                         label="사업자등록증명", min_issue_date=date(2026, 3, 1))
+    decision = check_document(req, result)
+    assert decision.status == "NEEDS_REVIEW"
+    if change == "clean":
+        assert called == [250, 300]
+        assert result.fields["개업일"] == "2018-01-02" and "개업일" in result.bboxes
+        assert "생년월일" in decision.findings[0].message
+    else:
+        assert "개업일" not in result.fields

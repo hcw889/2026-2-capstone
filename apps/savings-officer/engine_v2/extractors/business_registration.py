@@ -13,6 +13,9 @@ from ..pipeline.field_safety import is_header_only_value
 from ..schemas.models import DocType, ExtractedField
 
 
+MASKED_BIRTH_WARNING = "대표자 등록번호 뒷자리가 모두 가려져 출생 연도를 확정할 수 없습니다. 생년월일을 확인해 주세요."
+
+
 ROW_LABELS = {
     "상호": ("상호(법인명)", "상호"),
     "사업자등록번호": ("사업자등록번호",),
@@ -41,6 +44,7 @@ class Extraction:
     warnings: list[str] = field(default_factory=list)
     form_kind: str = "nts_business_proof"
     structure_complete: bool = False
+    opening_confidence: float = 0.
 
 
 def _label_hits(lines, aliases, *, x_bounds=None):
@@ -257,7 +261,33 @@ def _issue_date(lines, confirmation, *, photo=False):
     return _date(candidates[0]), candidates[0]
 
 
-def extract(pages, today=None):
+def _confirmed_opening(parts, values, read_again, today):
+    """Keep a separated weak digit out of the date only with independent print evidence."""
+    if len(parts) != 2:
+        return []
+    main, extra = sorted(parts, key=lambda w: w.x0)
+    opening = _date([main])
+    if (not opening or not .85 <= main.conf <= 1 or not 0 <= extra.conf < .85
+            or not re.fullmatch(r"[0-9]", squash(extra.text))
+            or extra.x0 - main.x1 < (main.x1 - main.x0) / 10
+            or opening > values["발급일"]):
+        return []
+    keys = ("사업자등록번호", "성명", "사업자등록일", "발급일", "발급번호")
+    for dpi in (250, 300):
+        pages = read_again(dpi)
+        if (len(pages) != 1 or pages[0][0].source != "render" or pages[0][0].page != 0
+                or pages[0][1].engine != "own" or pages[0][1].error):
+            return []
+        other = extract(pages, today)
+        if ({c.name for c in other.validations if not c.passed} != {"business_생년월일_read"}
+                or MASKED_BIRTH_WARNING not in other.warnings
+                or any(other.fields[key].value != values[key] for key in keys)
+                or not .85 <= other.opening_confidence <= 1 or other.fields["개업일"].value != opening):
+            return []
+    return [main]
+
+
+def extract(pages, today=None, *, opening_reads=None):
     today = today or kst_today()
     fields = {}
     checks = []
@@ -368,6 +398,15 @@ def extract(pages, today=None):
         values.pop("생년월일", None)
         evidence.pop("생년월일", None)
     checks.append(common.Validation("business_entity_consistent", not (corporate_type and personal)))
+    masked = personal and not corporate_type and bool(re.fullmatch(r"[0-9]{6}-[*＊]{7}", identifier))
+    if (opening_reads and masked and page.source == "embedded" and all(c.passed for c in checks)
+            and set(REQUIRED_FIELDS) - values.keys() == {"생년월일", "개업일"}):
+        try:
+            confirmed = _confirmed_opening(cells["개업일"], values, opening_reads, today)
+        except Exception:  # Keep the original partial read on render/resource failure.
+            confirmed = []
+        if confirmed:
+            retain("개업일", _date(confirmed), confirmed)
     checks.extend(common.Validation(f"business_{key}_read", key in values) for key in REQUIRED_FIELDS)
     registered = values.get("사업자등록일")
     date_order = issue is not None and registered is not None and registered <= issue
@@ -383,4 +422,7 @@ def extract(pages, today=None):
         field_confidence = min(confidence,min((word.conf for word in source),default=0)) if key=="개업일" else confidence
         fields[key] = common.make_field(value, raw, source, page_map, field_confidence, sources)
     warnings = [] if complete else ["사업자등록증명의 필수 정보 또는 양식 구조를 완전히 확인하지 못했습니다."]
-    return Extraction(detected, .95 if title else 0, fields, checks, warnings, structure_complete=complete)
+    if masked:
+        warnings.append(MASKED_BIRTH_WARNING)
+    return Extraction(detected, .95 if title else 0, fields, checks, warnings, structure_complete=complete,
+                      opening_confidence=min((w.conf for w in evidence.get("개업일", [])), default=0.))
