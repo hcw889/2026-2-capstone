@@ -42,6 +42,7 @@ export interface Program {
 
 /** 서류 보완 기한 (E12). 보완이 없는 사업에서는 null. */
 export interface SupplementInfo {
+  message?: string
   state: 'open' | 'expired' | 'submitted'
   requested_at: string
   submitted_at: string | null
@@ -607,10 +608,14 @@ export interface CancelResult {
 export const cancelApplication = (id: number) =>
   json<CancelResult>(`/api/applications/${id}/cancel`, { method: 'POST', signal: AbortSignal.timeout(15000) })
 
-export function submitSupplement(id: number, request: SupplementInfo, files: Record<string, File>) {
+export function submitSupplement(id: number, request: SupplementInfo, files: Record<string, File>,
+  changes: Record<string, string | string[]> = {}, dates: Record<string, string> = {}) {
   const body = new FormData()
   body.set('requested_at', request.requested_at)
-  for (const { slot_key } of request.targets) {
+  if (request.message) body.set('form_changes', JSON.stringify(changes))
+  const keys = request.message ? Object.keys(files) : request.targets.map(target => target.slot_key)
+  for (const slot_key of keys) {
+    if (request.message) body.append('issue_dates', dates[slot_key] ?? '')
     body.append('slot_keys', slot_key)
     body.append('files', files[slot_key])
   }

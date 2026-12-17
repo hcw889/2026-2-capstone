@@ -1291,6 +1291,7 @@ class SupplementRequestBody(BaseModel):
     model_config = {"extra": "forbid"}
     expected_revision: StrictInt | None = Field(default=None, ge=1, le=MAX_EXPECTED_REVISION)
     role: str = ROLE_PROVINCE
+    message: str | None = None
     targets: list[SupplementTargetBody] = Field(default_factory=list)
 
 
@@ -1327,7 +1328,8 @@ def _validated_targets(app: Application, targets: list[SupplementTargetBody]) ->
 
 @transactional_write
 def _apply_supplement_request(
-    application_id: int, role: OfficerRole, targets: list[SupplementTargetBody], expected_revision: int | None
+    application_id: int, role: OfficerRole, targets: list[SupplementTargetBody], expected_revision: int | None,
+    message: str | None = None,
 ) -> dict[str, Any]:
     with get_session() as s:
         app = _require_visible(s.get(Application, application_id), "심사할 수 있는 신청 건이 아닙니다.")
@@ -1343,7 +1345,12 @@ def _apply_supplement_request(
         now = datetime.now()
         if supplement_state(review, now) == STATE_OPEN:
             raise _supplement_conflict("SUPPLEMENT_ALREADY_OPEN", "이미 진행 중인 보완 요청이 있습니다.")
-        stored = _validated_targets(app, targets)
+        if message is None:
+            stored = _validated_targets(app, targets)
+        else:
+            if targets or not 1 <= len(message.strip()) <= MAX_REASON_LENGTH:
+                raise HTTPException(400, f"서류 지정 없이 보완 요청 내용을 1~{MAX_REASON_LENGTH}자로 작성해 주세요.")
+            stored = [{"message": message.strip()}]
         history = list(review.supplement_history_json or [])
         if review.supplement_requested_at is not None:
             history.append(history_entry(review))
@@ -1376,7 +1383,7 @@ def request_supplement(application_id: int, body: SupplementRequestBody) -> dict
         raise HTTPException(400, str(exc)) from None
     if role.key not in SUPPLEMENT_REQUEST_ROLES:
         raise HTTPException(403, f"'{role.name}' 역할에서는 보완을 요청할 수 없습니다.")
-    return _apply_supplement_request(application_id, role, body.targets, body.expected_revision)
+    return _apply_supplement_request(application_id, role, body.targets, body.expected_revision, body.message)
 
 
 # ---------------------------------------------------------------- 판독값 수정 (12-17)

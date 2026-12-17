@@ -330,3 +330,30 @@
 .mypage__cancelled:focus { outline: none; }
 .mypage__cancelled .btn { margin-top: var(--sp-3); }
 .mypage__cancel p { margin: 0; color: var(--color-text-subtle); }
+
+.mypage__message { white-space: pre-wrap; }
+.mypage__editor {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  color: var(--color-text);
+}
+.mypage__editor details {
+  min-width: 0;
+  padding: var(--sp-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-8);
+}
+.mypage__editor summary { cursor: pointer; font-weight: var(--fw-bold); }
+.mypage__editor details > * + * { margin-top: var(--sp-3); }
+.mypage__edit-group { display: grid; gap: var(--sp-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mypage__edit-group h4, .mypage__edit-group fieldset { grid-column: 1 / -1; }
+.mypage__edit-group .field, .mypage__edit-group select { min-width: 0; width: 100%; }
+.mypage__editor .btn { justify-self: start; }
+@media (max-width: 640px) {
+  .mypage__edit-group { grid-template-columns: minmax(0, 1fr); }
+}

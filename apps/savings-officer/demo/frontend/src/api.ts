@@ -209,7 +209,17 @@ export interface SupplementPolicy {
 }
 
 /** 상세의 보완 기한 블록. 두배적금(trigger=officer)은 state·targets 등이 함께 온다. */
-export interface OfficerSupplement {
+export interface SupplementRecord {
+  message?: string
+  changes?: { label: string; before: string | null; after: string | null; before_urls?: string[]; after_url?: string }[]
+  previous?: { status: string; score: number | null }
+  rejudged?: { status: string; score: number | null }
+  requested_at?: string | null
+  submitted_at?: string | null
+}
+
+export interface OfficerSupplement extends SupplementRecord {
+  history?: SupplementRecord[]
   days: number | null
   deadline: string | null
   days_left: number
@@ -387,11 +397,11 @@ export const postDecision = (id: number, decision: DecisionKey, memo: string, ro
   })
 }
 /** 보완 요청(B1). 화면이 이미 보여 준 revision만 보낸다. 미리보기(mock=1)에서는 보내지 않는다. */
-export const postSupplementRequest = (id: number, targets: { slot_key: string; reason: string }[], role: RoleKey, expectedRevision: number): Promise<unknown> => {
+export const postSupplementRequest = (id: number, message: string, role: RoleKey, expectedRevision: number): Promise<unknown> => {
   if (isOfficerMockActive()) return Promise.reject(new Error('미리보기에서는 보완 요청을 보내지 않습니다.'))
   requireReviewRevision(expectedRevision)
   return json(`/api/officer/applications/${id}/supplement-request`, {
-    method: 'POST', body: JSON.stringify({ role, targets, expected_revision: expectedRevision }), signal: AbortSignal.timeout(15000),
+    method: 'POST', body: JSON.stringify({ role, message, expected_revision: expectedRevision }), signal: AbortSignal.timeout(15000),
   })
 }
 /**

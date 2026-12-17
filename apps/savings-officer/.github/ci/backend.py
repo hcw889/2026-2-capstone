@@ -6,7 +6,7 @@ shared = ["generated_state_sequences", "db_write_failures", "db_write_transactio
 shared += ["pdf_render_match", "document_version", "nonresident_text_pdf", "nonresident_text_pdf_api", "nonresident_history_projection", "job_evidence_trust", "manual_evidence_review", "address_history_certainty"]
 shared += ["accepted_types_final_review", "quality_assessment_parity"]
 shared += ["applicant_cancel"]
-names = shared + (['security_access', 'generic_access', 'generic_officer', 'generic_submitted_documents', 'auto_upload_policy', 'ocr_gate_bypass'] if (root / 'demo/backend/api/generic_officer.py').exists() else ['review_status_priority', 'access_control', 'officer_forms_access', 'officer_application_form', 'officer_supplement_request', 'officer_field_correction', 'officer_sheet_export', 'officer_arrears', 'auto_upload_rejection', 'applicant_submission_policy', 'issue_date_source', 'issue_date_never_optional'])
+names = shared + (['security_access', 'generic_access', 'generic_officer', 'generic_submitted_documents', 'auto_upload_policy', 'ocr_gate_bypass'] if (root / 'demo/backend/api/generic_officer.py').exists() else ['review_status_priority', 'access_control', 'officer_forms_access', 'officer_application_form', 'officer_supplement_request', 'message_supplement', 'officer_field_correction', 'officer_sheet_export', 'officer_arrears', 'auto_upload_rejection', 'applicant_submission_policy', 'issue_date_source', 'issue_date_never_optional'])
 names += ['service_audit_summary', 'review_cause_quality', 'officer_reason_projection']
 revision = root / 'demo/backend/tests/test_review_revision.py'
 if os.environ.get('REQUIRE_CAS') == 'true' and not revision.is_file():

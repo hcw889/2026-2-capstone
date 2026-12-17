@@ -335,7 +335,7 @@ def _warnings(app: Application, documents: list[Any]) -> list[str]:
         )
     else:
         notes.append(
-            f"보완 요청을 받으면 요청 시각부터 {supplement['days']}일 이내에 마이페이지에서 서류를 제출해 주세요."
+            f"보완 요청을 받으면 요청 시각부터 {supplement['days']}일 이내에 마이페이지에서 신청서를 수정하거나 서류를 보완해 주세요."
             if app.program_code == DOUBLE_SAVINGS else f"서류 미비 시 {supplement['days']}일 내 보완 안내가 발송됩니다."
         )
     return notes
@@ -529,15 +529,19 @@ def rejudge_submitted(application_id: int) -> None:
     같은 가구 경고가 새 payload에서 사라진다.
     """
     app = load_application(application_id)
-    fresh = _run_review(app)
-    _link_overlapping_households(app, fresh)
+    values = rejudged_values(app)
     with get_session() as session:
         current = session.exec(select(Review).where(Review.application_id == application_id)).first()
         if current is None:
             raise HTTPException(409, "심사 기록이 없는 신청 건입니다.")
-        update_review(session, application_id, current.revision,
-                      **{field: getattr(fresh, field) for field in REJUDGED_FIELDS})
+        update_review(session, application_id, current.revision, **values)
         session.commit()
+
+
+def rejudged_values(app: Application) -> dict[str, Any]:
+    fresh = _run_review(app)
+    _link_overlapping_households(app, fresh)
+    return {field: getattr(fresh, field) for field in REJUDGED_FIELDS}
 
 
 def _period_reviews(sheet, facts, work, basis):

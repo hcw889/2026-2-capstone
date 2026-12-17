@@ -43,6 +43,7 @@ import {
   REPLACE_WARNING, deadlineText, landedDocument, pickProblem, progressText, resubmissionOpen, resubmitSlots,
   type SendPhase,
 } from './resubmit-model.ts'
+import { SupplementEditor } from './SupplementEditor.tsx'
 import './my-page.css'
 
 const LOAD_ERROR_COPY = '신청 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
@@ -535,13 +536,15 @@ function SupplementPanel({ request, applicationId, refresh }: {
     }
   }
   return (
-    <section className={`mypage__supplement mypage__supplement--${request.state}`} aria-label="서류 보완">
+    <section className={`mypage__supplement mypage__supplement--${request.state}`} aria-label="신청 보완">
       <div className="mypage__countdown">
         <strong>{submitted ? '보완 제출 완료' : request.expired ? '보완 기한 지남' : `보완 요청 · D-${request.days_left}`}</strong>
         <span>{submitted && request.submitted_at ? formatDateTime(request.submitted_at) : `${formatDateTime(request.deadline)}까지`}</span>
       </div>
       {open && request.days_note && <small>보완 기간 {request.days}일 ({request.days_note})</small>}
+      {request.message && <p className="mypage__message"><strong>담당자 요청</strong> {request.message}</p>}
       <p role="status">{request.notice}</p>
+      {open && request.message && <SupplementEditor applicationId={applicationId} request={request} refresh={refresh} />}
       {request.targets.map(({ slot_key, label, reason }) => (
         <div key={slot_key} className="mypage__target">
           <strong>{label}</strong>
@@ -557,7 +560,7 @@ function SupplementPanel({ request, applicationId, refresh }: {
             }} />}
         </div>
       ))}
-      {open && <>
+      {open && !request.message && <>
         <small>PDF·JPG·PNG 파일을 서류당 1개씩 올려 주세요. 파일당 20MB, 전체 50MB까지 가능합니다.</small>
         <button type="button" className="btn btn--primary" disabled={!ready || busy} onClick={() => void send()}>
           {busy ? '제출 중…' : '보완 제출'}
