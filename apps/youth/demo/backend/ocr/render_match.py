@@ -1027,7 +1027,7 @@ def _detached_watermark(page, word, cells):
                     for edge in (inside[0], inside[-1], inside[:, 0], inside[:, -1])))
 
 
-def _printed_zero_row(page, raw, clean):
+def _printed_zero_row(page, raw, clean, *, text_zeros=False):
     """Verify eight printed zero glyphs when a watermark split or merged OCR boxes.
 
     Inspect a complete horizontal strip of the original, including the spaces
@@ -1041,7 +1041,8 @@ def _printed_zero_row(page, raw, clean):
     cells = clean[1:]
     if (len(cells) != 8 or not MIN_CONFIDENCE <= raw[0].conf <= 1
             or abs(raw[0].cy - clean[0].cy) >= .5
-            or any(squash(w.text) != "0" or not MIN_CONFIDENCE <= w.conf <= 1 for w in cells)):
+            or any(squash(w.text) != "0" for w in cells)
+            or not text_zeros and any(not MIN_CONFIDENCE <= w.conf <= 1 for w in cells)):
         return False
     # Any aligned conflict is decisive. Check at most one confident
     # off-grid detection, and only after confirming the full row below.
@@ -1053,7 +1054,7 @@ def _printed_zero_row(page, raw, clean):
                 abs(w.x0 - c.x0) < 1 and abs(w.x1 - c.x1) < 1 for c in cells):
             return False
         if w.conf >= MIN_CONFIDENCE:
-            if detached is not None:
+            if text_zeros or detached is not None:
                 return False
             detached = w
     xs = np.array([(w.px[0] + w.px[2]) / 2 for w in cells])
@@ -1071,11 +1072,16 @@ def _printed_zero_row(page, raw, clean):
     if not page.rect.contains(clip):
         return False
     pix = page.get_pixmap(clip=clip, dpi=dpi, colorspace=pymupdf.csGRAY, alpha=False)
-    ink = (np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width) <= 155).astype(np.uint8)
+    gray = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width)
+    ink = (gray <= 155).astype(np.uint8)
     _, _, components, _ = cv2.connectedComponentsWithStats(ink)
     # A zero is one compact component with a single large enclosed hole.
     glyphs = []
     for x, y, width, height, area in components[1:]:
+        # Antialiased vertical grid lines can break into thin gray segments.
+        # Keep all dark marks and any stroke wider than one pixel.
+        if text_zeros and width == 1 and gray[y:y+height, x].min() > 110:
+            continue
         if height == pix.height and width <= 4:  # vertical grid rule
             continue
         if (not .05 * pitch <= width <= .11 * pitch or not .10 * pitch <= height <= .16 * pitch
@@ -1436,42 +1442,86 @@ def retry_raster_nhis(first, path, pages):
         return check.hold(first, error=True)
 
 
-def _partial_payment_matches(text, original):
+def _outside_zero_rows(path, raw_pages, pages, period):
+    """Reconcile only weak stray digits in zero placeholders outside a single query period."""
+    import pymupdf
+    from engine_v2.extractors import nhis_common
+    from engine_v2.pipeline.layout import squash
+
+    start, end = period["period"]
+    year = start[:4]
+    rows = period["month_rows"]
+    if (period.get("version") != 1 or period["status"] != "CONFLICT"
+            or period.get("periods") != [[start, end]] or year != end[:4] or start > end
+            or [r["month"] for r in rows] != [f"{year}-{n:02}" for n in range(1, 13)]
+            or any(r["explicit_year"] for r in rows)):
+        return False
+    conflicts = [i for i, row in enumerate(rows)
+                 if row["positive"] and not start <= row["month"] <= end]
+    if not conflicts:
+        return False
+    tables = []
+    for source in (raw_pages, pages):
+        lines = nhis_common.page_lines(*source[0])
+        table = []
+        for line in lines:
+            label = squash(line[0].text)
+            match = re.fullmatch(r"(0?[1-9]|1[0-2])월\.?", label)
+            if match and line[0].x0 <= 25:
+                table.append((int(match[1]), line))
+        if [month for month, _ in table] != list(range(1, 13)):
+            return False
+        tables.append([line for _, line in table])
+    with pymupdf.open(path) as doc:
+        page = doc[0]
+        if page.rotation or page.first_annot or page.first_widget:
+            return False
+        for i in conflicts:
+            raw, clean = (table[i] for table in tables)
+            if (not any(re.search("[1-9]", w.text) for w in raw[1:])
+                    or not _printed_zero_row(page, raw, clean, text_zeros=True)):
+                return False
+    return True
+
+
+def _partial_payment_period(text, original):
     """Only missing cells may reach the second read. Never fill them from PDF text."""
     from engine_v2.extractors import payment_completeness, payment_period
 
     if (text.detected_doc_type != DocType.NHIS_PAYMENT or "양식판독상태" in text.fields
             or "양식판독상태" in original.fields or payment_completeness.FIELD not in text.fields
             or "monthly_amounts_numeric" not in original.fields.get("판독검증실패", "").split(", ")):
-        return False
+        return None
     left, right = _facts(text.fields), _facts(original.fields)
     period = left.get(payment_period.FIELD)
     other_period = right.get(payment_period.FIELD)
-    if (not all(isinstance(p, dict) and p.get("status") == "READABLE" and p.get("period")
-                for p in (period, other_period)) or other_period["period"] != period["period"]):
-        return False
+    if (not isinstance(period, dict) or not isinstance(other_period, dict)
+            or period.get("status") != "READABLE" or not period.get("period")
+            or other_period.get("period") != period["period"]
+            or other_period.get("status") not in ("READABLE", "CONFLICT")):
+        return None
     if right.get("가입구분") and right["가입구분"] != left.get("가입구분"):
-        return False
+        return None
     billed = left.get("월별고지금액")
     observed = right.get("월별고지금액")
     if not (isinstance(billed, dict) and isinstance(observed, dict) and observed
             and observed.items() < billed.items()):
-        return False
+        return None
     for name in ("월별장기요양보험료", "월별보수외소득월액_건강"):
         values = right.get(name, {})
         expected = left.get(name, {})
         if not isinstance(values, dict) or not isinstance(expected, dict):
-            return False
+            return None
         # The legacy text extractor sometimes omits the all-zero outside column.
         # _legacy_payment_match still compares all 8 physical columns and totals.
         if name == "월별보수외소득월액_건강" and not expected:
             expected = dict.fromkeys(billed, "0")
         if not values.items() <= expected.items():
-            return False
-    return True
+            return None
+    return other_period
 
 
-def _retry_nhis(text, path, original):
+def _retry_nhis(text, path, original, *, raw_pages=None):
     if (text.page_count != 1 or text.detected_doc_type not in
             (DocType.NHIS_PAYMENT, DocType.NHIS_ACQUISITION_LOSS, DocType.NHIS_QUALIFICATION)):
         return None
@@ -1484,11 +1534,13 @@ def _retry_nhis(text, path, original):
             or any(original.fields.get(k) and original.fields[k] != text.fields.get(k)
                    for k in ("성명", "생년월일", "발급일", "취득일", "가구원목록", "가구원수"))):
         return None
-    if (original.fields.get("월별고지금액") and original.fields["월별고지금액"] != text.fields.get("월별고지금액")
-            and not _partial_payment_matches(text, original)):
-        if text.detected_doc_type == DocType.NHIS_PAYMENT:
-            text.payment_retry_note = "납부확인서 재판독 보류 · PDF 화면과 글자층의 월별 금액 또는 조회기간을 대조하지 못했습니다."
-        return None
+    period = None
+    if original.fields.get("월별고지금액") and original.fields["월별고지금액"] != text.fields.get("월별고지금액"):
+        period = _partial_payment_period(text, original)
+        if not period or (period["status"] == "CONFLICT" and not raw_pages):
+            if text.detected_doc_type == DocType.NHIS_PAYMENT:
+                text.payment_retry_note = "납부확인서 재판독 보류 · PDF 화면과 글자층의 월별 금액 또는 조회기간을 대조하지 못했습니다."
+            return None
     pages = _nhis_print(path, text.detected_doc_type)
     if not _all_pages_read(text, pages):
         return None
@@ -1496,7 +1548,14 @@ def _retry_nhis(text, path, original):
         if "양식판독상태" in text.fields or "납부표완전성자료" not in text.fields:
             return None
         _reread_cells(path, pages, text.detected_doc_type)
-        return _legacy_payment_match(text, path, pages)
+        candidate = _legacy_payment_match(text, path, pages)
+        if candidate and period and period["status"] == "CONFLICT":
+            # Only after all eight columns and totals match the visible page
+            # and the text layer, inspect the original ink in disputed rows.
+            if not _outside_zero_rows(path, raw_pages, pages, period):
+                _PaymentCheck("조회기간 밖 금액의 원본 숫자 대조").hold(text)
+                return None
+        return candidate
     result = localocr.LocalOcr()._from_ocr_pages(pages, [pages[0][0]], path, "own", retry=False)
     if (_complete(result) and result.detected_doc_type == text.detected_doc_type
             and result.issue_date == text.issue_date and result.fields.get("성명")
@@ -1545,7 +1604,7 @@ def _match_form(text, path):
             or not result.fields.get("성명")
             or (text.detected_doc_type in _FORMS and result.fields.get("양식판독상태") != "완전")
             or not _same_form_fields(text, result)):
-        return _retry_nhis(text, path, result)
+        return _retry_nhis(text, path, result, raw_pages=pages)
     return result
 
 

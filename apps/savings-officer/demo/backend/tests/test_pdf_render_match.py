@@ -1021,6 +1021,7 @@ def test_native_render_uses_bounded_print_size(tmp_path):
 
 @pytest.mark.parametrize("change", [
     "missing", "complete", "conflict", "extra", "care", "outside", "type", "period", "empty", "weak_second",
+    "ink", "ink_missing", "ink_bad_table", "ink_conflicting_value", "ink_different_period", "ink_no_source",
 ])
 def test_partial_payment_may_only_retry_missing_months(monkeypatch, change):
     import json
@@ -1056,6 +1057,12 @@ def test_partial_payment_may_only_retry_missing_months(monkeypatch, change):
         partial[payment_period.FIELD] = "{}"
     if change == "empty":
         partial["월별고지금액"] = "{}"
+    if change.startswith("ink"):
+        partial[payment_period.FIELD] = json.dumps({
+            "status": "CONFLICT", "period": [months[0], months[1] if change == "ink_different_period" else months[-1]],
+        })
+        if change == "ink_conflicting_value":
+            partial["월별고지금액"] = json.dumps({months[0]: "123"})
     first = replace(text, fields=partial, confidence=.4)
     second = replace(text, fields=dict(fields))
     pages = [(SimpleNamespace(page=0, source=PageSource.RENDER),
@@ -1065,12 +1072,23 @@ def test_partial_payment_may_only_retry_missing_months(monkeypatch, change):
     monkeypatch.setattr(render_match, "_reread_cells", lambda *_: None)
 
     def verify(*args):
-        calls.append(True)
-        return second if change != "weak_second" else None
+        calls.append("table")
+        return second if change not in ("weak_second", "ink_bad_table") else None
+
+    def verify_ink(path, raw, cleaned, period):
+        assert raw is pages and period["status"] == "CONFLICT"
+        calls.append("ink")
+        return change == "ink"
 
     monkeypatch.setattr(render_match, "_legacy_payment_match", verify)
-    assert render_match._retry_nhis(text, None, first) is (second if change == "missing" else None)
-    assert bool(calls) == (change in ("missing", "weak_second"))
+    monkeypatch.setattr(render_match, "_outside_zero_rows", verify_ink)
+    raw = None if change == "ink_no_source" else pages
+    retried = render_match._retry_nhis(text, None, first, raw_pages=raw)
+    assert retried is (second if change in ("missing", "ink") else None)
+    if change in ("ink", "ink_missing"):
+        assert calls == ["table", "ink"]
+    else:
+        assert calls == (["table"] if change in ("missing", "weak_second", "ink_bad_table") else [])
     assert months[1] not in json.loads(first.fields["월별고지금액"])
 
 
@@ -1114,3 +1132,30 @@ def test_native_print_history_requires_identical_table_pixels(tmp_path, differen
     ex = SimpleNamespace(history=[SimpleNamespace(page=0, words=[word]) for _ in rows])
     assert render_match._same_print_history(path, [(image, None)], ex, ex, facts, seen) is (
         difference in {"historical", "note"})
+
+
+@pytest.mark.parametrize("defect", ["ok", "blank", "extra", "eight", "shift", "aligned", "strong",
+                                     "explicit", "several", "wrong_period", "order", "header", "positive"])
+def test_partial_calendar_proves_outside_zero_rows_from_ink(tmp_path, defect):
+    path = tmp_path / "synthetic.pdf"
+    original, cleaned = _calendar(), _calendar()
+    _watermarked_calendar(path, original, cleaned, defect)
+    months = [f"2025-{n:02}" for n in range(1, 13)]
+    query = months[9], months[11]
+    rows = [{"month": m, "positive": i == 4, "explicit_year": False} for i, m in enumerate(months)]
+    period = {"version": 1, "status": "CONFLICT", "period": list(query),
+              "periods": [list(query)], "month_rows": rows}
+    if defect == "explicit":
+        rows[4]["explicit_year"] = True
+    elif defect == "several":
+        period["periods"].append(list(query))
+    elif defect == "wrong_period":
+        period["periods"][0][1] = months[10]
+    elif defect == "order":
+        rows.reverse()
+    elif defect == "header":
+        period["status"] = "UNDETERMINED"
+    elif defect == "positive":
+        words = cleaned[0][1].words
+        words[next(i for i, w in enumerate(words) if w.text == "5월") + 1].text = "7"
+    assert render_match._outside_zero_rows(path, original, cleaned, period) is (defect == "ok")
