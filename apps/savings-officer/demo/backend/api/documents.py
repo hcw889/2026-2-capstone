@@ -279,6 +279,7 @@ def _ocr_json(ocr: OcrResult) -> dict[str, Any]:
         "engine": ocr.engine,
         "fallback_reason": ocr.fallback_reason,
         "quality_note": ocr.quality_note,
+        **({"payment_retry_note": ocr.payment_retry_note} if ocr.payment_retry_note else {}),
         "classification_evidence": ocr.classification_evidence,
         "classification_confidence": ocr.classification_confidence,
         "elapsed_ms": ocr.elapsed_ms,

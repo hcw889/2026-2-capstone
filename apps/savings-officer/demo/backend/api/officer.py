@@ -763,6 +763,7 @@ def _document_view(d: Document, labels: dict[str, str]) -> dict[str, Any]:
         "ocr_fallback_reason": source_reason(d.doc_type, ocr.get("tier"), ocr.get("engine"),
                                              ocr.get("fallback_reason"), d.file_format) or None,
         "ocr_quality_note": ocr.get("quality_note") or None,
+        "payment_retry_note": ocr.get("payment_retry_note") or None,
         "declared_issue_date": (
             d.declared_issue_date.isoformat() if d.declared_issue_date else None
         ),

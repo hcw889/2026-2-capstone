@@ -160,6 +160,7 @@ export interface OfficerDocument {
   ocr_fallback_reason: string | null
   /** 판독을 유지한 경우 담당자가 참고할 품질 메모 */
   ocr_quality_note: string | null
+  payment_retry_note?: string | null
   declared_issue_date: string | null
   uploaded_at: string
   /** 담당자가 고친 판독값(12-17), 칸 이름별. 원래 판독값은 extracted에 그대로 있다. 옛 응답에는 없다. */
