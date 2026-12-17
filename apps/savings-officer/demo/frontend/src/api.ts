@@ -325,11 +325,13 @@ export async function fetchOfficerSheet(query: OfficerListQuery, shown: OfficerR
 }
 
 /**
- * 적립금 납입 확인(묶음 B4). 참여자 명부와 입금 내역 파일(xlsx·CSV)을 보내 대조 결과와 결과 표(xlsx, base64)를 받는다.
+ * 적립금 납입 확인(묶음 B4). 입금 파일(거래 내역 또는 적립금 내역 확인서, xlsx·CSV)과 참여자 명부를 보내 대조 결과와
+ * 결과 표(xlsx, base64)를 받는다. 명부는 확인서일 때 빼도 된다(12-17 사용자 결정, 거래 내역이면 서버가 400으로 안내).
+ *
  * 올린 파일과 결과는 서버에 남지 않는다. 400·403·503은 서버가 만든 안내 문장(어느 파일의 무엇이 문제인지)을 그대로 보인다.
  */
 export async function postArrearsCheck(input: {
-  role: RoleKey; region?: string; month: string; dueDay: number; roster: File; deposits: File
+  role: RoleKey; region?: string; month: string; dueDay: number; roster: File | null; deposits: File
 }): Promise<ArrearsResult> {
   const params = new URLSearchParams({ role: input.role })
   if (input.role === 'city' && input.region) params.set('region', input.region)
@@ -337,7 +339,7 @@ export async function postArrearsCheck(input: {
   const form = new FormData()
   form.set('month', input.month)
   form.set('due_day', String(input.dueDay))
-  form.set('roster', input.roster)
+  if (input.roster) form.set('roster', input.roster)
   form.set('deposits', input.deposits)
   const response = await fetch(path, { method: 'POST', body: form, cache: 'no-store', signal: AbortSignal.timeout(90000) })
   officerSessionResponse(path, response)

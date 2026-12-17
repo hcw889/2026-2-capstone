@@ -498,7 +498,7 @@ def _number_column_ordinals(pages, ra) -> set[int]:
         for line in lines:
             for word in line:
                 if word.x0 < ra.COL_NO_MAX_X and ra.HEADER_MAX_Y < word.cy < end:
-                    if found := re.match(r"(\d{1,3})(?!\d)", word.text.strip()):
+                    if found := re.match(r"(\d{1,3})(?!\d)", ra.ordinal_text(word)):
                         seen.add(int(found.group(1)))
     return seen
 
@@ -1311,6 +1311,59 @@ def _tier2_can_read(path: Path) -> bool:
         return True
 
 
+def _retry_scan_labels(pages, detected):
+    """Reread fixed form labels only. No changes to dates, identifiers or amounts."""
+    if len(pages) != 1 or detected not in {DocType.NHIS_PAYMENT, DocType.NHIS_QUALIFICATION}:
+        return
+    page, read = pages[0]
+    if read.engine != "own" or not page.png or not page.pixel_size:
+        return
+    width, height = page.pixel_size
+    if width * height > 12_000_000:
+        return
+    # A tight vertical crop excludes the second header line. A stamp merged
+    # with the issuing organization requires an inset crop on its left.
+    targets = []
+    issuer = "국민건강보험공단이사장"
+    for word in read.words:
+        token = "".join(word.text.split())
+        left, top, right, bottom = map(round, word.bbox_px)
+        if not (0 <= left < right <= width and 0 <= top < bottom <= height):
+            continue
+        h, w = bottom-top, right-left
+        if h < 12 or w*h > 250_000:
+            continue
+        if (detected == DocType.NHIS_PAYMENT and top < height*.45 and word.confidence < .85
+                and re.fullmatch(r"[보본]수[외왼]", token) and token != "보수외"):
+            # The paired 소득월액 heading must be present in this very column.
+            if not any("".join(v.text.split()) == "소득월액"
+                       and left <= (v.bbox_px[0]+v.bbox_px[2])/2 <= right
+                       and top < v.bbox_px[1] <= bottom + h for v in read.words):
+                continue
+            inset = max(1, round(h*.075))
+            targets.append((word, "보수외", (max(0,left-inset), top+inset, min(width,right+inset), bottom-inset)))
+        elif (top > .45*height and re.fullmatch(issuer + r"[가-힣]{1,4}", token)
+              and 2 < w/h < 7):
+            targets.append((word, issuer, (left, top+round(h*.2), left+round(w*.72), bottom-round(h*.2))))
+    if not targets or len(targets) > 6:
+        return
+    import cv2
+    import numpy as np
+    from engine_v2.pipeline.ocr import own
+
+    image = cv2.imdecode(np.frombuffer(page.png, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None or image.shape[1::-1] != page.pixel_size:
+        return
+    _, recognizer, chars = own.sessions()
+    for word, label, (x0, y0, x1, y1) in targets:
+        value, confidence = own.recognize_line(image[y0:y1, x0:x1], recognizer, chars)
+        if "".join(value.split()) == label and max(.95, word.confidence) <= confidence <= 1:
+            word.text, word.confidence = label, confidence
+            if label == issuer:
+                # Keep the tall stamp from merging this line into the date.
+                word.bbox_px = (x0, y0, x1, y1)
+
+
 class LocalOcr:
     name = NAME
 
@@ -1520,6 +1573,8 @@ class LocalOcr:
         ra, payment_extractor, acquisition_extractor, _, _, _, v2types, _, _, insurance4_extractor = _import_v2()
         text = "\n".join(result.text for _, result in pages)
         detected, evidence = pdftext.classify_pages_with_evidence(pages)
+        if engine == "own" and retry:
+            _retry_scan_labels(pages, detected)
         if detected is None:
             code = "IMAGE_UNCLASSIFIED" if text.strip() else "IMAGE_OCR_EMPTY"
             retry_error = None

@@ -19,6 +19,7 @@ MESSAGES: dict[ReasonCode, str] = {
     ReasonCode.DECLARED_DATE_MISMATCH: "입력하신 '{doc_type}' 발급일({declared})과 서류에서 확인된 발급일({actual})이 일치하지 않습니다.",
     ReasonCode.DECLARED_DATE_UNCERTAIN: "입력하신 '{doc_type}' 발급일과 서류에서 읽은 발급일이 다르게 판독되었습니다. 자동 판독이 확실하지 않아 담당자가 원본에서 직접 확인합니다.",
     ReasonCode.UNREADABLE_FILE: "'{doc_type}' 파일을 열 수 없습니다. 비밀번호가 걸려있지 않은 파일로 다시 제출해 주세요.",
+    ReasonCode.REGION_UNCONFIRMED: "신청서 주소와 주민등록초본을 대조해 전북 거주 여부와 시군을 확인해 주세요.",
     ReasonCode.NOT_TARGET_REGION: "신청 자격 요건 중 거주지 요건을 충족하지 않습니다.",
     ReasonCode.NOT_TARGET_AGE: "신청 자격 요건 중 연령 요건을 충족하지 않습니다.",
     ReasonCode.INCOME_OVER_THRESHOLD: "소득분위({decile}분위)가 지원 가능 기준({limit}분위 이하)을 초과했습니다.",

@@ -5,6 +5,7 @@ OOXML 최소 구성(통합 문서 1개, 시트 1개, 스타일 1개)을 `zipfile
 
 - 글자 칸은 inlineStr로 쓴다. '='로 시작해도 수식으로 해석되지 않는다.
 - 수(int·float, bool 제외)는 숫자 칸으로 쓴다. None은 빈 칸이다.
+- 날짜(datetime.date, 시각 없는 것)는 엑셀 날짜 칸(날짜 표시 형식)으로 쓴다(12-17, 적립금 내역 확인서 합성 견본).
 - XML에 쓸 수 없는 제어 문자는 지우고, 나머지는 이스케이프한다.
 - 머리글 줄은 굵게 하고 틀 고정한다. 열 너비는 글자 수로 어림한다.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from datetime import date, datetime
 from typing import Any, Sequence
 from xml.sax.saxutils import escape
 
@@ -41,7 +43,9 @@ _WORKBOOK_RELS = (
     '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
     '</Relationships>'
 )
-#: 스타일 0 = 기본, 1 = 굵게(머리글).
+#: 스타일 0 = 기본, 1 = 굵게(머리글), 2 = 날짜(기본 제공 표시 형식 14).
+_DATE_STYLE = 2
+_EXCEL_EPOCH = date(1899, 12, 30)
 _STYLES = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
@@ -49,8 +53,9 @@ _STYLES = (
     '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-    '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
+    '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    '<xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
     '</styleSheet>'
 )
@@ -74,6 +79,8 @@ def _cell(ref: str, value: Any, style: int = 0) -> str:
     style_attr = f' s="{style}"' if style else ""
     if value is None or value == "":
         return f'<c r="{ref}"{style_attr}/>'
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return f'<c r="{ref}" s="{_DATE_STYLE}"><v>{(value - _EXCEL_EPOCH).days}</v></c>'
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return f'<c r="{ref}"{style_attr}><v>{value}</v></c>'
     return f'<c r="{ref}"{style_attr} t="inlineStr"><is><t xml:space="preserve">{_text(value)}</t></is></c>'

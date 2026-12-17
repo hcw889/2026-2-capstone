@@ -450,6 +450,14 @@ def _report_cells_readable(lines: list[list[Word]], start: float, end: float) ->
                for row in group_lines(tokens))
 
 
+def ordinal_text(word: Word) -> str:
+    """Read spaced digits within one number box. Never merge boxes or address text."""
+    text = word.text.strip()
+    if word.x1 <= COL_NO_MAX_X and re.fullmatch(r"[0-9](?: +[0-9]){1,2}", text):
+        return text.replace(" ", "")
+    return text
+
+
 def _join_note_numbers(lines: list[list[Word]], start: float, end: float) -> list[list[Word]]:
     """Associate a uniquely adjacent isolated number with a bracketed note row."""
     scoped = [line for line in lines if start <= line[0].cy < end]
@@ -458,7 +466,7 @@ def _join_note_numbers(lines: list[list[Word]], start: float, end: float) -> lis
         for word in line)]
     pitch = median(b - a for a, b in zip(dated, dated[1:])) if len(dated) > 1 else float('inf')
     numbers = [index for index, line in enumerate(scoped) if len(line) == 1 and
-               line[0].x0 < COL_NO_MAX_X and re.fullmatch(r"\d{1,3}", line[0].text.strip())]
+               line[0].x0 < COL_NO_MAX_X and re.fullmatch(r"\d{1,3}", ordinal_text(line[0]))]
     proposals = {}
     for index, line in enumerate(scoped):
         if not any(COL_NO_MAX_X <= word.x0 < COL_ADDR_MAX_X and word.text.strip().startswith("[")
@@ -498,6 +506,7 @@ def _parse_rows(lines: list[list[Word]], start: float, end: float, page: int,
         for w in line:
             t = w.text.strip()
             if w.x0 < COL_NO_MAX_X:
+                t = ordinal_text(w)
                 if m := re.fullmatch(r"(\d{1,3})\s*(.*)", t):
                     no = int(m.group(1))
                     observed_numbers.append(no)

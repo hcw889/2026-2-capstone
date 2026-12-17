@@ -80,7 +80,7 @@
 .alist__col-time { width: 17%; }
 .alist__col-score { width: 9%; }
 .alist__col-status { width: 14%; }
-.alist__col-more { width: 112px; }
+.alist__col-more { width: 154px; }
 .alist__table th, .alist__table thead td { height: 44px; padding: 0 var(--ui-space-3); background: var(--ui-color-head); border-bottom: 1px solid #dfe3e8; color: #464c53; font-size: 14px; font-weight: var(--ui-font-weight-bold); text-align: left; }
 .alist__table td { height: 52px; padding: 0 var(--ui-space-3); border-bottom: 1px solid var(--ui-color-divider); background: var(--ui-color-surface); vertical-align: middle; }
 .alist__table tbody tr:last-child td { border-bottom: 0; }

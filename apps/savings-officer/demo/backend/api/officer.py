@@ -763,19 +763,23 @@ def _eligibility(entry: Entry, items: dict[str, dict[str, Any]], documents=None)
     score = mask_data(entry.review.score_json or {}) if entry.review else {}
     form1 = entry.app.form1_json or {}
     age = assess_age(program, form1.get("birth"), entry.app.identity_json)
+    payload = (entry.review.review_payload_json or {}) if entry.review else {}
+    codes = {r.get("code") for r in payload.get("reasons") or [] if isinstance(r, dict)}
+    residence = None
+    residence_basis = "신청서 주소와 초본을 대조해 시군을 확인해 주세요."
+    if "NOT_TARGET_REGION" in codes:
+        residence = False
+        residence_basis = "저장된 심사에서 전북 거주 요건을 충족하지 못했습니다."
+    elif entry.region and "REGION_UNCONFIRMED" not in codes:
+        residence = True
+        residence_basis = f"주소지 {entry.region} · {items.get('residence', {}).get('basis', '')}".strip(" ·")
 
     rows: list[dict[str, Any]] = [
         {
             "key": "residence",
             "label": "① 거주지 — 공고일 기준 전북특별자치도 주민등록",
-            "ok": bool(entry.region),
-            "basis": (
-                f"주소지 {entry.region} · {items.get('residence', {}).get('basis', '')}".strip(
-                    " ·"
-                )
-                if entry.region
-                else "주소에서 도내 시군을 확인하지 못했습니다."
-            ),
+            "ok": residence,
+            "basis": residence_basis,
         },
         {
             "key": "age",

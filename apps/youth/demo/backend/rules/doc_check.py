@@ -405,6 +405,16 @@ def _check_resident_pages(ocr: OcrResult, req: DocRequirement) -> list[CheckFind
         if type(blank_pages) is not int or blank_pages < 0:
             return [unreadable]
         sheets = data.get("sheets")
+        # Positive, independently reliable page numbering can clear a spurious
+        # warning. Never use this exception to turn uncertain evidence into FAIL.
+        if (ocr.tier == "localocr" and ocr.engine == "own" and not ocr.fallback_reason
+                and sheets is None and not blank_pages and ocr.page_count > 0
+                and ocr.classification_confidence >= engine_config.OCR_CONFIDENCE_THRESHOLD
+                and engine_config.OCR_CONFIDENCE_THRESHOLD <= float(data["confidence"]) <= 1
+                and isinstance(markers, list) and len(markers) == ocr.page_count
+                and all(isinstance(pair, list) and all(type(n) is int for n in pair)
+                        and pair == [i, ocr.page_count] for i, pair in enumerate(markers, 1))):
+            return []
         if sheets is not None:
             # S1 (held): every header marker of a 2-up sheet counts as a page; sheets, not
             # markers, are compared with the uploaded page count.

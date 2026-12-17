@@ -87,3 +87,31 @@ def test_number_unreadable_and_number_gap_are_separate_reasons(defect, state):
 def test_page_data_is_unchanged_by_the_history_check(tmp_path):
     ocr, _ = _read(tmp_path, [_page("1/2", OLD), _page("2/2", [])])
     assert json.loads(ocr.fields["쪽표기자료"])["markers"] == [[1, 2], [2, 2]]
+
+
+@pytest.mark.parametrize("numbers,certainty,expected", [
+    ([[1, 3], [2, 3], [3, 3]], .98, []),
+    ([[1, 3], [2, 3], [3, 3]], .60, ["PAGES_UNREADABLE"]),
+    ([[1, 3], None, [3, 3]], .98, ["PAGES_UNREADABLE"]),
+    ([[1, 3], [2, 4], [3, 3]], .98, ["PAGES_UNREADABLE"]),
+])
+def test_independent_scan_page_numbers(numbers, certainty, expected):
+    from demo.backend.ocr import OcrResult
+    from demo.backend.rules.doc_check import _check_resident_pages
+    from demo.backend.rules.doc_types import DocType
+    from demo.backend.rules.required_docs import ApplicantDocInput, WorkCategory, build_checklist, find_slot
+    from demo.backend.rules.programs import DOUBLE_SAVINGS, PROGRAMS
+    slot = find_slot(build_checklist(PROGRAMS[DOUBLE_SAVINGS], ApplicantDocInput(work_category=WorkCategory.EMPLOYEE)),
+                     "resident_abstract")
+    read = OcrResult(detected_doc_type=DocType.RESIDENT_ABSTRACT, confidence=.4, classification_confidence=.95,
+                     tier="localocr", engine="own", page_count=3, image_quality=.7,
+                     fields={"쪽표기자료": json.dumps({"markers": numbers, "confidence": certainty}),
+                             "판독검증실패": "history_numbers, name_consistent"})
+    assert [item.code for item in _check_resident_pages(read, slot)] == expected
+
+
+@pytest.mark.parametrize("digits,expected", [("1 0", "CONTIGUOUS"), ("1 2", "GAP")])
+def test_spaced_number_within_one_ordinal_box(digits, expected):
+    pages = resident()
+    next(w for w in pages[2][1].words if w.text == "10").text = digits
+    assert resident_abstract.extract(pages).history_numbers == expected

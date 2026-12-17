@@ -410,27 +410,55 @@ def build_facts(form1: dict[str, Any], documents: list[DocFact], payment_months:
     )
 
 
-#: 주소 문자열에서 시군을 뽑을 때 쓰는 접미사.
-_REGION_SUFFIXES = ("특별자치도", "광역시", "특별시")
+def _address_parts(address: str, known_regions: list[str]) -> tuple[str, str]:
+    """서식1 주소의 맨 앞 행정구역만 해석한다. 도로명이나 건물명은 관할 근거가 아니다."""
+    import unicodedata
+    from engine_v2.extractors.resident_abstract import SIDO
+
+    if not isinstance(address, str):
+        return "", ""
+    text = unicodedata.normalize("NFKC", re.sub(r"[\u200b\u2060\ufeff]", "", address)).strip()
+    text = re.sub(r"^(?:\(\d{5}\)|\[\d{5}\]|\d{5}(?=\s))\s*", "", text)
+    province = ""
+    for name, short in SIDO.items():
+        if text.startswith(name):
+            province, text = short, text[len(name):].lstrip(" ,").lstrip()
+            break
+        if text == short or re.match(short + r"\s", text):
+            province, text = short, text[len(short):].lstrip()
+            break
+    for region in known_regions:
+        # '전주로', '전주시민로' 같은 도로명과 붙지 않게 한다. 전주 두 구는 붙여 쓸 수 있다.
+        if (re.match(re.escape(region) + r"(?=$|[\s,(\[])", text)
+                or (region == "전주시" and text.startswith(("전주시덕진구", "전주시완산구")))
+                or (region.endswith(("시", "군")) and re.match(re.escape(region[:-1]) + r"(?=$|\s)", text))):
+            return province, region
+    return province, ""
 
 
 def extract_region(address: str, known_regions: list[str]) -> str:
-    """주소 문자열에서 시군명을 뽑는다.
+    """담당자 관할에는 전북 시군만 반환한다."""
+    province, region = _address_parts(address, known_regions)
+    return region if province in ("", "전북") else ""
 
-    엔진 2단계가 `residence_region`을 시군 집합과 대조하므로(NOT_TARGET_REGION),
-    자유입력 주소를 시군으로 환원해야 한다. 데모 범위라 문자열 포함 검사로 충분하다.
-    실서비스는 도로명주소 API를 쓸 자리다.
-    """
-    flat = (address or "").replace(" ", "")
-    for suffix in _REGION_SUFFIXES:
-        flat = flat.replace(suffix, "")
-    for region in known_regions:
-        if region in flat:
-            return region
-        # "전주시 완산구"를 "전주"로만 적은 경우.
-        if region.endswith(("시", "군")) and region[:-1] in flat:
-            return region
-    return ""
+
+def eligibility_region(address: str, known_regions: list[str], rows: list[DocFact]) -> str:
+    """빈 값은 미확인, 도외는 명시된 시도만 전달한다. 초본 충돌은 자동 결론을 보류한다."""
+    from engine_v2.extractors.resident_abstract import SIDO
+
+    province, region = _address_parts(address, known_regions)
+    outside = province not in ("", "전북")
+    if outside and region:
+        return ""
+    for row in rows:
+        if row.get("doc_type") != DocType.RESIDENT_ABSTRACT or unverified_document(row):
+            continue
+        printed = (row.get("fields") or {}).get("현주소시도")
+        if isinstance(printed, str):
+            printed = SIDO.get(printed, printed)
+            if printed in SIDO.values() and printed != (province or "전북"):
+                return ""
+    return province if outside else region
 
 
 #: 읍·면·동 토큰. 주소 문자열의 세 번째 행정단위에 해당한다.

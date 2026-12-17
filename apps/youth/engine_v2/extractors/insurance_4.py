@@ -218,7 +218,20 @@ def _portal_table_layout(lines):
 def _portal_body(lines, header_bottom):
     end = min((min(w.cy for w in row) for row in lines
                if row[0].cy > header_bottom and any(w.text.startswith("▷") or re.match(r"^>\s*[가-힣]", w.text) for w in row)), default=float('inf'))
-    return [row for row in lines if header_bottom < row[0].cy < end]
+    # A scan can drop the ▷ glyph before the footer. The certification
+    # sentences are not table rows. Require the four observed insurance rows
+    # in order before using a closing sentence as a boundary.
+    body = []
+    seen = []
+    for row in lines:
+        if not header_bottom < row[0].cy < end:
+            continue
+        if tuple(seen) == INSURANCE_NAMES and re.fullmatch(
+                r"위와같이(?:국민연금|건강보험|산재보험|고용보험)가입내역을확인합니다[.]?", squash(line_text(row))):
+            break
+        body.append(row)
+        seen.extend(squash(w.text) for w in row if squash(w.text) in INSURANCE_NAMES)
+    return body
 
 
 def _portal_row_cells(words, anchors):

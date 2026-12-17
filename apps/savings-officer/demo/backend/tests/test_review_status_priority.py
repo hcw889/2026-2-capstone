@@ -52,7 +52,7 @@ def test_real_pipeline_merges_independent_results_and_keeps_reasons(
         app.form1_json = {**app.form1_json, "birth": birth}
         app.identity_json = {**app.identity_json, "birth": birth}
     if case == "region-and-household":
-        app.form1_json = {**app.form1_json, "address": "가상 비대상 지역 0"}
+        app.form1_json = {**app.form1_json, "address": "서울특별시 가상구 시험로 0"}
     if case == "document-and-income":
         with models.get_session() as session:
             required = session.exec(select(models.Document).where(
@@ -116,7 +116,7 @@ def test_overlap_preserves_existing_review_and_warns_officer(
     store_submitted(previous, old_review, "FAKE-PREVIOUS-000")
     current = make_application(premium=0, payment_problem="missing-month")
     if current_failure:
-        current.form1_json = {**current.form1_json, "address": "가상 비대상 지역 0"}
+        current.form1_json = {**current.form1_json, "address": "서울특별시 가상구 시험로 0"}
     members = [{"성명": "가상공통가구원", "생년월일": "2001-01-01"}]
 
     def put_members(document):
@@ -155,3 +155,55 @@ def test_new_review_list_detail_and_payload_agree(client, monkeypatch, problem, 
     assert_status(review, expected, expected)
     store_submitted(app, review, "FAKE-VIEWS-000")
     assert_officer_views(client, app.id, expected, expected)
+
+
+@pytest.mark.parametrize("address,status,code,region", [
+    ("전북특별자치도 완산구 가상로 1", "NEEDS_REVIEW", "REGION_UNCONFIRMED", ""),
+    ("전북", "NEEDS_REVIEW", "REGION_UNCONFIRMED", ""),
+    ("가상주소 전주로 12", "NEEDS_REVIEW", "REGION_UNCONFIRMED", ""),
+    ("서울특별시 가상구 전주로 12", "FAIL", "NOT_TARGET_REGION", ""),
+    ("전북특별자치도 전주시 가상로 1", "PASS", None, "전주시"),
+    ("전라북도전주시완산구 가상로 1", "PASS", None, "전주시"),
+])
+def test_residence_is_not_inferred_from_road_name(isolated_db, address, status, code, region):
+    from demo.backend.rules.facts import extract_region
+    app = make_application(premium=0)
+    app.form1_json = {**app.form1_json, "address": address}
+    assert extract_region(address, PROGRAMS[DOUBLE_SAVINGS].target_regions) == region
+    review = _run_review(app)
+    assert_status(review, status, status)
+    assert {r["code"] for r in review.review_payload_json["reasons"]} == ({code} if code else set())
+
+
+def test_unconfirmed_residence_stays_neutral_in_officer_views(client, monkeypatch):
+    from demo.backend.officer_summary import summary_payload
+    authenticate_officer(client, monkeypatch)
+    app = make_application(premium=0)
+    app.form1_json = {**app.form1_json, "address": "전북특별자치도 덕진구 가상로 1"}
+    review = _run_review(app)
+    store_submitted(app, review, "FAKE-REGION-000")
+    detail = assert_officer_views(client, app.id, "NEEDS_REVIEW", "NEEDS_REVIEW")
+    assert next(row for row in detail["eligibility"] if row["key"] == "residence")["ok"] is None
+    summary = summary_payload(detail)
+    codes = {item["code"] for item in summary["evidence_codes"]}
+    assert "REGION_UNCONFIRMED" in codes and "ELIGIBILITY_RESIDENCE" not in codes
+
+
+def test_region_conflict_never_overrides_independent_failure(isolated_db):
+    app = make_application(premium=0)
+    def outside(document):
+        raw = document.ocr_json
+        document.ocr_json = {**raw, "fields": {**raw["fields"], "현주소시도": "서울"}}
+    alter_document(app, DocType.RESIDENT_ABSTRACT, outside)
+    assert_status(_run_review(app), "NEEDS_REVIEW", "NEEDS_REVIEW")
+    birth = (PROGRAMS[DOUBLE_SAVINGS].birth_range[0] - timedelta(days=1)).isoformat()
+    app.form1_json = {**app.form1_json, "birth": birth}
+    app.identity_json = {**app.identity_json, "birth": birth}
+    assert_status(_run_review(app), "FAIL", "FAIL")
+
+
+def test_decomposed_and_invisible_characters_in_address():
+    import unicodedata
+    from demo.backend.rules.facts import extract_region
+    addr = unicodedata.normalize("NFD", "전북특별자치도 전\u200b주시 덕진구 가상로")
+    assert extract_region(addr, PROGRAMS[DOUBLE_SAVINGS].target_regions) == "전주시"

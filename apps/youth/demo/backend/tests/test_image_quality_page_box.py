@@ -230,3 +230,9 @@ def test_quality_reason_points_at_the_smallest_bitmap_page(tmp_path, monkeypatch
     assert ocr.image_quality == .5 and finding is not None
     if QUALITY_IS_FAIL:
         assert "4장 중 가장 작은 것은 4쪽 827×1170px" in finding.detail
+
+
+@pytest.mark.parametrize("width,expected", [(1239, .5), (1240, .7), (1241, .7), (1100, .5)])
+def test_nominal_150_dpi_a4_integer_pixel_rounding(tmp_path, width, expected):
+    path = _bitmap_pdf(tmp_path / "FAKE-a4.pdf", (width, 1753), (595.28, 841.89))
+    assert file_evidence.objective_image_quality(str(path)) == expected

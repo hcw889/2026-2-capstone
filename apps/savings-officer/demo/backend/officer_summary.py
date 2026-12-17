@@ -310,6 +310,12 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
                                 "basis": basis, "unverified_ocr_source": True,
                                 "evidence_code": "HISTORICAL_INCOME_SOURCE_REVIEW"})
             continue
+        if row.get("key") == "residence" and row.get("ok") is None:
+            code = "REGION_UNCONFIRMED"
+            add_evidence(code, row.get("basis"), label=code_label(code))
+            eligibility.append({"key": "residence", "label": row.get("label"), "ok": None,
+                                "basis": scrub.text(row.get("basis")), "evidence_code": code})
+            continue
         eligibility.append({"key": row.get("key"), "label": row.get("label"), "ok": bool(row.get("ok")),
                             "basis": scrub.text(row.get("basis"))})
         if not row.get("ok") and row.get("key"):
@@ -476,6 +482,7 @@ CODE_LABELS: dict[str, str] = {
     "PAGES_DUPLICATED": "중복된 쪽 있음",
     "PAGES_INCOMPLETE": "빠진 쪽 있음",
     "PAGES_UNREADABLE": "읽을 수 없는 쪽 있음",
+    "REGION_UNCONFIRMED": "전북 거주지 확인 필요",
     "NOT_TARGET_REGION": "전북 거주 요건 미충족",
     "NOT_TARGET_AGE": "연령 요건 미충족",
     "AGE_OUT_OF_RANGE": "연령 요건 미충족",
