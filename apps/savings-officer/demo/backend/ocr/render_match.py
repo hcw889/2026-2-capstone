@@ -688,6 +688,64 @@ def _printed_zero(page, raw, clean, col, *, require_glyph, paired_care_missing, 
     return token.strip() == "0" and MIN_CONFIDENCE <= score <= 1
 
 
+def _detached_watermark(page, word, cells):
+    """A single detached OCR digit can be part of a broad, pale background stroke.
+
+    Use page-relative coordinates because the first read can be an embedded
+    image. Require positive evidence of a continuous wash across all four
+    edges. Neither a blank crop nor a standalone faint digit is sufficient.
+    """
+    import cv2
+    import numpy as np
+    import pymupdf
+
+    if not re.fullmatch(r"[1-9]", word.text) or not MIN_CONFIDENCE <= word.conf <= 1:
+        return False
+    if any(word.x0 < cell.x1 and word.x1 > cell.x0 for cell in cells):
+        return False
+    centers = [(c.x0 + c.x1) / 2 for c in cells]
+    pitch = (centers[-1] - centers[0]) / 7
+    if not (0 < pitch and centers[0] < word.x0 < word.x1 < centers[-1]
+            and .05 * pitch <= word.x1 - word.x0 <= .3 * pitch
+            and min(abs(x - edge) for x in centers for edge in (word.x0, word.x1)) >= .1 * pitch):
+        return False
+    sx, sy = page.rect.width / 100, page.rect.height / 100
+    mid = float(np.median([c.cy for c in cells]))
+    if not (.07 * pitch * sx <= (word.y1 - word.y0) * sy <= .25 * pitch * sx
+            and abs(word.cy - mid) * sy <= .1 * pitch * sx):
+        return False
+    box = pymupdf.Rect(word.x0 * sx, word.y0 * sy, word.x1 * sx, word.y1 * sy)
+    if not page.rect.contains(box):
+        return False
+    # The false box may enclose part of a pale letter with a hole. Check
+    # that its stroke continues outside the box and is larger than a table
+    # digit. Keep the entire original crop, including any darker marks.
+    dpi = localocr.RENDER_RETRY_DPI
+    margin = .08 * pitch * sx
+    patch = box + (-margin, -margin, margin, margin)
+    if not page.rect.contains(patch):
+        return False
+    pix = page.get_pixmap(clip=patch, dpi=dpi, colorspace=pymupdf.csGRAY, alpha=False)
+    gray = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width)
+    rect = (box * (dpi / 72)).irect
+    x, y = rect.x0 - pix.x, rect.y0 - pix.y
+    right, bottom = x + rect.width, y + rect.height
+    center = gray[y:bottom, x:right]
+    if not center.size or center.min() <= 215 or not .5 <= (center <= 242).mean() <= .9:
+        return False
+    mask = ((gray > 215) & (gray <= 242)).astype(np.uint8)
+    _, labels, components, _ = cv2.connectedComponentsWithStats(mask)
+    inside = labels[y:bottom, x:right]
+    areas = np.bincount(inside.ravel())
+    largest = 1 + int(areas[1:].argmax())
+    left, top, width, height, _ = components[largest]
+    return (areas[largest] >= .5 * center.size
+            and left < x and top < y and left + width > right and top + height > bottom
+            and min(width, height) >= .18 * pitch * sx * dpi / 72
+            and all(np.count_nonzero(edge == largest) >= .25 * edge.size
+                    for edge in (inside[0], inside[-1], inside[:, 0], inside[:, -1])))
+
+
 def _printed_zero_row(page, raw, clean):
     """Verify eight printed zero glyphs when a watermark split or merged OCR boxes.
 
@@ -704,12 +762,19 @@ def _printed_zero_row(page, raw, clean):
             or abs(raw[0].cy - clean[0].cy) >= .5
             or any(squash(w.text) != "0" or not MIN_CONFIDENCE <= w.conf <= 1 for w in cells)):
         return False
-    # Never override a confident nonzero or a conflicting digit at the
-    # expected location. A weak, displaced or merged box needs pixel proof.
+    # Any aligned conflict is decisive. Check at most one confident
+    # off-grid detection, and only after confirming the full row below.
+    detached = None
     for w in raw[1:]:
-        if re.search(r"[1-9]", w.text) and (not 0 <= w.conf < MIN_CONFIDENCE or any(
-                abs(w.x0 - c.x0) < 1 and abs(w.x1 - c.x1) < 1 for c in cells)):
+        if not re.search(r"[1-9]", w.text):
+            continue
+        if not 0 <= w.conf <= 1 or any(
+                abs(w.x0 - c.x0) < 1 and abs(w.x1 - c.x1) < 1 for c in cells):
             return False
+        if w.conf >= MIN_CONFIDENCE:
+            if detached is not None:
+                return False
+            detached = w
     xs = np.array([(w.px[0] + w.px[2]) / 2 for w in cells])
     ys = np.array([(w.px[1] + w.px[3]) / 2 for w in cells])
     pitch = float(np.median(np.diff(xs)))
@@ -741,9 +806,11 @@ def _printed_zero_row(page, raw, clean):
                 or cv2.contourArea(contours[1]) < width * height * .25):
             return False
         glyphs.append((pix.x + x + width / 2, pix.y + y + height / 2))
-    return len(glyphs) == 8 and all(
-        abs(x - cx) <= .035 * pitch and abs(y - cy) <= .035 * pitch
-        for (x, y), cx, cy in zip(sorted(glyphs), xs, ys))
+    if len(glyphs) != 8 or not all(
+            abs(x - cx) <= .035 * pitch and abs(y - cy) <= .035 * pitch
+            for (x, y), cx, cy in zip(sorted(glyphs), xs, ys)):
+        return False
+    return detached is None or _detached_watermark(page, detached, cells)
 
 
 def _scan_payment_agrees(first, result, original, cleaned, *, path=None, check=None):

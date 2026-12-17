@@ -112,8 +112,12 @@ Only a fully balanced second read with eight confident zeros in that month
 may use the additional check. Render a bounded band from the original page
 at 300 dpi and require eight separate, aligned zero shapes with no additional
 ink except thin vertical rules. Independently reread each missing amount from
-the original crop. A confident conflicting digit or even a weak conflict aligned
-with a digit still blocks recovery. Keep the existing identity, date, month,
+the original crop. Any conflicting digit aligned with an amount blocks recovery, even at low
+confidence. One confident, isolated single digit between columns can be a
+background stroke only if the original crop contains no dark ink and one
+broad pale component crosses all four edges and extends beyond the box.
+A blank, narrow line, contained glyph or second confident conflict still
+blocks recovery. This check runs only after the eight original glyphs pass. Keep the existing identity, date, month,
 total and prior amount checks. The previous per-cell path still handles ordinary
 O/o confusions. A blank or total alone never supplies a zero. Youth lacks the
 required independent payment evidence and keeps its existing review behavior.
