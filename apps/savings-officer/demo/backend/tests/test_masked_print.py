@@ -57,6 +57,25 @@ def test_only_faint_isolated_watermark_digits_can_be_discarded(tmp_path, defect)
     assert match._qualification_agrees(_page(raw), _page(cells), _pdf(tmp_path, ink=defect == "ink"), day) == (defect == "none")
 
 
+@pytest.mark.parametrize("symbol,confidence,y,ink,expected", [
+    ("·", .27, 55, False, True),
+    ("○", .32, 55, False, True),
+    ("·", .27, 55, True, False),
+    ("·", .50, 55, False, False),
+    ("·", .27, 60, False, False),
+    ("가", .27, 55, False, False),
+    ("A", .27, 55, False, False),
+    ("··", .27, 55, False, False),
+])
+def test_qualification_marker_artifact_requires_a_blank_original_box(
+        tmp_path, symbol, confidence, y, ink, expected):
+    cells = [cell for cell in qualification_cells() if cell[2] != "----------"]
+    raw = _page(cells + [(25, 59, "7"), (60, 59, "2"), (25, y, symbol)])
+    raw[0][1].words[-1].confidence = confidence
+    assert match._qualification_agrees(
+        raw, _page(cells), _pdf(tmp_path, ink=ink), date(2026, 3, 3)) == expected
+
+
 @pytest.mark.parametrize("defect", ["none", "weak", "digit", "inside", "total", "identity", "amount", "unreadable"])
 def test_partial_period_requires_printed_zero_and_identical_finances(tmp_path, monkeypatch, defect):
     pages = _calendar()
