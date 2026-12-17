@@ -5,7 +5,7 @@
   "demo/backend/ocr/file_evidence.py": "d0c9a09ed240e238782db4d97584724fc2795752cc36b668b03d52982b8bcbde",
   "demo/backend/ocr/fixture.py": "45ad43cf9f7ac09acf1c7a4cd3d0d3c6e4de41b625db81c740be24013953ada6",
   "demo/backend/ocr/jbai.py": "4fbd0760d3756b4ece88830bf8794e9a417996f79563dc8b632ed5d1586d61ae",
-  "demo/backend/ocr/render_match.py": "85a040cba1e849979c734ef64e96609f66954bda4e724f525e215de25c607e0c",
+  "demo/backend/ocr/render_match.py": "d0ebe14651b646ee9ba8e64f6f0eeefc99586ab2cd6b8811c3d5d36cd950d625",
   "demo/backend/ocr/upstage.py": "d693a55bf3efda2209f884f3dc227ba3bfd617a9ee8d8eda9abe15e34ba9df7b",
   "demo/backend/ocr_gate.py": "cf0780c0fa08013a8ae9b0b4da9b7d792acf0af1801c0e864d7ce71de3cb1766",
   "demo/backend/ocr_worker.py": "2a00533766fe37e9289ba58f3d151e711084b7c21d689c18e998b04b22c0bb31",

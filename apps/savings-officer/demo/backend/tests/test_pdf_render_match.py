@@ -889,6 +889,14 @@ def _watermarked_calendar(path, original, cleaned, defect):
             image[y-20:y+21, x-20:x+21] = 255
             if defect not in ("wash_blank", "wash_faint_digit"):
                 cv2.line(image, (x-18, y-18), (x+18, y+18), 226, 21)
+            if defect.startswith("wash_seal"):
+                # A wide light-gray seal spans several unused rows and
+                # overlaps the zeros. Preserve the printed grid and digits.
+                region = image[y-135:y+135, x-305:x+305]
+                yy, xx = np.ogrid[-135:135, -305:305]
+                region[((xx / 295)**2 + (yy / 120)**2 < 1) & (region > 180)] = 210
+                if defect == "wash_seal_digit":
+                    cv2.putText(image, "7", (x-9, y+10), cv2.FONT_HERSHEY_SIMPLEX, .9, 203, 3)
             if defect == "wash_faint_digit":
                 cv2.putText(image, "7", (x-9, y+10), cv2.FONT_HERSHEY_SIMPLEX, .9, 221, 3)
             if defect == "wash_contained":
@@ -1075,7 +1083,7 @@ def test_partial_payment_may_only_retry_missing_months(monkeypatch, change):
         calls.append("table")
         return second if change not in ("weak_second", "ink_bad_table") else None
 
-    def verify_ink(path, raw, cleaned, period):
+    def verify_ink(path, raw, cleaned, period, *, check):
         assert raw is pages and period["status"] == "CONFLICT"
         calls.append("ink")
         return change == "ink"
@@ -1159,3 +1167,23 @@ def test_partial_calendar_proves_outside_zero_rows_from_ink(tmp_path, defect):
         words = cleaned[0][1].words
         words[next(i for i, w in enumerate(words) if w.text == "5월") + 1].text = "7"
     assert render_match._outside_zero_rows(path, original, cleaned, period) is (defect == "ok")
+
+
+@pytest.mark.parametrize("defect", [
+    "wash", "wash_blank", "wash_faint_digit", "wash_ink", "wash_contained",
+    "wash_multi", "wash_second", "wash_aligned", "wash_seal", "wash_seal_digit",
+])
+def test_text_calendar_requires_positive_wash_proof(tmp_path, defect):
+    path = tmp_path / "synthetic.pdf"
+    original, cleaned = _calendar(), _calendar()
+    _watermarked_calendar(path, original, cleaned, defect)
+    months = [f"2025-{n:02}" for n in range(1, 13)]
+    query = [months[9], months[11]]
+    period = {"version": 1, "status": "CONFLICT", "period": query, "periods": [query],
+              "month_rows": [{"month": m, "positive": i == 2, "explicit_year": False}
+                             for i, m in enumerate(months)]}
+    check = render_match._PaymentCheck()
+    expected = defect in ("wash", "wash_seal")
+    assert render_match._outside_zero_rows(path, original, cleaned, period, check=check) is expected
+    if not expected:
+        assert check.stage in {"조회기간 밖 3월 원본과 재판독의 숫자 충돌 확인", "조회기간 밖 3월 숫자와 배경 무늬 구분"}

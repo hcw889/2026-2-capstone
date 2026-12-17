@@ -1126,6 +1126,13 @@ def _detached_watermark(page, word, cells):
     x, y = rect.x0 - pix.x, rect.y0 - pix.y
     right, bottom = x + rect.width, y + rect.height
     center = gray[y:bottom, x:right]
+    # A large seal can fill the box and its surrounding margin completely.
+    # Require a flat, nonwhite patch extending on all sides. Even a faint
+    # local stroke must fall through to the separate shape checks below.
+    if (center.size and 200 <= gray.min() <= gray.max() <= 235
+            and int(gray.max()) - int(gray.min()) <= 2
+            and x > 0 and y > 0 and right < pix.width and bottom < pix.height):
+        return True
     if not center.size or center.min() <= 215 or not .5 <= (center <= 242).mean() <= .9:
         return False
     mask = ((gray > 215) & (gray <= 242)).astype(np.uint8)
@@ -1141,7 +1148,7 @@ def _detached_watermark(page, word, cells):
                     for edge in (inside[0], inside[-1], inside[:, 0], inside[:, -1])))
 
 
-def _printed_zero_row(page, raw, clean, *, text_zeros=False):
+def _printed_zero_row(page, raw, clean, *, text_zeros=False, check=None, month=None):
     """Verify eight printed zero glyphs when a watermark split or merged OCR boxes.
 
     Inspect a complete horizontal strip of the original, including the spaces
@@ -1152,6 +1159,11 @@ def _printed_zero_row(page, raw, clean, *, text_zeros=False):
     import pymupdf
     from engine_v2.pipeline.layout import squash
 
+    def stage(label):
+        if check is not None and month is not None:
+            check.stage = f"조회기간 밖 {month}월 {label}"
+
+    stage("월 표시와 0원 여덟 칸의 위치 대조")
     cells = clean[1:]
     if (len(cells) != 8 or not MIN_CONFIDENCE <= raw[0].conf <= 1
             or abs(raw[0].cy - clean[0].cy) >= .5
@@ -1160,6 +1172,7 @@ def _printed_zero_row(page, raw, clean, *, text_zeros=False):
         return False
     # Any aligned conflict is decisive. Check at most one confident
     # off-grid detection, and only after confirming the full row below.
+    stage("원본과 재판독의 숫자 충돌 확인")
     detached = None
     for w in raw[1:]:
         if not re.search(r"[1-9]", w.text):
@@ -1168,9 +1181,12 @@ def _printed_zero_row(page, raw, clean, *, text_zeros=False):
                 abs(w.x0 - c.x0) < 1 and abs(w.x1 - c.x1) < 1 for c in cells):
             return False
         if w.conf >= MIN_CONFIDENCE:
-            if text_zeros or detached is not None:
+            # A text-layer match is not proof that a detached mark is
+            # harmless. Require the same wash test as for an image-only PDF.
+            if detached is not None:
                 return False
             detached = w
+    stage("금액 열 간격과 행 정렬 확인")
     xs = np.array([(w.px[0] + w.px[2]) / 2 for w in cells])
     ys = np.array([(w.px[1] + w.px[3]) / 2 for w in cells])
     pitch = float(np.median(np.diff(xs)))
@@ -1190,6 +1206,7 @@ def _printed_zero_row(page, raw, clean, *, text_zeros=False):
     ink = (gray <= 155).astype(np.uint8)
     _, _, components, _ = cv2.connectedComponentsWithStats(ink)
     # A zero is one compact component with a single large enclosed hole.
+    stage("원본의 0원 숫자 모양 확인")
     glyphs = []
     for x, y, width, height, area in components[1:]:
         # Antialiased vertical grid lines can break into thin gray segments.
@@ -1211,6 +1228,7 @@ def _printed_zero_row(page, raw, clean, *, text_zeros=False):
             abs(x - cx) <= .035 * pitch and abs(y - cy) <= .035 * pitch
             for (x, y), cx, cy in zip(sorted(glyphs), xs, ys)):
         return False
+    stage("숫자와 배경 무늬 구분")
     return detached is None or _detached_watermark(page, detached, cells)
 
 
@@ -1712,8 +1730,8 @@ def retry_raster_nhis(first, path, pages):
         return check.hold(first, error=True)
 
 
-def _outside_zero_rows(path, raw_pages, pages, period, *, text_zeros=True):
-    """Reconcile only weak stray digits in zero placeholders outside a single query period."""
+def _outside_zero_rows(path, raw_pages, pages, period, *, text_zeros=True, check=None):
+    """Verify disputed zero rows outside a single query period against the original print."""
     import pymupdf
     from engine_v2.extractors import nhis_common
     from engine_v2.pipeline.layout import squash
@@ -1748,8 +1766,10 @@ def _outside_zero_rows(path, raw_pages, pages, period, *, text_zeros=True):
             return False
         for i in conflicts:
             raw, clean = (table[i] for table in tables)
+            if check is not None:
+                check.stage = f"조회기간 밖 {i + 1}월 원본 행 확인"
             if (not any(re.search("[1-9]", w.text) for w in raw[1:])
-                    or not _printed_zero_row(page, raw, clean, text_zeros=text_zeros)):
+                    or not _printed_zero_row(page, raw, clean, text_zeros=text_zeros, check=check, month=i + 1)):
                 return False
     return True
 
@@ -1822,8 +1842,9 @@ def _retry_nhis(text, path, original, *, raw_pages=None):
         if candidate and period and period["status"] == "CONFLICT":
             # Only after all eight columns and totals match the visible page
             # and the text layer, inspect the original ink in disputed rows.
-            if not _outside_zero_rows(path, raw_pages, pages, period):
-                _PaymentCheck("조회기간 밖 금액의 원본 숫자 대조").hold(text)
+            check = _PaymentCheck("조회기간 밖 월 표시와 표 순서 대조")
+            if not _outside_zero_rows(path, raw_pages, pages, period, check=check):
+                check.hold(text)
                 return None
         return candidate
     result = localocr.LocalOcr()._from_ocr_pages(pages, [pages[0][0]], path, "own", retry=False)
