@@ -262,6 +262,24 @@ def _blank_marker_hits(line):
     return nhis_forms.label_hits([line], _BLANK_MARKERS)
 
 
+def _numbered_pages(pages, headers, issue, document_number):
+    """Each sheet of a scanned portal history repeats the full issuance block."""
+    if not (2 <= len(pages) <= 4 and issue and document_number):
+        return False
+    for index, (page, result) in enumerate(pages):
+        if (page.source != PageSource.RENDER or page.page != index
+                or "자격득실확인서" not in squash(result.text)
+                or not headers[index].name or not headers[index].birth
+                or _nhis_document_number([(page, result)]) != document_number):
+            return False
+        day, _, valid = nhis_forms.confirmation_issue_date(page, result)
+        markers = [m for line in common.page_lines(page, result) if line[0].cy <= 8
+                   for m in re.findall(r"(?<!\d)(\d+)\s*[/／]\s*(\d+)(?!\d)", line_text(line))]
+        if not valid or day != issue or markers != [(str(index + 1), str(len(pages)))]:
+            return False
+    return all((h.name, h.birth) == (headers[0].name, headers[0].birth) for h in headers)
+
+
 def _nhis_history(pages):
     """Split observed body columns; reserve date tokens before employer."""
     rows = []
@@ -318,6 +336,14 @@ def _nhis_history(pages):
         boundaries = nhis_forms.table_columns(
             [hit[0][1] if len(hit) == 1 else [] for hit in hits], geometry, optional_columns=(2, 4),
             minimum_gap_ratio=.25 if single else .5 if ocr_page else 1.0)
+        if boundaries is None and page.source == PageSource.RENDER and len(pages) > 1 and all(len(hit) == 1 for hit in hits):
+            # Multi-page prints can have long employer names spanning the gaps.
+            # The centered headers still delimit the starts of all five columns.
+            boxes = [(min(w.x0 for w in h[0][1]), max(w.x1 for w in h[0][1])) for h in hits]
+            if all(a[1] < b[0] for a, b in zip(boxes, boxes[1:])):
+                boundaries = [0, *[(a[1] + b[0])/2 for a, b in zip(boxes, boxes[1:])], 100]
+                boundaries[1] = boxes[0][0] + .85 * (boxes[0][1] - boxes[0][0])
+                boundaries[2] = boxes[1][1]
         if boundaries is None:
             row_cells_read = False
             continue
@@ -339,7 +365,7 @@ def _nhis_history(pages):
                 marker_valid = (employer_left <= min(word.x0 for word in marker_words) and
                                 max(word.x1 for word in marker_words) <= date_left and
                                 re.sub(r"[^가-힣A-Za-z\d]", "", flat) in _BLANK_MARKERS)
-                markers.append(marker_valid)
+                markers.append(marker_valid and page.page == pages[-1][0].page)
                 marker_seen = True
                 marker_y = max(word.cy for word in marker_words)
                 continue
@@ -403,7 +429,8 @@ def _nhis_history(pages):
                                    min((word.conf for word in acquired_words),default=None),
                                    min((word.conf for word in lost_words),default=None)))
     checks.extend([
-        common.Validation("nhis_history_cells_read", bool(rows) and row_cells_read),
+        common.Validation("nhis_history_cells_read", bool(rows) and row_cells_read and
+                          {r.page for r in rows} == {p.page for p, _ in pages}),
         common.Validation("nhis_row_numbers_continuous", bool(rows) and
                           [row.number for row in rows] == list(range(1, len(rows) + 1))),
         common.Validation("nhis_current_loss_blank", bool(rows) and rows[0].lost is None),
@@ -479,7 +506,9 @@ def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None)
         if headers:
             headers[0].issue, headers[0].issue_words = issue, words
         document_number = _nhis_document_number(pages)
-        nhis_checks = [common.Validation("nhis_single_page", nhis_forms.single_page(pages)),
+        paging = (common.Validation("nhis_single_page", nhis_forms.single_page(pages)) if len(pages) <= 1
+                  else common.Validation("nhis_numbered_pages", _numbered_pages(pages, headers, issue, document_number)))
+        nhis_checks = [paging,
                        common.Validation("nhis_issue_location_unique", valid_issue),
                        common.Validation("nhis_document_number", document_number is not None)]
     page_map = {page.page: page for page, _ in pages}

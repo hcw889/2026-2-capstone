@@ -113,6 +113,7 @@ const CHECKS: Record<string, string> = {
   nhis_issue_location_unique: '발급 정보 위치',
   nhis_neighbor_dates_continuous: '앞뒤 자격 이력 날짜 연결',
   nhis_row_numbers_continuous: '이력 순번 연속',
+  nhis_numbered_pages: '각 쪽의 번호·명의·발급 정보가 일치하는지',
   nhis_single_page: '한 쪽짜리 서류인지',
   not_cancelled: '취소 표시가 없는지',
   notice_number_read: '통보서 번호 판독',

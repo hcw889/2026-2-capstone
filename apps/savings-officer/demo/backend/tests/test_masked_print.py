@@ -65,6 +65,9 @@ def test_only_faint_isolated_watermark_digits_can_be_discarded(tmp_path, defect)
     ("·", .27, 60, False, False),
     ("가", .27, 55, False, False),
     ("A", .27, 55, False, False),
+    ("A", .27, 60, False, True),
+    ("A", .27, 60, True, False),
+    ("A", .99, 60, False, False),
     ("··", .27, 55, False, False),
 ])
 def test_qualification_marker_artifact_requires_a_blank_original_box(
@@ -194,3 +197,34 @@ def test_period_between_digits_requires_distinct_lines_in_both_reads(line_break)
     left = {"address": "가상로10.201호"}
     right = {"address": "가상로10201호"}
     assert match._address_agrees(ra, row(".", True), row("", line_break), left, right, [], []) == line_break
+
+
+@pytest.mark.parametrize("fault", ["none", "order", "number", "name", "date", "early_end", "row", "no_end"])
+def test_numbered_acquisition_history_requires_matching_pages(fault):
+    from engine_v2.extractors import nhis_acquisition_loss as acq
+    from engine_v2.tests.nhis_form_samples import acquisition_cells
+
+    pages = []
+    for i in range(2):
+        cells = []
+        for x, y, value in acquisition_cells():
+            if (i == 0 and y in (47, 52) and not (y == 52 and fault == "early_end")
+                    or i == 1 and y in (37, 42) or y == 52 and fault == "no_end"):
+                continue
+            if y == 4:
+                value = "1/2" if i == 0 or fault == "order" else "2/2"
+            if i == 1:
+                if fault == "number" and y == 8:
+                    value = value[:-1] + "1"
+                if fault == "name" and x == 28 and y == 22:
+                    value = "다른이름"
+                if fault == "date" and y == 72:
+                    value = "2026.03.04"
+                if fault == "row" and x == 7 and y == 47:
+                    value = "4"
+            cells.append((x, y, value))
+        page, read = _page(cells)[0]
+        page.page = i
+        pages.append((page, read))
+    result = acq.extract(pages)
+    assert result.structure_complete == (fault == "none"), [v.name for v in result.validations if not v.passed]

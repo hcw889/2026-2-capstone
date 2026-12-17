@@ -1645,7 +1645,7 @@
   "korean_dict.txt": "a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7",
   "rec.onnx": "cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b"
  },
- "common_ocr_manifest_sha256": "47cfbd0c894606f0c8cee9f108428845345cf4e1a3c203440b5a261f52bddb8e",
+ "common_ocr_manifest_sha256": "28d452e0bc31f2db19f665f203d06f61a38274ebf063952be756a47ba2b861f0",
  "capstone_before_integration": {
   "sha": "82c774d9d3e7678ccb5a648cc6d107bdcd3c6658",
   "preserve_branch": "preserve/capstone-pre-monorepo-20261130",
