@@ -37,10 +37,13 @@
 .arrears__period { margin: 0; font-size: var(--ui-fs-13); color: var(--ui-color-text-muted); }
 .arrears__warnings { margin: 0; padding: var(--ui-space-2) var(--ui-space-3) var(--ui-space-2) var(--ui-space-6, 28px); border: 1px solid var(--ui-color-warning-border); border-radius: var(--ui-radius-6); background: var(--ui-color-warning-bg); color: var(--ui-color-warning-text); font-size: var(--ui-fs-13); }
 .arrears__table-wrap { overflow-x: auto; border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-8); background: var(--ui-color-surface); }
-.arrears__table { width: 100%; border-collapse: collapse; font-size: var(--ui-fs-13); }
+.arrears__table { width: 100%; min-width: 960px; border-collapse: collapse; font-size: var(--ui-fs-13); }
+.arrears__table--loose { min-width: 640px; }
+.arrears > .btn { justify-self: start; }
 .arrears__table caption { padding: var(--ui-space-2) var(--ui-space-3); text-align: left; font-weight: var(--ui-font-weight-bold); }
 .arrears__table th, .arrears__table td { padding: var(--ui-space-2) var(--ui-space-3); border-top: 1px solid var(--ui-color-divider, var(--ui-color-border)); text-align: left; vertical-align: top; }
 .arrears__table th { background: var(--ui-color-head); white-space: nowrap; }
+.arrears__table td:nth-child(-n+4) { white-space: nowrap; }
 .arrears__num { text-align: right !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .arrears__deposit { display: block; }
 .arrears__minus { color: var(--ui-color-danger-text); }

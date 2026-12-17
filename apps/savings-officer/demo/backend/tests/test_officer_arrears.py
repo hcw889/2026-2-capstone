@@ -158,7 +158,7 @@ def test_account_file_province_scope():
     late = people["R-08"]
     assert late["status"] == "unpaid" and late["paid"] == 0 and late["difference"] == -100000
     assert any(note.startswith("기준일(15일) 뒤 입금 100,000원(12월 17일)") for note in late["notes"])
-    assert any("명단과 맞지 않은 입금 1건" in note for note in people["R-02"]["notes"])
+    assert any("누구 것인지 모르는 입금 1건" in note for note in people["R-02"]["notes"])
     assert [p["status"] for p in result["participants"]][:3] == ["unpaid"] * 3  # 미납 first
     assert result["unmatched"] == [{"row": 11, "date": "2026-12-04", "amount": 100000, "name": "홍길동",
                                     "account_tail": "…9999", "reason": "계좌번호가 명부에 없음"}]

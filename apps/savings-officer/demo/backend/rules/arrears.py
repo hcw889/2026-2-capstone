@@ -593,7 +593,7 @@ def _classify(person: Person, due_day: int, loose_unmatched: int) -> dict[str, A
     elif paid == 0:
         status = STATUS_UNPAID
         if loose_unmatched:
-            notes.append(f"명단과 맞지 않은 입금 {loose_unmatched}건이 있어 안내 전에 확인")
+            notes.append(f"누구 것인지 모르는 입금 {loose_unmatched}건이 있어 안내 전에 확인")
     elif paid == MONTHLY_DEPOSIT:
         status = STATUS_PAID
     else:

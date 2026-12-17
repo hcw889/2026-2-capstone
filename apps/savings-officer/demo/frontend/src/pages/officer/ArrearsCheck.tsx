@@ -157,7 +157,7 @@ function ArrearsResultView({ result, filter, onFilter }: {
               {person.deposits.filter(d => d.counted).map(d => <small key={d.row} className="arrears__muted arrears__deposit">
                 {formatDay(d.date)} {d.amount !== null ? formatWon(d.amount) : ''} · 행 {d.row}</small>)}
             </td>
-            <td className={`arrears__num${person.difference < 0 ? ' arrears__minus' : person.difference > 0 ? ' arrears__plus' : ''}`}>
+            <td className={`arrears__num${person.status === 'needs_review' ? ' arrears__muted' : person.difference < 0 ? ' arrears__minus' : person.difference > 0 ? ' arrears__plus' : ''}`}>
               {formatDifference(person.difference)}</td>
             <td>{person.match_label || '—'}</td>
             <td>{person.notes.length ? <ul className="arrears__notes">{person.notes.map(note => <li key={note}>{note}</li>)}</ul> : '—'}</td>
