@@ -27,6 +27,7 @@ from sqlmodel import select
 from engine_v2.pipeline.privacy import mask_data
 
 from ..ocr.base import without_open_error_text, without_storage_paths
+from .. import officer_scores
 from ..models import transactional_write
 from ..review_revision import update_review, require_revision, MAX_EXPECTED_REVISION
 from pydantic import StrictInt
@@ -213,6 +214,7 @@ class Entry:
     def __init__(self, app: Application, review: Review | None) -> None:
         self.app = app
         self.review = review
+        self.adjusted = officer_scores.active(review) if review and app.program_code == DOUBLE_SAVINGS else None
         program = get_program(app.program_code)
         self.program = program
         form1 = app.form1_json or {}
@@ -232,6 +234,8 @@ class Entry:
 
     @property
     def total_score(self) -> int | None:
+        if self.adjusted:
+            return sum(self.adjusted.values())
         return self.review.total_score if self.review else None
 
     @property
@@ -251,7 +255,10 @@ class Entry:
         # 점수순 목록에서 점수 없는 건이 앞줄을 차지하면 커트라인이 뒤틀린다.
         if not self.rankable:
             return [999.0]
-        return list(self.review.tiebreak_json or []) or [999.0]
+        key = list(self.review.tiebreak_json or [])
+        if self.adjusted and key:
+            key[0] = -self.total_score
+        return key or [999.0]
 
     @property
     def decision(self) -> str | None:
@@ -508,6 +515,7 @@ def _row(
         "ai_status": entry.ai_status,
         "ai_status_label": AI_STATUS_LABELS.get(entry.ai_status or "", "미심사"),
         "total_score": entry.total_score,
+        "score_adjusted": bool(entry.adjusted),
         "ranking_pending": bool(entry.review and not entry.rankable),
         "max_total": (
             (entry.review.score_json or {}).get("max_total") if entry.review else None
@@ -1119,6 +1127,7 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
             "stored_reasons": [readable_reason(r) for r in payload.get("reasons", [])],
         },
         "score_sheet": score,
+        "score_adjustment": officer_scores.view(review) if app.program_code == DOUBLE_SAVINGS else None,
         # 선발 방식이 갈리는 지점. 점수제는 심사표가, 선착순은 접수 순번과 보완
         # 기한이 판단 근거다.
         "selection": entry.program.selection,
@@ -1464,3 +1473,36 @@ def correct_field(application_id: int, body: FieldCorrectionBody) -> dict[str, A
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     return _apply_field_correction(application_id, role, body)
+
+
+class ScoreCorrectionBody(BaseModel):
+    model_config = {"extra": "forbid"}
+    expected_revision: StrictInt | None = Field(default=None, ge=1, le=MAX_EXPECTED_REVISION)
+    role: str
+    points: dict[str, StrictInt] | None
+    reason: str = Field(min_length=1, max_length=300)
+
+
+@router.post("/applications/{application_id}/score-correction")
+@transactional_write
+def correct_score(application_id: int, body: ScoreCorrectionBody) -> dict[str, Any]:
+    """Keep the automatic sheet, evidence and decision independent of officer points."""
+    try:
+        role = get_role(body.role)
+    except ValueError:
+        raise HTTPException(400, "담당자 역할을 확인해 주세요.") from None
+    with get_session() as s:
+        app = _require_visible(s.get(Application, application_id), "심사할 수 있는 신청 건이 아닙니다.")
+        review = s.exec(select(Review).where(Review.application_id == application_id)).first()
+        if app.program_code != DOUBLE_SAVINGS or not review:
+            raise HTTPException(400, "두배적금 심사표에서만 점수를 정정할 수 있습니다.")
+        entries = list(review.field_corrections_json or [])
+        if len(entries) >= CORRECTION_MAX_ENTRIES:
+            raise HTTPException(409, "수정 기록 한도에 도달했습니다.")
+        if require_revision(body.expected_revision) != review.revision:
+            raise HTTPException(409, {"code": "REVIEW_REVISION_CONFLICT",
+                                      "message": "다른 변경과 충돌했습니다. 최신 심사 상태를 확인해 주세요."})
+        entries.append(officer_scores.correction(review, body.points, correction_value(body.reason), role.key))
+        revision = update_review(s, application_id, body.expected_revision, field_corrections_json=entries)
+        s.commit()
+    return {"revision": revision}

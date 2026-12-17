@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 from engine_v2.pipeline.privacy import mask_data
 
+from .. import officer_scores
 from ..models import transactional_write
 from .intake import current_intake, require_open, unavailable_message
 from ..application_writes import serialized_application_write
@@ -534,7 +535,7 @@ def rejudge_submitted(application_id: int) -> None:
         current = session.exec(select(Review).where(Review.application_id == application_id)).first()
         if current is None:
             raise HTTPException(409, "심사 기록이 없는 신청 건입니다.")
-        update_review(session, application_id, current.revision, **values)
+        update_review(session, application_id, current.revision, **values, **officer_scores.on_rejudge(current))
         session.commit()
 
 
