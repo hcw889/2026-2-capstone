@@ -276,3 +276,68 @@ def test_short_notice_suffix_is_bounded_on_rendered_page(digits, accepted):
     assert bool(qual.extract(_page(cells)).document_number) == accepted
     if digits == 5:
         assert not qual.extract([coordinate_page(cells)]).document_number
+
+
+@pytest.mark.parametrize("fault", ["none", "negative", "weak", "history", "initial"])
+def test_single_print_retry_requires_two_agreeing_histories_and_clear_identity(tmp_path, monkeypatch, fault):
+    from copy import deepcopy
+    from demo.backend.tests.test_pdf_render_match import _print_pages
+    from engine_v2.schemas.models import DocType as Type
+    from engine_v2.pipeline.text_layer_trust import SCAN_MATCH
+
+    sample = _print_pages()
+    original = sample[:1]
+    words = original[0][1].words
+    next(w for w in words if w.text == "1/3").text = "1/1"
+    words.append(next(w for w in sample[-1][1].words if "여백" in w.text))
+    first = localocr._from_resident(ra.extract(original), original, ra, Type, match.DocType.RESIDENT_ABSTRACT)
+    first.engine = "own"
+    calls = []
+
+    def render(path, engine, *, dpi):
+        calls.append(dpi)
+        visible = deepcopy(original)
+        page, read = visible[0]
+        page.dpi, page.source = dpi, PageSource.RENDER
+        if fault == "history" and dpi == 300 or fault == "initial" and dpi == 250:
+            for word in read.words:
+                word.text = word.text.replace("효자동", "가상동")
+        if fault == "negative" and dpi == 300:
+            return []
+        return visible
+
+    def confidence(ex, pages, **kwargs):
+        page = pages[0][0]
+        return .4 if page.source == PageSource.RENDER and (page.dpi == 250 or fault == "weak") else .99
+
+    monkeypatch.setattr(match, "_print_scan", lambda *_: True)
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", render)
+    monkeypatch.setattr(localocr, "_identity_source_confidence", confidence)
+    result = match.corroborate_scan(first, tmp_path / "synthetic.pdf", original)
+    assert calls == ([250] if fault == "initial" else [250, 300]), result.quality_note
+    assert (result.fallback_reason == SCAN_MATCH) == (fault == "none"), result.quality_note
+
+
+@pytest.mark.parametrize("fault", ["none", "failed_ink", "different_sum", "duplicate_heading"])
+def test_weak_sum_and_outside_conflict_require_both_print_proofs(tmp_path, monkeypatch, fault):
+    raw, cleaned = _calendar(), _calendar()
+    table, _ = match._annual_table(cleaned, visible=False)
+    period = ["2025-10", "2025-12"]
+    proof = dict(period=period, periods=[period], status="CONFLICT", version=1, month_rows=[
+        dict(month=f"2025-{i:02d}", explicit_year=False, positive=i in (1, 12)) for i in range(1, 13)])
+    words = raw[0][1].words
+    words[next(i for i, w in enumerate(words) if w.text == "1월") + 1].text = "9"
+    words[-1].confidence = .3
+    if fault == "different_sum":
+        words[-1].text = "3"
+    if fault == "duplicate_heading":
+        proof["periods"].append(period)
+    monkeypatch.setattr(match, "_printed_zero_row", lambda *a, **kw: fault != "failed_ink")
+    monkeypatch.setattr(match, "_read_clip", lambda *_: ("0", .99))
+    assert match._verified_sum_row(_pdf(tmp_path), raw, cleaned, proof, table) == (fault == "none")
+
+
+def test_raster_calendar_allows_drawn_grid_but_rejects_text():
+    assert match._calendar_artwork({"fill-image", "stroke-path", "fill-path"})
+    assert not match._calendar_artwork({"stroke-path"})
+    assert not match._calendar_artwork({"fill-image", "fill-text"})

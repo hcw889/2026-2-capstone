@@ -197,6 +197,7 @@ def test_M_fused_number_name_keeps_extraction_but_cannot_prove_group():
 
 
 @pytest.mark.parametrize("prefix,suffix", [
+    ("(유한)", "(유)"), ("（유 한）", "(유)"),
     ("(유)", "(유)"), ("（유）", "( 유 )"), ("(주)", "㈜"),
     ("주식회사", "주식회사"), ("유한회사", "유한회사"),
 ])
@@ -223,6 +224,7 @@ def test_separate_corporate_marker_words(form):
 
 
 @pytest.mark.parametrize("different", [
+    "(유한책임)" + NAME, "(유한)" + OTHER, "유한" + NAME,
     NAME, NAME + "(주)", OTHER + "(유)", "(유)" + NAME + "지점",
     "(유)" + NAME + "(유)", "가상(유)솔빛상사", NAME + "(유",
 ])

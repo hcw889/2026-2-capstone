@@ -340,7 +340,7 @@ def _section_breaks(path, original, visible):
     return checked
 
 
-def _scan_facts(ra, pages, first, *, masked=False):
+def _scan_facts(ra, pages, first, *, masked=False, defer_identity=False):
     from engine_v2.pipeline.layout import group_lines, line_text, normalize, squash
 
     ex = _resident_read(ra, pages, corroborating_scan=True)
@@ -364,10 +364,14 @@ def _scan_facts(ra, pages, first, *, masked=False):
     if (not all(ex.page_markers) or ex.history_end != "BLANK_MARKER"
             or ex.history_end_page != len(pages) or ex.history_table_issues or ex.history_empty_page
             or {e.page for e in ex.history} != set(range(len(pages)))
-            or any(not e.effective or not e.sido or not e.no for e in ex.history)
-            or localocr._number_column_ordinals(pages, ra) != set(range(1, ex.history[-1].no + 1))
-            or localocr._identity_source_confidence(ex, pages, only_keys=keys) < MIN_CONFIDENCE):
+            or any(not e.effective or not e.no for e in ex.history)):
         raise _ResidentReview("주소이력 순번과 날짜를")
+    if not all(e.sido for e in ex.history):
+        raise _ResidentReview("주소이력의 시도를")
+    if localocr._number_column_ordinals(pages, ra) != set(range(1, ex.history[-1].no + 1)):
+        raise _ResidentReview("주소이력 번호 칸의 순번을")
+    if not defer_identity and localocr._identity_source_confidence(ex, pages, only_keys=keys) < MIN_CONFIDENCE:
+        raise _ResidentReview("신청인·본인·발급일 칸의 글자를 선명하게")
     numbers = []
     for page, read in pages:
         lines = group_lines(normalize(read.words, page.page, page.pixel_size))
@@ -569,7 +573,18 @@ def corroborate_scan(first, path, pages, *, masked=False):
             if not _all_pages_read(first, visible):
                 raise _ResidentReview("전체 쪽을 다시 판독했는지")
             visible = _section_breaks(path, pages, visible)
-            other, comparison = _scan_facts(ra, visible, first)
+            # A single 250 dpi composite can have a weak identity token.
+            # Require agreement even from the weak read before retrying it.
+            retry = len(visible) == 1 and visible[0][0].dpi == 250
+            other, comparison = _scan_facts(ra, visible, first, defer_identity=retry)
+            if retry and localocr._identity_source_confidence(
+                    other, visible, only_keys=_RESIDENT_KEYS) < MIN_CONFIDENCE:
+                if facts != comparison:
+                    raise _ResidentReview("문서번호와 쪽별 주소이력이 두 판독에서 일치하는지")
+                visible = localocr.rendered_ocr_pages(path, "own", dpi=300)
+                if not _all_pages_read(first, visible):
+                    raise _ResidentReview("전체 쪽을 다시 판독했는지")
+                other, comparison = _scan_facts(ra, visible, first)
             if facts != comparison and not _same_print_history(
                     path, pages, original, other, facts, comparison):
                 raise _ResidentReview("문서번호와 쪽별 주소이력이 두 판독에서 일치하는지")
@@ -1457,9 +1472,15 @@ def _verified_sum_row(path, pages, cleaned, period, table):
     from engine_v2.pipeline.layout import squash
 
     start, end = period["period"]
-    if (period.get("periods") != [[start, end]] or period["status"] != "UNDETERMINED"
-            or any(row["explicit_year"] or (row["positive"] and not start <= row["month"] <= end)
-                   for row in period["month_rows"])):
+    if period.get("periods") != [[start, end]] or any(row["explicit_year"] for row in period["month_rows"]):
+        return False
+    if period["status"] == "CONFLICT":
+        # A weak total and an apparent nonzero placeholder can coexist.
+        # Prove every conflict from the original ink before checking the sum.
+        if not _outside_zero_rows(path, pages, cleaned, period, text_zeros=False):
+            return False
+    elif period["status"] != "UNDETERMINED" or any(
+            row["positive"] and not start <= row["month"] <= end for row in period["month_rows"]):
         return False
     # The original sum row can have a low-confidence zero. All eight
     # tokens must still be present and match the independently balanced table.
@@ -1480,6 +1501,13 @@ def _verified_sum_row(path, pages, cleaned, period, table):
                     page, before[0], after[0], 2, require_glyph=False, paired_care_missing=False)):
                 return False
     return True
+
+
+def _calendar_artwork(kinds):
+    # Some raster bills also draw the grid as paths. Read the composite
+    # including those paths, never the embedded image by itself.
+    return (not kinds - {"fill-image", "fill-imgmask"}
+            or "fill-image" in kinds and not kinds - {"fill-image", "fill-path", "stroke-path"})
 
 
 def _retry_calendar_zeros(first, path, pages, check):
@@ -1532,7 +1560,7 @@ def _retry_calendar_zeros(first, path, pages, check):
     with pymupdf.open(path) as doc:
         page = doc[0]
         if (page.rotation or page.first_annot or page.first_widget or len(doc) != 1
-                or {kind for kind, _ in page.get_bboxlog()} - {"fill-image", "fill-imgmask"}):
+                or not _calendar_artwork({kind for kind, _ in page.get_bboxlog()})):
             return check.hold(first)
         for word in read.words:
             if word.bbox_px not in calendar[1]:

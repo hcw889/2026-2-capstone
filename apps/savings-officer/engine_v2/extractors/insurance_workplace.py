@@ -25,7 +25,7 @@ def comparison_key(value: str) -> str:
 
 
 # Match a complete legal form, never an unbracketed syllable in a trade name.
-_CORPORATE_MARKER = re.compile(r"\(\s*[주유]\s*\)|（\s*[주유]\s*）|㈜|주식회사|유한회사")
+_CORPORATE_MARKER = re.compile(r"\(\s*(?:주|유(?:\s*한)?)\s*\)|（\s*(?:주|유(?:\s*한)?)\s*）|㈜|주식회사|유한회사")
 
 
 def has_corporate_marker(value: str) -> bool:
@@ -42,7 +42,7 @@ def same_management_key(value: str) -> tuple[str, str]:
             body = (name[:match.start()] + name[match.end():]).strip()
             if body:
                 marker = re.sub(r"[\s()（）]", "", match.group()).replace("㈜", "주")
-                return marker, body
+                return ("유" if marker == "유한" else marker), body
     return "", name
 
 
