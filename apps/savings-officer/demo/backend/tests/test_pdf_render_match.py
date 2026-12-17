@@ -815,16 +815,68 @@ def test_raster_inset_only_rechecks_weak_literal_zero(tmp_path, monkeypatch, fir
         assert len(clips) == 1
 
 
-@pytest.mark.parametrize("defect", ["none", "letters", "weak", "unpaired", "blank", "different", "bad_crop"])
+def _watermarked_calendar(path, original, cleaned, defect):
+    """Synthesize the original pixels independently from the two OCR readings."""
+    import cv2
+    import numpy as np
+    import pymupdf
+    from engine_v2.pipeline.ocr import OcrWord
+
+    image = np.full((3500, 2500), 255, dtype=np.uint8)
+    for pages in (original, cleaned):
+        page, read = pages[0]
+        page.pixel_size = (2500, 3500)
+        for word in read.words:
+            word.bbox_px = tuple(x * 2.5 for x in word.bbox_px)
+    words = original[0][1].words
+    for n in range(3, 7):
+        start = next(i for i, w in enumerate(words) if w.text == f"{n}월")
+        y = int(words[start].bbox_px[1] + 14)
+        cv2.line(image, (300, y + 15), (2120, y - 15), 218, 9)
+        for col in range(8):
+            x = 510 + 225 * col
+            cv2.line(image, (x + 18, y - 34), (x + 18, y + 34), 0, 1)
+            if n == 5 and col == 5:
+                if defect == "blank":
+                    continue
+                if defect == "extra":
+                    cv2.line(image, (x - 30, y - 12), (x - 30, y + 12), 0, 3)
+                if defect == "shift":
+                    x -= 25
+                if defect == "eight":
+                    for dy in (-7, 7):
+                        cv2.ellipse(image, (x, y + dy), (7, 7), 0, 0, 360, 0, 2)
+                    continue
+            cv2.ellipse(image, (x, y), (7, 12), 0, 0, 360, 0, 2)
+        if n in (3, 4):
+            words.pop(start + 2)  # no box detected for the care cell
+        elif n == 5:
+            x = 510 + 225 * 5
+            # A faint, detached watermark fragment between columns.
+            words.append(OcrWord("7", .97 if defect == "strong" else .3, (x - 120, y - 12, x - 90, y + 12)))
+            if defect == "aligned":
+                words[start + 6].text, words[start + 6].confidence = "4", .3
+        else:
+            # The watermark and a zero were recognized as one long token.
+            w = words[start + 6]
+            a, b, c, d = w.bbox_px
+            w.text, w.confidence, w.bbox_px = "70", .4, (a - 75, b, c, d)
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=600, height=840)
+        page.insert_image(page.rect, stream=cv2.imencode(".png", image)[1].tobytes())
+        pdf.save(path)
+
+
+@pytest.mark.parametrize("defect", [
+    "none", "letters", "weak", "unpaired", "blank", "different", "bad_crop",
+    "grid_ok", "grid_blank", "grid_extra", "grid_eight", "grid_shift", "grid_aligned", "grid_strong", "grid_bad_crop",
+])
 def test_care_omission_can_suppress_a_legible_zero_in_the_same_month(tmp_path, monkeypatch, defect):
     import json
     import pymupdf
     from engine_v2.extractors import payment_completeness, payment_paging, payment_period
 
     path = tmp_path / "synthetic.pdf"
-    with pymupdf.open() as pdf:
-        pdf.new_page()
-        pdf.save(path)
     months = [f"2025-{m:02}" for m in range(1, 13)]
     fields = {
         payment_paging.FIELD: json.dumps({"markers": [[1, 1]], "status": "READABLE", "marker_confidences": [.97]}),
@@ -853,17 +905,23 @@ def test_care_omission_can_suppress_a_legible_zero_in_the_same_month(tmp_path, m
         words.pop(march + 2)
     if defect == "different":
         words[march + 1].text = "4"
+    if defect.startswith("grid_"):
+        _watermarked_calendar(path, original, cleaned, defect.removeprefix("grid_"))
+    else:
+        with pymupdf.open() as pdf:
+            pdf.new_page()
+            pdf.save(path)
     crops = []
 
     def crop(page, box):
         crops.append(box)
-        return ("3" if defect == "bad_crop" and len(crops) == 2 else "0", .99)
+        return ("3" if defect.endswith("bad_crop") and len(crops) == 2 else "0", .99)
 
     monkeypatch.setattr(payment_completeness, "confirmed", lambda *_: True)
     monkeypatch.setattr(render_match, "_read_clip", crop)
     first = SimpleNamespace(fields=original_fields, issue_date=date(2026, 3, 3))
     candidate = SimpleNamespace(fields=fields, issue_date=first.issue_date)
     recovered = render_match._scan_payment_agrees(first, candidate, original, cleaned, path=path)
-    assert recovered is (defect in ("none", "letters"))
+    assert recovered is (defect in ("none", "letters", "grid_ok"))
     if recovered:
         assert len(crops) == 8
