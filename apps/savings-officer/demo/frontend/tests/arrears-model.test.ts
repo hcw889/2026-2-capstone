@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  ARREARS_PATH, arrearsFileName, arrearsUrl, base64Bytes, canUseArrears, defaultMonth, DEFAULT_SHEET_NAME, filterParticipants,
-  formatDay, formatDifference, formatWon, isArrearsPath, looksInDevelopment, monthOk, STATUS_ORDER, summaryLine,
+  ARREARS_PATH, arrearsFileName, arrearsReady, arrearsUrl, base64Bytes, canUseArrears, defaultMonth, DEFAULT_SHEET_NAME,
+  filterParticipants, formatCount, formatDay, formatDifference, formatFullDay, formatWon, isArrearsPath, isConfirmation,
+  looksInDevelopment, monthOk, STATUS_ORDER, summaryLine,
 } from '../src/pages/officer/arrears-model.ts'
 
 test('only city and province roles use the arrears check, like the server', () => {
@@ -62,4 +63,26 @@ test('the saved file name is cleaned and must be xlsx', () => {
 
 test('base64 sheet bytes decode exactly', () => {
   assert.deepEqual([...base64Bytes(btoa('PK\x03\x04'))], [0x50, 0x4b, 0x03, 0x04])
+})
+
+test('a confirmation file alone is enough to check; the roster is optional (12-17 decision)', () => {
+  const file = new File(['x'], '확인서.xlsx')
+  assert.equal(arrearsReady({ month: '2026-12', deposits: file, role: 'province', region: '' }), true)
+  assert.equal(arrearsReady({ month: '2026-12', deposits: null, role: 'province', region: '' }), false)
+  assert.equal(arrearsReady({ month: '2026-13', deposits: file, role: 'province', region: '' }), false)
+  assert.equal(arrearsReady({ month: '2026-12', deposits: file, role: 'city', region: '' }), false)
+  assert.equal(arrearsReady({ month: '2026-12', deposits: file, role: 'city', region: '전주시' }), true)
+  assert.equal(isConfirmation({ kind: 'confirmation' }), true)
+  assert.equal(isConfirmation({ kind: 'transactions' }), false)
+  assert.equal(isConfirmation({}), false)
+})
+
+test('confirmation values keep the year of the last payment and show counts in 회', () => {
+  assert.equal(formatFullDay('2026-12-15'), '2026.12.15')
+  assert.equal(formatFullDay(null), '날짜 없음')
+  assert.equal(formatFullDay('12/15/26'), '날짜 없음')
+  assert.equal(formatCount(8), '8회')
+  assert.equal(formatCount(0), '0회')
+  assert.equal(formatCount(null), '—')
+  assert.equal(formatCount(undefined), '—')
 })
