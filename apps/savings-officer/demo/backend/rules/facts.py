@@ -280,7 +280,8 @@ def build_facts(form1: dict[str, Any], documents: list[DocFact], payment_months:
         household = None
         household_issue = "건강보험 자격확인서 판독 또는 명의 확인이 완료되지 않아 가구원 수를 신뢰할 수 없습니다."
 
-    form_household = parse_int(form1.get("householdSize"))
+    selected_size = form1.get("householdSize")
+    form_household = parse_int(form1.get("householdSizeCount") if selected_size == "10인 이상" else selected_size)
     household_form_mismatch = (
         (form_household, household)
         if form_household is not None and household is not None and form_household != household
@@ -308,6 +309,13 @@ def build_facts(form1: dict[str, Any], documents: list[DocFact], payment_months:
 
     # --- 2. 거주기간: 초본의 전입일 우선, 없으면 신청서 입력값 ---
     transfer_in = parse_ymd(_field(abstract, "전입일"))
+    declared_transfer = parse_ymd(form1.get("transferIn"))
+    # Compare before the form fallback. Never turn an uncertain OCR date into a conflict.
+    transfer_mismatch = bool(
+        abstract and abstract.get("status") == "PASS"
+        and not _field(abstract, "주소이력불확실사유") and not _field(abstract, "주소이력상태")
+        and declared_transfer and transfer_in and declared_transfer != transfer_in
+    )
     residence_history_incomplete_suspected = _field(abstract, "주소이력건수") == "1"
     if residence_history_incomplete_suspected:
         residence_origin = "주민등록초본 전입일 판독 · 과거 주소 미포함 의심(주소 이력 1건), 거주기간 담당자 확인 필요"
@@ -318,7 +326,7 @@ def build_facts(form1: dict[str, Any], documents: list[DocFact], payment_months:
             abstract, DocType.RESIDENT_ABSTRACT, "전입일", residence_origin
         )
     else:
-        transfer_in = parse_ymd(form1.get("transferIn"))
+        transfer_in = declared_transfer
         residence_source = FactSource(origin="신청서 입력값(최종 전입일)")
         if abstract and unverified_document(abstract):
             residence_source = FactSource(origin=(
@@ -395,6 +403,7 @@ def build_facts(form1: dict[str, Any], documents: list[DocFact], payment_months:
         insurance_conflict=insurance_conflict,
         insurance_explicit_conflict=explicit_conflict,
         transfer_in_date=transfer_in,
+        transfer_in_form_mismatch=transfer_mismatch,
         employment_date=employed_at,
         birth_date=birth,
         household_size_issue=household_issue,
