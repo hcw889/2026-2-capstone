@@ -1146,6 +1146,7 @@ def _printed_issue_agrees(lines, issue_date):
 
 def _qualification_agrees(original, cleaned, path, issue_date):
     """An extra member, a dark mark or a different date must survive as a hold."""
+    import unicodedata
     import pymupdf
     from engine_v2.extractors import nhis_qualification as qual, nhis_common
     from engine_v2.pipeline.layout import line_text, squash
@@ -1165,19 +1166,29 @@ def _qualification_agrees(original, cleaned, path, issue_date):
         return False
     start = markers[0]
     end = next(i for i, line in enumerate(lines) if "확인합니다" in squash(line_text(line)))
-    marker = "".join(squash(w.text) for w in lines[start] if not w.text.strip().isdigit())
-    if marker != "이하여백" or end <= start or original[0][0].dpi != localocr.RENDER_RETRY_DPI:
+    if end <= start or original[0][0].dpi != localocr.RENDER_RETRY_DPI:
         return False
-    # Reject any extra text after the marker. Isolated OCR digits can come
-    # from the watermark, but only in a box with no foreground ink.
+    # Keep the full marker. A watermark can produce isolated digits and
+    # one weak punctuation/symbol token next to it. Every such box must
+    # also be free of foreground ink in the original rendering below.
     extras = []
-    for line in lines[start:end]:
-        for w in line:
-            if line is lines[start] and not w.text.strip().isdigit():
-                continue
-            if not re.fullmatch(r"[0-9]", w.text.strip()):
+    marker = []
+    symbol_seen = False
+    for index in range(start, end):
+        for w in lines[index]:
+            token = w.text.strip()
+            if re.fullmatch(r"[0-9]", token):
+                extras.append(w)
+            elif index != start:
                 return False
-            extras.append(w)
+            elif (not symbol_seen and len(token) == 1 and 0 <= w.conf < .5
+                  and unicodedata.category(token)[0] in {"P", "S"}):
+                symbol_seen = True
+                extras.append(w)
+            else:
+                marker.append(squash(token))
+    if "".join(marker) != "이하여백":
+        return False
     if len(extras) > 8:
         return False
     with pymupdf.open(path) as doc:
