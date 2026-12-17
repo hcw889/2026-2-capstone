@@ -1479,7 +1479,7 @@ class LocalOcr:
                     return _abstract_review_result(classified, f"TEXT_ABSTRACT:{exception_code(exc)}")
             if (detected not in (DocType.NHIS_PAYMENT, DocType.NHIS_ACQUISITION_LOSS, DocType.INSURANCE_4, DocType.BIZ_REG_PROOF, DocType.DAILY_WORK_RECORD)
                     and detected not in _JOB_DOCS and detected != DocType.NHIS_QUALIFICATION and detected is not None
-                    and detected != DocType.RESIDENT_ABSTRACT):
+                    and detected not in (DocType.RESIDENT_ABSTRACT, DocType.FAMILY_RELATION_CERTIFICATE)):
                 return None  # 그 밖의 텍스트 PDF는 Tier2가 이미 분류·판독한다.
             if detected == DocType.NHIS_QUALIFICATION:
                 from engine_v2.extractors.nhis_qualification import is_notification
@@ -1512,8 +1512,17 @@ class LocalOcr:
                 pages = load_pages(input_doc, engine)
             if isinstance(pages, str):
                 return None  # OCR 엔진이 없어도 다음 계층이 판독을 이어받는다.
-            if detected is None:
-                detected, evidence = pdftext.classify_pages_with_evidence(pages)
+            if detected in (None, DocType.FAMILY_RELATION_CERTIFICATE):
+                if detected == DocType.FAMILY_RELATION_CERTIFICATE:
+                    # Preserve the first-page classification unless every page
+                    # confirms a resident title and the mention is a footer.
+                    detected, evidence = pdftext._resident_with_family_notice(pages)
+                    if detected is None:
+                        return None
+                    classified.detected_doc_type = detected
+                    classified.classification_evidence = evidence
+                else:
+                    detected, evidence = pdftext.classify_pages_with_evidence(pages)
                 if detected == DocType.DAILY_WORK_RECORD:
                     from engine_v2.extractors import daily_work_record
                     result = _from_nhis(daily_work_record.extract(pages), pages, v2types, evidence, detected)
