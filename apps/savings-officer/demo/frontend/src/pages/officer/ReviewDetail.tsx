@@ -4,6 +4,7 @@ import StatusBadge from '../../components/StatusBadge.tsx'
 import AiSummaryCard from './AiSummaryCard.tsx'
 import ApplicationFormPanel from './ApplicationFormPanel.tsx'
 import DocumentViewer from './DocumentViewer.tsx'
+import ScoreCorrection from './ScoreCorrection.tsx'
 import ScoreSheet6 from './ScoreSheet6.tsx'
 import { editableField, fieldLabel, formatField, plainText, type FieldView } from './field-format.ts'
 import FieldCorrectionEditor, { CorrectedValue } from './FieldCorrection.tsx'
@@ -156,6 +157,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
         <section className="review__right" aria-label="판독 결과">
           <section className="panel verdict" aria-labelledby="panel-verdict">
             <div className="panel__head"><h2 id="panel-verdict"><span className="panel__step">1</span>최종 판정</h2></div>
+            {detail.score_adjustment?.points && <p className="ocr-field-caution">AI 의견은 정정 전 자동 점수 기준입니다. 아래 심사표에서 담당자 정정 점수를 확인하세요.</p>}
             <AiSummaryCard key={applicationId} applicationId={applicationId} role={role}
               documents={detail.documents} finalStatus={detail.ai.final_status} evidenceReviewRequired={detail.ai.evidence_review_required}
               recommendedAction={detail.ai.recommended_action} onJump={jumpToOriginal} />
@@ -184,12 +186,15 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
 
           {(detail.score_sheet.items?.length ?? 0) > 0 && <section className="panel" aria-labelledby="panel-score">
             <div className="panel__head"><h2 id="panel-score"><span className="panel__step">3</span>심사표<small>서식6 · 100점</small></h2></div>
-            <p className="score-summary"><strong>{detail.score_sheet.total}</strong><span>/ {detail.score_sheet.max_total}점</span></p>
+            <ScoreCorrection key={`${applicationId}-${detail.revision}`} sheet={detail.score_sheet}
+              adjustment={detail.score_adjustment} role={role} applicationId={applicationId}
+              revision={detail.revision ?? null} disabled={saving || draft.needsCheck}
+              onSaved={(rev) => { void editor.adoptOwnWrite(rev, '점수 정정을 저장했습니다.') }} />
             {tiebreak && <>
               <p className="tiebreak__label">동점자 비교 값 (우선순위 순)</p>
               <ul className="tiebreak">{tiebreak.map((part) => <li key={part}>{part}</li>)}</ul>
             </>}
-            <ScoreSheet6 sheet={detail.score_sheet} activeKey={focus?.scoreKey ?? null} onSelect={focusScore} />
+            <ScoreSheet6 sheet={detail.score_sheet} points={detail.score_adjustment?.points} activeKey={focus?.scoreKey ?? null} onSelect={focusScore} />
           </section>}
 
           <section className="panel" aria-labelledby="panel-ocr">

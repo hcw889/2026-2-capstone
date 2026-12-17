@@ -75,6 +75,7 @@ export interface OfficerRow {
   ai_status?: DocStatus | null
   ai_status_label?: string
   total_score?: number | null
+  score_adjusted?: boolean
   max_total?: number | null
   missing_count?: number
   submitted_at?: string | null
@@ -120,6 +121,12 @@ export interface ScoreItemRow {
   source_slot_key: string | null
   source_file_url: string | null
   source_file_format: string | null
+}
+
+export type ScorePoints = Record<string, number>
+export interface ScoreAdjustment {
+  points: ScorePoints | null
+  history: { role: string; at: string; reason: string; before: ScorePoints; after: ScorePoints }[]
 }
 
 export interface ScoreSheetData {
@@ -265,6 +272,7 @@ export interface ReviewDetailData {
     stored_reasons?: ApplicationReason[]
   }
   score_sheet: ScoreSheetData
+  score_adjustment?: ScoreAdjustment | null
   documents: OfficerDocument[]
   forms: OfficerForm[]
   /** 신청서 입력 내용(B2). 이 칸이 없는 옛 응답에서는 빠질 수 있다. */
@@ -418,6 +426,15 @@ export const postFieldCorrection = (
     signal: AbortSignal.timeout(15000),
   })
 }
+export function postScoreCorrection(id: number, role: RoleKey, expectedRevision: number, points: ScorePoints | null, reason: string) {
+  if (isOfficerMockActive()) return Promise.reject(new Error('미리보기에서는 점수를 저장할 수 없습니다.'))
+  requireReviewRevision(expectedRevision)
+  return json<{ revision: number }>(`/api/officer/applications/${id}/score-correction`, {
+    method: 'POST', body: JSON.stringify({ role, expected_revision: expectedRevision, points, reason }),
+    signal: AbortSignal.timeout(15000),
+  })
+}
+
 export const postBulkDecision = (ids: number[], decision: DecisionKey, memo: string, role: RoleKey, expectedRevisions: Record<number, number | null | undefined>): Promise<{ processed: number }> => {
   if (isOfficerMockActive()) return Promise.resolve(mockBulkDecision(ids, decision, memo, role))
   requireReviewRevisions(ids, expectedRevisions)

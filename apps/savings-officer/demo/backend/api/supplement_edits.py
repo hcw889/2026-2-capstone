@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from .. import ocr_gate, upload_journal
+from .. import ocr_gate, officer_scores, upload_journal
 from ..document_version import document_version
 from ..forms import coords
 from ..models import Application, Document
@@ -148,6 +148,7 @@ def save_edits(session, app, current, patch, replacements):
             raise HTTPException(400, issue["message"])
     values = review.rejudged_values(app)
     record["rejudged"] = _summary(values["final_status"], values["total_score"])
-    update_review(session, app.id, current.revision, **values, supplement_targets_json=[record],
+    update_review(session, app.id, current.revision, **values, **officer_scores.on_rejudge(current),
+                  supplement_targets_json=[record],
                   supplement_submitted_at=datetime.now())
     session.commit()

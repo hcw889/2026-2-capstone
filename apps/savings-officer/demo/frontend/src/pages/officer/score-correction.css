@@ -1,0 +1,23 @@
+.score-fix .score-summary { flex-wrap: wrap; align-items: center; }
+.score-fix__edit {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; cursor: pointer;
+  background: white; border: 1px solid var(--ui-color-border); border-radius: 8px; color: var(--ui-color-primary);
+}
+.score-fix__edit:hover { background: #eef5ff; }
+.score-fix__edit:disabled { cursor: default; opacity: .55; }
+.score-fix details, .score-fix fieldset { margin: 0 0 14px; font-size: 14px; }
+.score-fix summary { cursor: pointer; color: var(--ui-color-primary); }
+.score-fix fieldset { display: grid; min-width: 0; gap: 12px; padding: 14px; border: 1px solid var(--ui-color-border); border-radius: 8px; }
+.score-fix legend, .score-fix output { color: var(--ui-color-primary); font-weight: 700; }
+.score-fix label { display: grid; gap: 5px; }
+.score-fix select, .score-fix textarea {
+  font: inherit; padding: 8px; background: white; color: inherit; width: 100%; min-width: 0;
+  border: 1px solid var(--ui-color-border); border-radius: 6px; box-sizing: border-box;
+}
+.score-fix textarea { resize: vertical; }
+.score-fix p { margin: 0; }
+.score-fix [role="alert"] { color: #a21c24; }
+.score-fix__buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.score-fix__buttons :first-child { margin-right: auto; }
+.score-fix__entry { padding: 10px 0; border-bottom: 1px solid var(--ui-color-border); overflow-wrap: anywhere; }
+.score-fix__entry time { color: var(--ui-color-text-muted); }
