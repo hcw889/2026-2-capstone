@@ -69,7 +69,7 @@ _CODE_CATEGORY: dict[str, str] = {
         "PAYMENT_COMPONENT_HEADER_INCOMPLETE", "NHIS_PAYMENT_PAGING_UNCERTAIN", "PAYMENT_PAGING_UNCERTAIN",
         "ADMIN_CONSENT_IDENTITY_UNREADABLE", "ADMIN_CONSENT_IDENTITY_UNCERTAIN",
         "ADMIN_CONSENT_MARK_UNREADABLE", "ADMIN_CONSENT_MARK_UNCERTAIN", "ADMIN_CONSENT_SIGNATURE_UNREADABLE",
-        "WORK_HISTORY_UNREADABLE",
+        "WORK_HISTORY_UNREADABLE", "NHIS_PAYMENT_TABLE_UNCERTAIN",
     ), "ocr"),
     **dict.fromkeys(("RESIDENT_APPLICANT_UNREADABLE", "NHIS_SUBSCRIBER_IDENTITY_REVIEW",
                      "IDENTITY_UNCERTAIN"), "identity"),
@@ -95,6 +95,7 @@ TITLES: dict[str, str] = {
     "DECLARED_DATE_UNCERTAIN": "입력한 발급일과 판독 발급일이 다름(판독 불확실)",
     "IDENTITY_MISMATCH": "서류 명의가 신청자와 다름",
     "IDENTITY_UNCERTAIN": "서류 명의 판독 불확실",
+    "NHIS_PAYMENT_TABLE_UNCERTAIN": "납부 내역 검증 보류",
     "LOW_IMAGE_QUALITY": "화질이 낮음",
     "RECEIPT_MANUAL_REVIEW": "결제영수증 담당자 원본 확인 대상",
     "MANUAL_DOCUMENT_REVIEW": "담당자 원본 확인 대상",
@@ -147,7 +148,9 @@ def describe(code: str, extracted: Mapping[str, Any] | None = None) -> dict[str,
     if code in TITLES:
         out["title"] = TITLES[code]
     if code == "RESIDENT_ABSTRACT_MANUAL_REVIEW":
-        out["explanation"] = RESIDENT_HOLD_EXPLANATION
+        out["explanation"] = ("스캔 초본의 판독값과 원본 화면을 자동으로 대조하지 못했습니다. "
+                              "아래 항목을 원본에서 확인해 주세요."
+                              if "SCAN_UNVERIFIED" in address_uncertain_codes(extracted) else RESIDENT_HOLD_EXPLANATION)
         out["details"] = list(RESIDENT_HOLD_DETAILS)
     if code == "LOW_OCR_CONFIDENCE" and extracted and only_payment_amounts_failed(extracted):
         out["title"] = "건강보험료 금액 검증 보류"

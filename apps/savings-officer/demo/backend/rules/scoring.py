@@ -384,11 +384,17 @@ def score_income(facts: ScoringFacts) -> IncomeScoreResult:
                if over and "혼합" in row else "소득 요건은 직장·지역 두 상한 비교로 확정했습니다.")
         )
     percent, base_100, note = income_percent(size, premium, reference)
-    score, band = next((score, band) for lower, score, band in INCOME_BANDS if percent >= lower)
+    # Compare the original integer premiums, avoiding float drift at an exact boundary.
+    score, band = next((score, band) for lower, score, band in INCOME_BANDS
+                       if premium * int(INCOME_LIMIT_PERCENT) >= int(lower) * row[reference])
+    shown = round(percent, 1)
+    if any(percent < lower <= shown for lower, _, _ in INCOME_BANDS):
+        # Keep the displayed value and sort order on the correct side of the cutoff.
+        shown = round(percent, 6)
     membership = f"{category}가입자" if category else "가입구분 미확정"
     basis = (
         f"{size}인 가구 {membership}, 고지금액 평균 {premium:,}원 · {decision} · "
-        f"100% 기준 {base_100:,}원으로 점수 환산 {percent:.1f}% → {band}"
+        f"100% 기준 {base_100:,}원으로 점수 환산 {shown}% → {band}"
     )
     evidence = []
     for key, label in (("A", "사업장관리번호"), ("B", "사업장명칭")):
@@ -408,7 +414,7 @@ def score_income(facts: ScoringFacts) -> IncomeScoreResult:
     if note:
         notes.append(note)
     item = ScoreItem("income", "중위소득(가구소득)", score, 40, band, basis, source)
-    return IncomeScoreResult(item, round(percent, 1), over, notes, "OVER_LIMIT" if over else "MET", [reason])
+    return IncomeScoreResult(item, shown, over, notes, "OVER_LIMIT" if over else "MET", [reason])
 
 
 def score_residence(facts: ScoringFacts, basis_date: date) -> ScoreItem:
@@ -420,7 +426,7 @@ def score_residence(facts: ScoringFacts, basis_date: date) -> ScoreItem:
             origin=(source.origin + " · 과거 주소 미포함 의심(주소 이력 1건), 거주기간 담당자 확인 필요").strip(" ·"),
         )
     start = facts.transfer_in_date
-    if start is None or start > basis_date:
+    if start is None or start > basis_date or (facts.birth_date and start < facts.birth_date):
         return _missing("residence", "도 거주기간", 25, "전북특별자치도 최종 전입일", source)
 
     years, months = elapsed_years_months(start, basis_date)
@@ -441,16 +447,20 @@ def score_residence(facts: ScoringFacts, basis_date: date) -> ScoreItem:
     )
 
 
+def work_band_index(start: date, basis_date: date) -> int:
+    years, _ = elapsed_years_months(start, basis_date)
+    return min(years, len(WORK_BANDS) - 1)
+
+
 def score_work(facts: ScoringFacts, basis_date: date) -> ScoreItem:
     """3. 근로기간 (25점). 현직장 취업일 → 공고일 역산."""
     source = facts.source("work")
     start = facts.employment_date
-    if start is None or start > basis_date:
+    if start is None or start > basis_date or (facts.birth_date and start < facts.birth_date):
         return _missing("work", "근로기간(현 직장)", 25, "현 직장 취업일", source)
 
     years, months = elapsed_years_months(start, basis_date)
-    index = min(years, len(WORK_BANDS) - 1)
-    score, band = WORK_BANDS[index]
+    score, band = WORK_BANDS[work_band_index(start, basis_date)]
     return ScoreItem(
         key="work",
         label="근로기간(현 직장)",
@@ -537,10 +547,12 @@ def tiebreak_key(
     ('25년 순서와 다르므로 그대로 옮겨 쓰면 안 된다.)
     """
     residence_days = (
-        (basis_date - facts.transfer_in_date).days if facts.transfer_in_date else 0
+        max(0, (basis_date - facts.transfer_in_date).days)
+        if facts.transfer_in_date and (not facts.birth_date or facts.transfer_in_date >= facts.birth_date) else 0
     )
     work_days = (
-        (basis_date - facts.employment_date).days if facts.employment_date else 0
+        max(0, (basis_date - facts.employment_date).days)
+        if facts.employment_date and (not facts.birth_date or facts.employment_date >= facts.birth_date) else 0
     )
     # 연령이 낮을수록 유리 = 생년월일이 늦을수록 유리.
     birth_ordinal = facts.birth_date.toordinal() if facts.birth_date else 0

@@ -680,10 +680,10 @@ def _from_resident(ex, pages, ra, v2types, final_type: DocType | None = None, *,
         tier=NAME,
         classification_confidence=ex.type_confidence,
         classification_evidence=ex.classification_evidence,
-    ), "\n".join(r.text for _, r in pages))
+    ), "\n".join(r.text for _, r in pages), ex.history[-1].address_text if ex.history else "")
 
 
-def _business_resident_marks(result: OcrResult, text: str) -> OcrResult:
+def _business_resident_marks(result: OcrResult, text: str, current_address: str = "") -> OcrResult:
     """사업별 초본 표시 (공통 _from_resident 밖). youth: 없음 (열람용 표시 정책은 두배적금 전용, 11-18 S3)."""
     del text
     return result

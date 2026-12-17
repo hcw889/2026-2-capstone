@@ -85,6 +85,7 @@ CODE_PAYMENT_COMPONENT_HEADER_INCOMPLETE = "PAYMENT_COMPONENT_HEADER_INCOMPLETE"
 #: Findings shown on the officer screen only; applicant responses drop them (11-18 열람용).
 OFFICER_ONLY_CODES = frozenset({CODE_VIEW_ONLY_DOCUMENT})
 CODE_PAYMENT_PAGING_UNCERTAIN = "NHIS_PAYMENT_PAGING_UNCERTAIN"
+CODE_PAYMENT_TABLE_UNCERTAIN = "NHIS_PAYMENT_TABLE_UNCERTAIN"
 CODE_IMAGE_RESOLUTION_TOO_LOW = "IMAGE_RESOLUTION_TOO_LOW"
 CODE_MISSING_ADDRESS_DATES = "MISSING_ADDRESS_DATES"
 CODE_DAILY_RECORDS_PARTIALLY_SELECTED = "DAILY_RECORDS_PARTIALLY_SELECTED"
@@ -107,6 +108,7 @@ QUALITY_REVIEW_GUIDANCE = "재업로드 없이 이대로 제출할 수 있습니
 #: "무엇이 잘못됐는지"만 말하면 신청자는 또 전화한다. 해결 방법이 같이 있어야 한다.
 HOW_TO_FIX: dict[str, str] = {
     CODE_PAYMENT_PAGING_UNCERTAIN: "현재 서류는 담당자가 원본과 전체 쪽수를 확인합니다.",
+    CODE_PAYMENT_TABLE_UNCERTAIN: "담당자가 원본의 조회기간과 월별 금액, 합계 및 발급 정보를 확인합니다.",
     CODE_DAILY_RECORDS_PARTIALLY_SELECTED: "전체 이력을 선택해 다시 발급받아 올려 주세요",
     CODE_IMAGE_RESOLUTION_TOO_LOW: "선명한 원본(원본 PDF 또는 고해상도 스캔)으로 다시 올려 주세요",
     CODE_MISSING_ADDRESS_DATES: "정부24에서 초본을 발급할 때 주소 변동 사항의 발생일·신고일이 표시되도록 선택해 다시 발급받아 주세요",
@@ -178,6 +180,7 @@ def _has_final_consonant(value: str) -> bool:
 #: 화면캡처는 오탐 시 신청자가 억울해지므로 자동 반려하지 않는다.
 REVIEW_ONLY_CODES = {
     CODE_PAYMENT_PAGING_UNCERTAIN,
+    CODE_PAYMENT_TABLE_UNCERTAIN,
     "LOW_OCR_CONFIDENCE",
     "NHIS_HISTORY_PERIOD_UNREADABLE",
     CODE_RESIDENT_APPLICANT_UNREADABLE,
@@ -1138,6 +1141,7 @@ def _check_payment_paging(ocr: OcrResult, req: DocRequirement) -> list[CheckFind
     raw = ocr.fields.get(payment_paging.FIELD)
     if raw is None:
         return []  # Historical rows without new evidence cannot prove an omission.
+    folios_confirmed = False
     try:
         data = json.loads(raw)
         state = payment_paging.assess(data)
@@ -1148,11 +1152,15 @@ def _check_payment_paging(ocr: OcrResult, req: DocRequirement) -> list[CheckFind
         if state == "INCOMPLETE" and file_count_valid and data["expected_total"] > ocr.page_count:
             return [_finding(CODE_PAGES_INCOMPLETE,
                 "납부확인서에 표시된 전체 쪽수보다 받은 쪽이 적습니다. 빠진 쪽까지 모두 올려 주세요.", req)]
+        folios_confirmed = file_count_valid and state in {"COMPLETE", "NOT_REQUIRED"}
         table = json.loads(ocr.fields.get(payment_completeness.FIELD, "null"))
         complete = (payment_paging.fallback_allowed(data, ocr.page_count) and
                     payment_completeness.confirmed(table, ocr.fields, ocr.issue_date, req.premium_months))
     except (TypeError, ValueError):
         complete = False
+    if not complete and folios_confirmed:
+        return [_finding(CODE_PAYMENT_TABLE_UNCERTAIN,
+            "납부확인서의 조회기간·월별 금액·합계 또는 발급 정보를 검증하지 못했습니다. 담당자가 원본을 확인합니다.", req)]
     if not complete:
         return [_finding(CODE_PAYMENT_PAGING_UNCERTAIN,
             "납부확인서의 쪽수 표시 또는 조회기간·월별 표·발급 정보를 확실히 확인하지 못했습니다. "

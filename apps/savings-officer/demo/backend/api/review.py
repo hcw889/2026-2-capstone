@@ -60,7 +60,7 @@ from ..rules.programs import DOUBLE_SAVINGS, JOB_PACKAGE, ProgramConfig, get_pro
 from ..rules.self_check import item_numbers
 from ..forms import coords as form_coords
 from ..rules.required_docs import DocRequirement, WorkCategory, upload_slots
-from ..rules.scoring import ScoreSheet, score_application
+from ..rules.scoring import ScoreSheet, score_application, work_band_index
 from ..rules.subsidy import get_limit
 from .common import (
     applicant_findings,
@@ -180,6 +180,12 @@ def _blockers(app: Application) -> list[dict[str, Any]]:
 
     required_fields = list(program.required_form_fields)
     if program.code == DOUBLE_SAVINGS:
+        birth = parse_ymd((app.identity_json or {}).get("birth"))
+        for key, label in (("transferIn", "전북 연속 거주 시작일"), ("employedAt", "취업일")):
+            day = parse_ymd(form1.get(key))
+            if birth and day and day < birth:
+                items.append({"kind": "form", "target": key, "label": label, "goto": "form1",
+                              "message": f"{label}은 생년월일보다 빠를 수 없습니다."})
         required_fields.extend([
             ("email", "이메일"), ("savingPurpose", "저축목적"), ("priorJoined", "이전 참여 여부"),
             ("gender", "성별"), ("householdType", "가구 특성"), ("workType", "근로유형"),
@@ -534,6 +540,39 @@ def rejudge_submitted(application_id: int) -> None:
         session.commit()
 
 
+def _period_reviews(sheet, facts, work, basis):
+    """Compare scoring bands only. Insurance enrollment and hiring need not coincide."""
+
+    def warning(code, message, kind):
+        return {"stage": "stage2_eligibility", "severity": "NEEDS_REVIEW",
+                "code": code, "message": message, "doc_type": str(kind) if kind else None}
+
+    for item in sheet.items:
+        if item.key == "residence" and item.incomplete:
+            yield warning("RESIDENCE_PERIOD_UNCONFIRMED",
+                          "공고일 기준 전북 거주기간을 계산할 수 없습니다. 초본의 전북 연속 거주 시작일을 확인하세요.",
+                          DocType.RESIDENT_ABSTRACT)
+        if item.key != "work":
+            continue
+        if item.incomplete:
+            yield warning("EMPLOYMENT_PERIOD_UNCONFIRMED",
+                          "공고일 기준 근로기간을 계산할 수 없습니다. 현 직장 취업일을 확인하세요.",
+                          item.source.doc_type)
+            continue
+        dates = {parse_ymd(value) for doc in work.evidence
+                 if doc["status"] == "MET" and doc["doc_type"] == str(DocType.INSURANCE_4)
+                 for value in doc.get("acquired_dates", [])}
+        if not dates or work.status != "MET":
+            continue
+
+        if all(work_band_index(facts.employment_date, basis) != work_band_index(day, basis)
+               for day in dates if day):
+            message = ("신청서 취업일과 4대보험 자격취득일의 근로기간 점수 구간이 다릅니다. "
+                       "현 직장 입사일과 자격취득일을 대조하세요.")
+            item.basis += " · 신청서 기준 잠정 점수 · " + message
+            yield warning("EMPLOYMENT_BAND_MISMATCH", message, DocType.INSURANCE_4)
+
+
 def _run_review(app: Application) -> Review:
     """엔진 파이프라인 + 심사표 채점을 한 번에 돌리고 `Review` 행을 만든다."""
     program = get_program(app.program_code)
@@ -563,11 +602,12 @@ def _run_review(app: Application) -> Review:
     # 점수제 사업만 채점한다. 취업패키지는 **선착순**이라 심사표 자체가 없고,
     # 억지로 0점짜리 심사표를 만들면 담당자 목록에서 최하위로 줄을 서게 된다.
     facts = build_facts(form1, rows, criteria.get("nhis_payment_months"))
+    announcement = datetime.fromisoformat(criteria["announcement_date"]).date()
     sheet: ScoreSheet | None = None
     if program.selection == "scored":
         sheet = score_application(
             facts,
-            announcement_date=datetime.fromisoformat(criteria["announcement_date"]).date(),
+            announcement_date=announcement,
             age_basis_date=program.age_basis_date,
         )
 
@@ -643,7 +683,7 @@ def _run_review(app: Application) -> Review:
             "message": age.basis,
             "doc_type": None,
         })
-    work = assess_work(program, datetime.fromisoformat(criteria["announcement_date"]).date(),
+    work = assess_work(program, announcement,
                        (app.doc_context_json or {}).get("work_category"), rows, app.identity_json)
     if program.has_work_requirement:
         payload["work_continuity"] = work.as_dict()
@@ -652,7 +692,16 @@ def _run_review(app: Application) -> Review:
                 "stage": "stage2_eligibility", "code": work.reason_code,
                 "detail_codes": work.detail_codes, "message": work.basis, "doc_type": None,
             })
+    period_reviews = list(_period_reviews(sheet, facts, work, announcement)) if sheet else []
+    # An unreadable scan already has its own, more precise document warning.
+    scan_on_hold = any(row.get("doc_type") == DocType.RESIDENT_ABSTRACT and
+                       row.get("status") == "NEEDS_REVIEW" and
+                       (row.get("fields") or {}).get("주소이력불확실사유") for row in rows)
+    payload.setdefault("reasons", []).extend(
+        r for r in period_reviews if not (scan_on_hold and r["code"] == "RESIDENCE_PERIOD_UNCONFIRMED")
+    )
     additional_statuses = (
+        "NEEDS_REVIEW" if period_reviews else "PASS",
         "NEEDS_REVIEW" if household_needs_review else "PASS",
         "NEEDS_REVIEW" if income_needs_review else "PASS",
         age.status,
@@ -688,12 +737,18 @@ def _run_review(app: Application) -> Review:
     if supplement["allowed"] and supplement.get("trigger") != TRIGGER_OFFICER and final_status != "PASS":
         supplement_deadline = datetime.now() + timedelta(days=supplement["days"] or 0)
 
+    score = sheet.as_dict() if sheet else {}
+    if sheet and any(r.get("code") == "REGION_UNCONFIRMED" for r in payload["reasons"]):
+        score["region_pending"] = True
+    if sheet and (period_reviews or score.get("region_pending")):
+        score["ranking_pending"] = True
+
     return Review(
         application_id=app.id or 0,
         final_status=final_status,
         stage1_status=result.stage1.status.value,
         stage2_status=stage2_status,
-        score_json=mask_data(sheet.as_dict()) if sheet else {},
+        score_json=mask_data(score),
         total_score=sheet.total if sheet else None,
         tiebreak_json=mask_data(sheet.tiebreak) if sheet else [],
         supplement_deadline=supplement_deadline,
@@ -766,7 +821,7 @@ def _link_overlapping_households(app: Application, current_review: Review) -> No
         return
     with get_session() as s:
         current_docs = list(s.exec(
-            select(Document).where(Document.application_id == app.id)
+            select(Document).where(Document.application_id == app.id, Document.slot_key != UNASSIGNED_SLOT)
         ).all())
         facts = [document_fact(d) for d in current_docs]
         if missing_household_source(facts):
@@ -792,7 +847,7 @@ def _link_overlapping_households(app: Application, current_review: Review) -> No
             return
         candidate_ids = [candidate.id for candidate in candidates if candidate.id is not None]
         docs = list(s.exec(
-            select(Document).where(Document.application_id.in_(candidate_ids))
+            select(Document).where(Document.application_id.in_(candidate_ids), Document.slot_key != UNASSIGNED_SLOT)
         ).all())
         docs_by_app: dict[int, list[Any]] = {}
         for document in docs:

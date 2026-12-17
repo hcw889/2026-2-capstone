@@ -1086,6 +1086,7 @@ export default function PdfFormsWorkspace({
   const periodDateError = (value: Form1Value['transferIn']) => {
     if (!value.y || !value.m || !value.d) return ''
     if (!isCompleteYMD(value)) return '실제 달력에 있는 날짜를 입력해 주세요.'
+    if (isCompleteYMD(form1.birth) && isoDate(value) < isoDate(form1.birth)) return '생년월일보다 빠른 날짜는 입력할 수 없습니다.'
     if (isoDate(value) > calendarToday) return '오늘 이후 날짜는 입력할 수 없습니다.'
     return ''
   }
@@ -1194,8 +1195,11 @@ export default function PdfFormsWorkspace({
           <h3 className="pdf-forms__extra-title">기간 산정에 쓰는 날짜</h3>
           <div className="pdf-forms__extra-fields">
             <div className="field">
-              <span className="field__label">전북 최종 전입일</span>
-              <CalendarDateInput value={isoDate(form1.transferIn)} max={calendarToday} onChange={(value) => onForm1({ ...form1, transferIn: fromISO(value) })} label="전북 최종 전입일" disabled={saving || continuing} invalid={!!transferInError} describedBy={transferInError ? 'form1-transfer-in-error' : undefined} />
+              <span className="field__label">전북 연속 거주 시작일</span>
+              <CalendarDateInput value={isoDate(form1.transferIn)} max={calendarToday} onChange={(value) => onForm1({ ...form1, transferIn: fromISO(value) })} label="전북 연속 거주 시작일" disabled={saving || continuing} invalid={!!transferInError} describedBy={transferInError ? 'form1-transfer-in-hint form1-transfer-in-error' : 'form1-transfer-in-hint'} />
+              <span className="field__hint" id="form1-transfer-in-hint">
+                전북 안에서 이사했다면 전북에 처음 전입한 날을, 다른 시도로 전출했다 돌아왔다면 전북에 마지막으로 다시 전입한 날을 입력해 주세요.
+              </span>
               {transferInError && <span className="field__error" id="form1-transfer-in-error">{transferInError}</span>}
             </div>
             <div className="field">

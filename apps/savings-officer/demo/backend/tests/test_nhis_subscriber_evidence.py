@@ -138,3 +138,12 @@ def test_legacy_table_with_wrong_sum_keeps_income_on_hold_without_identity_warni
     result = check_document(requirement(), ocr, identity=Identity("가상시험", date(1999, 1, 1)))
     assert result.status == "NEEDS_REVIEW" and "LOW_OCR_CONFIDENCE" in result.codes
     assert not any(code.startswith("NHIS_SUBSCRIBER") for code in result.codes)
+
+
+@pytest.mark.parametrize("raw", ["", "1999-01-01?", None])
+def test_matching_name_cannot_clear_missing_or_malformed_birth(raw):
+    from demo.backend.rules.identity import nhis_subscriber_assessment
+    fields = {"성명": "가상시험", "생년월일": raw}
+    result = nhis_subscriber_assessment(
+        Identity("가상시험", date(1999, 1, 1)), str(DocType.NHIS_PAYMENT), fields, [])
+    assert result[:2] == ("NHIS_SUBSCRIBER_UNVERIFIED", "NEEDS_REVIEW")

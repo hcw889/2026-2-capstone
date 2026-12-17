@@ -595,7 +595,7 @@ def test_no_raster_payment_retry_without_both_proofs(proof, tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("defect", [
-    "none", "two_missing", "nonzero", "conflict", "weak_cell", "weak_crop", "crop_letter",
+    "none", "two_missing", "nonzero", "conflict", "weak_cell", "weak_crop", "padded_zero", "crop_letter",
     "crop_nonzero", "crop_error", "different_name", "missing_row", "month_label", "changed_care",
     "low_amount_guard", "wrong_period", "extra_failure", "header", "strong_digit", "weak_digit",
 ])
@@ -660,8 +660,13 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
         words[index+1].text = "9"
         words[index+1].confidence = .95 if defect == "strong_digit" else .3
 
+    crops = []
+
     def crop(page, box):
         assert page.number == 0 and not box.is_empty
+        crops.append(box)
+        if defect == "padded_zero":
+            return ("0", .7) if len(crops) == 1 else ("0", .99)
         if defect == "crop_error":
             raise ValueError
         return {"weak_crop": ("0", .7), "crop_letter": ("O", .99),
@@ -674,6 +679,47 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
     monkeypatch.setattr(render_match, "_read_clip", crop)
     monkeypatch.setattr(payment_completeness, "confirmed", lambda *args: True)
     checked = render_match.retry_raster_nhis(first, path, original)
-    assert checked is (result if defect == "none" else first)
+    recovered = defect in {"none", "padded_zero"}
+    assert checked is (result if recovered else first)
     assert len(json.loads(first.fields["월별고지금액"])) < 12
-    assert ("0원" in checked.quality_note) is (defect == "none")
+    assert ("0원" in checked.quality_note) is recovered
+    if defect == "padded_zero":
+        assert len(crops) == 2 and crops[1].contains(crops[0])
+    if defect in ("crop_letter", "crop_nonzero"):
+        assert len(crops) == 1
+
+
+@pytest.mark.parametrize("marker", [None, "1/1"])
+@pytest.mark.parametrize("change", ["diagnostics", "identity", "month", "proof", "folio", "weak", "text_edit"])
+def test_payment_match_ignores_only_verified_diagnostics(marker, change):
+    from copy import deepcopy
+    import json
+    from demo.backend.tests.test_payment_paging import pages, assess
+    from engine_v2.extractors import payment_paging, payment_completeness
+
+    text, _ = assess(pages(marker, text=True))
+    visible = deepcopy(text)
+    visible.fields["숫자형식교정"] = json.dumps([{"row": "3월", "column": 5, "categories": ["digit_lookalike"]}])
+    paging = json.loads(visible.fields[payment_paging.FIELD])
+    if marker:
+        paging["marker_confidences"] = [.99]
+    if change == "identity":
+        visible.fields["성명"] = "가상다름"
+    if change == "month":
+        rows = json.loads(visible.fields["월별납부내역"])
+        rows[2]["고지"]["건강"] = "1"
+        visible.fields["월별납부내역"] = json.dumps(rows)
+    if change == "proof":
+        proof = json.loads(visible.fields[payment_completeness.FIELD])
+        proof["arithmetic_complete"] = False
+        visible.fields[payment_completeness.FIELD] = json.dumps(proof)
+    if change == "folio":
+        paging["markers"] = [[1, 2]]
+    if change == "weak":
+        paging["marker_confidences"] = [.4]
+    if change == "text_edit":
+        text.fields["숫자형식교정"] = "unverified"
+    visible.fields[payment_paging.FIELD] = json.dumps(paging)
+    before = deepcopy(visible.fields)
+    assert render_match._same_form_fields(text, visible) is (change == "diagnostics")
+    assert visible.fields == before

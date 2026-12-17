@@ -9,7 +9,7 @@ export function ocrFieldCaution(reason: string | null | undefined, confidence?: 
   if (/(?:^|[\s/])TEXT_SHOWN_UNCHECKED(?::|$)/.test(reason ?? '')) {
     return '추출한 글자가 원본 화면에 보이는지 확인하지 못했습니다. 추출값은 미확인 보조값이며 원본 대조가 필요합니다.'
   }
-  if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0.85) {
+  if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0.85 || confidence > 1) {
     return '판독이 불확실합니다. 추출값은 미확인 보조값이며 원본에서 직접 확인해 주세요.'
   }
   return null

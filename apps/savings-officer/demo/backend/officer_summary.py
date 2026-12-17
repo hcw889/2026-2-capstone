@@ -261,11 +261,11 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
                         "message": scrub.text(reason.get("message"))})
         add_evidence(reason.get("code"), reason.get("message"), label=_projected_title(reason))
 
-    if "income" in unverified_score_keys:
-        reason = {"code": "HISTORICAL_INCOME_SOURCE_REVIEW", "doc_type": "건강보험자격확인서",
-                  "message": "저장된 소득 심사의 판독 근거가 미확인입니다. 원본을 재확인해야 합니다."}
+    if "income" in unverified_score_keys and "HISTORICAL_INCOME_SOURCE_REVIEW" not in evidence:
+        reason = {"code": "HISTORICAL_INCOME_SOURCE_REVIEW", "doc_type": None,
+                  "message": "소득 심사의 판독 근거가 미확인입니다. 원본을 대조해 주세요."}
         reasons.append(reason)
-        add_evidence(reason["code"], reason["message"], label="저장된 소득 근거 원본 확인 필요")
+        add_evidence(reason["code"], reason["message"], label="소득 근거 원본 확인 필요")
 
     documents = []
     for doc in (detail.get("documents") or [])[:20]:
@@ -372,7 +372,9 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
             "final_status": ai.get("final_status"),
             "evidence_review_required": evidence_review_required,
             "final_status_label": (STATUS_LABELS.get(ai.get("final_status") or "", "미심사") +
-                                   (" (저장 이력 · 근거 재확인 필요)" if evidence_review_required else "")),
+                                   (" (저장 이력 · 근거 재확인 필요)" if evidence_review_required and
+                                    ai.get("final_status") in {"PASS", "FAIL"} else
+                                    " (근거 재확인 필요)" if evidence_review_required else "")),
             "document_check_status": ai.get("stage1_status"),
             "document_check_label": STATUS_LABELS.get(ai.get("stage1_status") or "", "판정 없음"),
             "eligibility_check_status": ai.get("stage2_status"),
@@ -485,6 +487,10 @@ CODE_LABELS: dict[str, str] = {
     "PAGES_INCOMPLETE": "빠진 쪽 있음",
     "PAGES_UNREADABLE": "읽을 수 없는 쪽 있음",
     "REGION_UNCONFIRMED": "전북 거주지 확인 필요",
+    "NHIS_PAYMENT_TABLE_UNCERTAIN": "납부 내역 검증 보류",
+    "RESIDENCE_PERIOD_UNCONFIRMED": "전북 연속 거주 시작일 확인 필요",
+    "EMPLOYMENT_PERIOD_UNCONFIRMED": "현 직장 취업일 확인 필요",
+    "EMPLOYMENT_BAND_MISMATCH": "취업일과 보험 자격취득일의 배점 구간 차이",
     "NOT_TARGET_REGION": "전북 거주 요건 미충족",
     "NOT_TARGET_AGE": "연령 요건 미충족",
     "AGE_OUT_OF_RANGE": "연령 요건 미충족",

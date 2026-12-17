@@ -13,7 +13,7 @@ export interface LockContext {
 }
 
 export const LOCK_REASONS = {
-  residencePeriod: "서식 아래 '전북 최종 전입일'을 넣으면 거주기간이 자동으로 표시됩니다.",
+  residencePeriod: "서식 아래 '전북 연속 거주 시작일'을 넣으면 거주기간이 자동으로 표시됩니다.",
   workPeriod: "서식 아래 '현 직장 입사일'을 넣으면 근무기간이 자동으로 표시됩니다.",
   monthlyDeposit: '월 납입액은 10만 원으로 정해져 있어 자동으로 표시됩니다.',
   householdSizeCount: "가구원 수에서 '10인 이상'을 고르면 인원 수를 입력할 수 있습니다.",

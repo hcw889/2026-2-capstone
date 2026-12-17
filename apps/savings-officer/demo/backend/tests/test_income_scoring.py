@@ -168,3 +168,9 @@ def test_existing_linear_score_estimate_and_household_reference_note_remain():
     assert result.percent == 90.0
     assert any("신청서 입력 가구원수 3명" in note for note in result.notes)
     assert any(ESTIMATE_LABEL in note and "선형 환산" in note for note in result.notes)
+
+
+def test_displayed_income_does_not_round_across_scoring_boundary():
+    result = score_income(ScoringFacts(household_size=1, monthly_premium=84871, insurance_type="직장"))
+    assert result.item.score == 40 and result.percent < 100
+    assert "100.0%" not in result.item.basis
