@@ -33,6 +33,7 @@ class ReasonCode(str, Enum):
     UNREADABLE_FILE = "UNREADABLE_FILE"                  # 파일 자체가 손상/암호화 등
 
     # --- 2단계: 자격 요건 ---
+    REGION_UNCONFIRMED = "REGION_UNCONFIRMED"
     NOT_TARGET_REGION = "NOT_TARGET_REGION"              # 전북 거주 요건 미충족
     NOT_TARGET_AGE = "NOT_TARGET_AGE"                    # 연령 요건 미충족
     INCOME_OVER_THRESHOLD = "INCOME_OVER_THRESHOLD"      # 소득분위 기준 초과

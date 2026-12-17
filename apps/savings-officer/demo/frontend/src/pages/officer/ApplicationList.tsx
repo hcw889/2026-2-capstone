@@ -231,14 +231,14 @@ export default function ApplicationList({
                     onClick={(event) => { event.stopPropagation(); onOpen(row) }}>{row.application_no}</button>
                 </td>
                 <td className="alist__name">{row.name}</td>
-                <td className="alist__region">{row.region ?? '–'}{row.town && <small>{row.town}</small>}</td>
+                <td className="alist__region">{row.region || '시군 미확인'}{row.town && <small>{row.town}</small>}</td>
                 <td className="alist__time">{formatDayTime(row.submitted_at)}</td>
                 <ScoreCell row={row} />
                 <td><StatusChip row={row} /> <SupplementChip row={row} /></td>
                 <td className="alist__more" onClick={(event) => event.stopPropagation()}>
                   {hasReasons && loadReasons && <button type="button" className="alist__toggle" aria-expanded={open}
                     aria-controls={`${uid}-reasons-${id}`} aria-label={`${row.application_no} ${rejected ? '반려' : '확인 필요'} 사유 보기`}
-                    onClick={() => toggleReasons(id)}>사유{importance > 0 && <span className="alist__toggle-count" aria-label={`확인할 서류 ${importance}건`}>{importance}</span>}<span className="alist__chevron" aria-hidden="true" /></button>}
+                    onClick={() => toggleReasons(id)}>사유{importance > 0 && <span className="alist__toggle-count" aria-label={`확인할 서류 ${importance}건`}>서류 {importance}건</span>}<span className="alist__chevron" aria-hidden="true" /></button>}
                 </td>
               </tr>
               {open && <tr className="alist__reason-row">
@@ -273,6 +273,7 @@ function Reasons({ id, row, state, onRetry, onOpen }: {
   const missing = (row.documents ?? []).filter((doc) => doc.document_id === null && doc.required)
   const general = data ? generalReasons(data.ai.reasons, documents) : []
   const rejected = row.decision === 'reject'
+  const residence = general.find(reason => reason.code === 'NOT_TARGET_REGION' || reason.code === 'REGION_UNCONFIRMED')
   return <div className="alist__reasons" id={id} role="region" aria-label={`${row.application_no} ${rejected ? '반려' : '확인 필요'} 사유`}>
     {(!state || state.status === 'loading') && <p className="alist__reasons-note" role="status">사유를 불러오는 중입니다.</p>}
     {state?.status === 'error' && <p className="alist__reasons-note" role="alert">
@@ -284,6 +285,13 @@ function Reasons({ id, row, state, onRetry, onOpen }: {
         <p>{data.decision.memo?.trim() || '담당자가 남긴 반려 사유가 없습니다.'}</p>
       </div>}
       <ul className="alist__reason-list">
+        {residence && <li>
+          <strong>{residence.title || '거주지 요건'}</strong>
+          {residence.code === 'NOT_TARGET_REGION'
+            ? <span className="alist__chip alist__chip--fail">부적합</span>
+            : <span className="alist__chip alist__chip--needs_review">확인필요</span>}
+          {residence.explanation || residence.message}
+        </li>}
         {documents.map((doc) => <li key={doc.document_id}>
           <strong>{doc.label}</strong>
           {doc.status && <span className={`alist__chip alist__chip--${AI_CHIP[doc.status].tone}`}>{AI_CHIP[doc.status].label}</span>}
@@ -294,7 +302,7 @@ function Reasons({ id, row, state, onRetry, onOpen }: {
         {missing.map((doc) => <li key={doc.slot_key}>
           <strong>{doc.label}</strong><span className="alist__chip alist__chip--fail">미제출</span>
         </li>)}
-        {general.map((reason, index) => <li key={`general-${index}`}>{reason.title && <strong>{reason.title}: </strong>}{reason.explanation || reason.message}</li>)}
+        {general.filter(reason => reason !== residence).map((reason, index) => <li key={`general-${index}`}>{reason.title && <strong>{reason.title}: </strong>}{reason.explanation || reason.message}</li>)}
       </ul>
       {!rejected && documents.length === 0 && missing.length === 0 && general.length === 0 && <p className="alist__reasons-note">저장된 사유가 없습니다. 심사 화면에서 서류를 확인해 주세요.</p>}
       <button type="button" className="alist__link" onClick={onOpen}>심사 화면 열기 →</button>
