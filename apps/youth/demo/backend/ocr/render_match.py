@@ -614,7 +614,7 @@ def _legacy_payment_match(text, path, pages):
     return result
 
 
-def _printed_zero(page, raw, clean, col, *, require_glyph):
+def _printed_zero(page, raw, clean, col, *, require_glyph, paired_care_missing):
     """Check a single cell in the unmodified PDF, never infer a zero from sums."""
     import pymupdf
     from engine_v2.pipeline.layout import squash
@@ -627,11 +627,16 @@ def _printed_zero(page, raw, clean, col, *, require_glyph):
     left = (previous.x1 + cell.x0) / 2
     right = (cell.x1 + following.x0) / 2
     if require_glyph:
-        # Several discrepancies require an explicit O/o on the original read
-        # for each one. A blank, another digit or a shifted neighbour cannot qualify.
+        # A missing care amount also suppresses the billed amount in the
+        # extractor. Accept its literal zero only when both cells are rechecked.
         hits = [w for w in raw[1:] if w.x1 > left and w.x0 < right]
-        if (len(hits) != 1 or squash(hits[0].text) not in ("O", "o")
-                or abs(hits[0].x0 - cell.x0) >= 1 or abs(hits[0].cy - cell.cy) >= .5):
+        if len(hits) != 1:
+            return False
+        hit = hits[0]
+        literal = (col == 0 and paired_care_missing and squash(hit.text) == "0"
+                   and MIN_CONFIDENCE <= hit.conf <= 1)
+        if ((not literal and squash(hit.text) not in ("O", "o"))
+                or abs(hit.x0 - cell.x0) >= 1 or abs(hit.cy - cell.cy) >= .5):
             return False
     if any(w.x0 < right and (not col or w.x1 > left) and re.search(r"[1-9]", w.text) for w in raw[1:]):
         return False
@@ -708,7 +713,7 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
                 return False
             for col, absent in enumerate(missing):
                 if months[n] in absent:
-                    checks.append((raw, clean, col))
+                    checks.append((raw, clean, col, months[n] in missing[1]))
         before, after = nonzero(raw), nonzero(clean)
         if len(before) != len(after) or any(
                 abs(w.x0 - v.x0) >= 1 or squash(w.text) != squash(v.text) for w, v in zip(before, after)):
@@ -723,8 +728,8 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
         if len(doc) != 1 or doc[0].rotation:
             return False
         page = doc[0]
-        return all(_printed_zero(page, raw, clean, col, require_glyph=multiple)
-                   for raw, clean, col in checks)
+        return all(_printed_zero(page, raw, clean, col, require_glyph=multiple, paired_care_missing=paired)
+                   for raw, clean, col, paired in checks)
 
 
 def _scan_acquisition_agrees(original, cleaned, issue_date):
