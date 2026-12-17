@@ -714,7 +714,7 @@ T3_SOURCE = (
     ('''amounts and page_charge_xs:
                     chosen = _closest_amount(amounts, page_charge_xs[0])''',
      '''amounts and page_charge_xs and total_x is not None:
-                    chosen = _closest_amount(amounts, total_x)''', 1),
+                    chosen = _amount_cell(amounts, total_x, pitch)''', 1),
     ('''amounts and page_charge_xs:
                         chosen = _closest_amount(amounts, page_charge_xs[0])''',
      '''amounts and page_charge_xs and total_x is not None:

@@ -393,7 +393,15 @@ def _reread_birth_cell(page, read, box):
         word.bbox_px = tuple(bounds)
 
 
-def _reread_cells(path, pages, kind):
+def _inset_zero(page, box):
+    """Trim horizontal table rules only after the full crop already read a literal zero."""
+    if not (4 <= box.width <= 14 and 9 <= box.height <= 18):
+        return "", 0.
+    dx, dy = min(1., box.width * .15), min(2.5, box.height * .18)
+    return _read_clip(page, box + (dx, dy, -dx, -dy))
+
+
+def _reread_cells(path, pages, kind, *, raster=False):
     """Retry small payment cells and issuer labels merged with a stamp.
 
     Coordinates only locate the crop. Never copy a value from the PDF into OCR.
@@ -415,7 +423,7 @@ def _reread_cells(path, pages, kind):
         remaining = 64
         for word in pages[0][1].words:
             text = "".join(word.text.split())
-            bounds = pymupdf.Rect(tuple(map(round, word.bbox_px)))
+            bounds = pymupdf.Rect(word.bbox_px if raster else tuple(map(round, word.bbox_px)))
             if bounds.is_empty:
                 continue
             issuer = (("국민건강" in text if payment else "세무서" in text)
@@ -424,7 +432,8 @@ def _reread_cells(path, pages, kind):
                 clip = boxes[0]
                 if (clip * scale & bounds).get_area() < .8 * (clip * scale).get_area():
                     continue
-            elif payment and (text.startswith("보수") or len(text) == 1 and word.confidence < MIN_CONFIDENCE):
+            elif payment and (text.startswith("보수") or len(text) == 1 and word.confidence < MIN_CONFIDENCE
+                              or raster and text in ("O", "o")):
                 clip = bounds / scale
             else:
                 continue
@@ -432,6 +441,12 @@ def _reread_cells(path, pages, kind):
                 return
             remaining -= 1
             value, score = _read_clip(page, clip)
+            if raster and text in ("O", "o", "0") and value.strip() == "0" and 0 <= score < MIN_CONFIDENCE:
+                value, score = _inset_zero(page, clip)
+                if value.strip() != "0":
+                    continue
+            if raster and len(text) == 1 and value != ("0" if text in ("O", "o") else text):
+                continue
             if not max(MIN_CONFIDENCE, word.confidence) <= score <= 1 or not value.strip():
                 continue
             if issuer:
@@ -448,6 +463,37 @@ def _all_pages_read(text, pages):
     return (len(pages) == text.page_count and
             all(p.page == i and p.source == PageSource.RENDER and not r.error and r.engine == "own" and r.words
                 for i, (p, r) in enumerate(pages)))
+
+
+def _embedded_payment_page(path, pages):
+    """The raw image and the visible payment table must use the same page coordinates."""
+    import pymupdf
+
+    image, read = pages[0]
+    if (image.source != PageSource.EMBEDDED or image.page != 0 or not image.image_xref
+            or read.engine != "own" or read.error or not read.words):
+        return False
+    with pymupdf.open(path) as doc:
+        if len(doc) != 1 or doc.needs_pass:
+            return False
+        page = doc[0]
+        if page.rotation or page.cropbox != page.mediabox or page.first_annot or page.first_widget:
+            return False
+        width, height = page.rect.width, page.rect.height
+        body = 0
+        for picture in page.get_image_info(xrefs=True):
+            x, y, right, bottom = picture["bbox"]
+            if picture["xref"] == image.image_xref:
+                body += 1
+                a, b, c, d, _, _ = picture["transform"]
+                if (a <= 0 or d <= 0 or b or c or max(abs(x), abs(y), abs(width-right), abs(height-bottom)) > 1
+                        or (picture["width"], picture["height"]) != image.pixel_size):
+                    return False
+            elif not (y >= height * .87 or (x >= width * .8 and bottom <= height * .12)):
+                return False
+        return body == 1 and all(kind == "fill-image" or (kind in {"fill-path", "stroke-path"}
+                                 and (box[3] <= height * .12 or box[1] >= height * .87))
+                                 for kind, box in page.get_bboxlog())
 
 
 def _nhis_print(path, kind):
@@ -591,6 +637,8 @@ def _printed_billing_zero(path, raw, clean):
                     padded.x1 >= clean[2].px[0] * 72 / localocr.RENDER_RETRY_DPI):
                 return False
             token, score = _read_clip(doc[0], padded)
+            if token.strip() == "0" and 0 <= score < MIN_CONFIDENCE:
+                token, score = _inset_zero(doc[0], box)
     return token.strip() == "0" and MIN_CONFIDENCE <= score <= 1
 
 
@@ -679,7 +727,7 @@ def retry_raster_nhis(first, path, pages):
     """Check an incomplete raster-only PDF once. Keep any unresolved discrepancy on hold."""
     kind = first.detected_doc_type
     if (kind not in (DocType.NHIS_PAYMENT, DocType.NHIS_ACQUISITION_LOSS)
-            or path.suffix.lower() != ".pdf" or len(pages) != 1 or not _all_pages_read(first, pages)
+            or path.suffix.lower() != ".pdf" or len(pages) != 1 or first.page_count != 1
             or first.is_encrypted or first.is_screen_capture or first.fallback_reason
             or first.fields.get("열람용표시") or not first.fields.get("성명") or not first.fields.get("생년월일")):
         return first
@@ -690,9 +738,10 @@ def retry_raster_nhis(first, path, pages):
         if not {"납부쪽표기자료", "납부표완전성자료"} <= first.fields.keys():
             return first
         missing_amount = {"monthly_amounts_numeric", "monthly_total_matches", "paid_total_matches"}
-        if "양식판독상태" in first.fields or failures not in ({"paid_total_matches"}, missing_amount):
+        if "양식판독상태" in first.fields or failures not in (
+                {"paid_total_matches"}, missing_amount, missing_amount - {"paid_total_matches"}):
             return first
-        if failures == missing_amount:
+        if "monthly_amounts_numeric" in failures:
             if first.fields.get("월별고지금액상태") == "불확실":
                 return first
             try:
@@ -706,6 +755,8 @@ def retry_raster_nhis(first, path, pages):
             "recent_five_years_covered", "발급일_required"}):
         return first
     try:
+        if not _all_pages_read(first, pages) and not (payment and _embedded_payment_page(path, pages)):
+            return first
         kinds = localocr._page_draw_kinds(path)
         if len(kinds) != 1 or "fill-image" not in kinds[0] or kinds[0] - {"fill-image", "fill-path", "stroke-path"}:
             return first
@@ -713,7 +764,7 @@ def retry_raster_nhis(first, path, pages):
         if not _all_pages_read(first, cleaned):
             return first
         if payment:
-            _reread_cells(path, cleaned, kind)
+            _reread_cells(path, cleaned, kind, raster=True)
         candidate = localocr.LocalOcr()._from_ocr_pages(cleaned, [cleaned[0][0]], path, "own", retry=False)
         if (not _complete(candidate) or candidate.detected_doc_type != kind
                 or (first.issue_date and first.issue_date != candidate.issue_date)

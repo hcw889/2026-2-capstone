@@ -595,7 +595,8 @@ def test_no_raster_payment_retry_without_both_proofs(proof, tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("defect", [
-    "none", "two_missing", "nonzero", "conflict", "weak_cell", "weak_crop", "padded_zero", "crop_letter",
+    "none", "embedded_zero", "paid_ok", "two_missing", "nonzero", "conflict", "weak_cell", "weak_crop",
+    "padded_zero", "crop_letter",
     "crop_nonzero", "crop_error", "different_name", "missing_row", "month_label", "changed_care",
     "low_amount_guard", "wrong_period", "extra_failure", "header", "strong_digit", "weak_digit",
 ])
@@ -630,11 +631,16 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
     if defect == "conflict":
         billed[months[1]] = "50"
     failed = "monthly_amounts_numeric, monthly_total_matches, paid_total_matches"
+    if defect == "paid_ok":
+        failed = "monthly_amounts_numeric, monthly_total_matches"
     first = replace(result, confidence=.4, fields={**fields, "판독검증실패": failed,
                                                  "월별고지금액": json.dumps(billed)})
     original, cleaned = _calendar(), _calendar()
     for page, read in (original[0], cleaned[0]):
         page.source, read.engine = PageSource.RENDER, "own"
+    if defect == "embedded_zero":
+        original[0][0].source = PageSource.EMBEDDED
+        monkeypatch.setattr(render_match, "_embedded_payment_page", lambda *_: True)
     index = next(i for i, w in enumerate(original[0][1].words) if w.text == "1월")
     words = original[0][1].words
     words[index+1].text = "o"
@@ -674,12 +680,12 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
 
     monkeypatch.setattr(localocr, "_page_draw_kinds", lambda _: [{"fill-image"}])
     monkeypatch.setattr(render_match, "_nhis_print", lambda *_: cleaned)
-    monkeypatch.setattr(render_match, "_reread_cells", lambda *_: None)
+    monkeypatch.setattr(render_match, "_reread_cells", lambda *_, **kwargs: None)
     monkeypatch.setattr(localocr.LocalOcr, "_from_ocr_pages", lambda *args, **kwargs: result)
     monkeypatch.setattr(render_match, "_read_clip", crop)
     monkeypatch.setattr(payment_completeness, "confirmed", lambda *args: True)
     checked = render_match.retry_raster_nhis(first, path, original)
-    recovered = defect in {"none", "padded_zero"}
+    recovered = defect in {"none", "padded_zero", "embedded_zero", "paid_ok"}
     assert checked is (result if recovered else first)
     assert len(json.loads(first.fields["월별고지금액"])) < 12
     assert ("0원" in checked.quality_note) is recovered
@@ -723,3 +729,56 @@ def test_payment_match_ignores_only_verified_diagnostics(marker, change):
     before = deepcopy(visible.fields)
     assert render_match._same_form_fields(text, visible) is (change == "diagnostics")
     assert visible.fields == before
+
+
+@pytest.mark.parametrize("change", ["none", "shifted", "overlay", "rotated", "text", "different_image"])
+def test_only_aligned_embedded_payment_page_can_retry(tmp_path, change):
+    import pymupdf
+    from engine_v2.pipeline.preprocess import preprocess
+
+    path = tmp_path / "synthetic.pdf"
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=200, height=300)
+        pixels = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 400, 600), False)
+        pixels.clear_with(220)
+        page.insert_image(page.rect + (3, 0, 3, 0) if change == "shifted" else page.rect, pixmap=pixels)
+        if change == "overlay":
+            page.draw_rect((30, 90, 90, 110), fill=(1, 1, 1))
+        if change == "rotated":
+            page.set_rotation(180)
+        if change == "text":
+            page.insert_text((50, 99), "0")
+        pdf.save(path)
+    image = preprocess(path)[0]
+    assert image.source == PageSource.EMBEDDED
+    if change == "different_image":
+        image.image_xref += 100
+    pages = [(image, SimpleNamespace(engine="own", error=None, words=[1]))]
+    assert render_match._embedded_payment_page(path, pages) is (change == "none")
+
+
+@pytest.mark.parametrize("first, second, expected", [
+    ("0", "0", "0"), ("0", "8", "o"), ("O", "0", "o"), ("", "0", "o"), ("6", "0", "o"),
+])
+def test_raster_inset_only_rechecks_weak_literal_zero(tmp_path, monkeypatch, first, second, expected):
+    import pymupdf
+
+    path = tmp_path / "synthetic.pdf"
+    with pymupdf.open() as pdf:
+        pdf.new_page()
+        pdf.save(path)
+    word = SimpleNamespace(text="o", confidence=.6, bbox_px=(100, 100, 134, 150))
+    clips = []
+
+    def read(page, box):
+        clips.append(box)
+        return (first, .65) if len(clips) == 1 else (second, .98)
+
+    monkeypatch.setattr(render_match, "_read_clip", read)
+    pages = [(None, SimpleNamespace(words=[word]))]
+    render_match._reread_cells(path, pages, render_match.DocType.NHIS_PAYMENT, raster=True)
+    assert word.text == expected
+    if first == "0":
+        assert len(clips) == 2 and clips[0].contains(clips[1])
+    else:
+        assert len(clips) == 1

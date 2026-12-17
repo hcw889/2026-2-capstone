@@ -165,6 +165,29 @@ def _closest_amount(amounts, x):
     return min(amounts, key=lambda item: abs((item[0].x0 + item[0].x1) / 2 - x)) if amounts else None
 
 
+def _amount_cell(amounts, x, pitch):
+    """A missing health token must not shift the neighbouring care amount into its place."""
+    if pitch is None:
+        return _closest_amount(amounts, x)
+    candidates = [item for item in amounts if abs((item[0].x0 + item[0].x1) / 2 - x) < pitch / 2]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _paid_grand_total(lines, paid_x, pitch):
+    """On split calendars the paid subtotal includes health, care and any outside-income columns."""
+    grand = [line for line in lines if squash(line_text(line)).startswith("납부총액")]
+    if not grand:
+        return True
+    sums = [line for line in lines if squash(line_text(line)).startswith("합계")]
+    if len(grand) != 1 or len(sums) != 1:
+        return False
+    printed = _money_words(grand[0])
+    paid = [item for item in _money_words(sums[0]) if (item[0].x0 + item[0].x1) / 2 > paid_x - pitch / 2]
+    return (len(printed) == 1 and len(paid) in (2, 4)
+            and all(HEADER_CONFIDENCE <= word.conf <= 1 for word, _ in printed + paid)
+            and sum(v for _, v in paid) == printed[0][1])
+
+
 #: Printed label of one combined health+care column; such forms keep the group-header path.
 EXPLICIT_COMBINED = "건강보험료및장기요양보험료합계"
 #: Months whose 고지금액 decide the income check (same months as ``_average``).
@@ -453,6 +476,15 @@ def _extract_monthly_detail(pages):
         header_indices = _month_header(lines)
         if not header_indices:
             continue
+        pitch = None
+        if grouped and separate_components and len(pages) == 1 and page_paid_xs:
+            # The centre of 납부금액 is between columns, not the paid health column.
+            gap = care_xs[0] - page_health_xs[0]
+            paid_health = sorted({x for x in health_xs if x > care_xs[0]})
+            if (gap > 0 and len(paid_health) == 1 and
+                    any(abs(x - paid_health[0] - gap) < gap * .25 for x in care_xs)):
+                pitch = gap
+                page_paid_xs = paid_health
         table_start = max(header_indices)
         for line in lines[table_start + 1 :]:
             text = line_text(line)
@@ -462,12 +494,13 @@ def _extract_monthly_detail(pages):
             if "연말정산" in flat_line:
                 settlement_amounts = _money_words(line)
                 if settlement_amounts and page_charge_xs:
-                    settlement_charge = _closest_amount(settlement_amounts, page_charge_xs[0])
+                    settlement_x = page_health_xs[0] if pitch is not None else page_charge_xs[0]
+                    settlement_charge = _amount_cell(settlement_amounts, settlement_x, pitch)
                     if settlement_charge:
                         settlement_billed += settlement_charge[1]
                         has_settlement_billed = True
                 if len(settlement_amounts) > 1 and page_paid_xs:
-                    settlement_payment = _closest_amount(settlement_amounts, page_paid_xs[0])
+                    settlement_payment = _amount_cell(settlement_amounts, page_paid_xs[0], pitch)
                     if settlement_payment:
                         settlement_paid += settlement_payment[1]
                         has_settlement_paid = True
@@ -475,13 +508,15 @@ def _extract_monthly_detail(pages):
             if "합계" in flat_line or "납부총액" in flat_line:
                 amounts = _money_words(line)
                 if amounts and page_charge_xs and total_x is not None:
-                    chosen = _closest_amount(amounts, total_x)
+                    chosen = _amount_cell(amounts, total_x, pitch)
                     if chosen:
                         totals.append(chosen[1])
                 if len(amounts) > 1 and page_paid_xs:
-                    chosen_paid = _closest_amount(amounts, page_paid_xs[0])
+                    chosen_paid = _amount_cell(amounts, page_paid_xs[0], pitch)
                     if chosen_paid:
                         paid_totals.append(chosen_paid[1])
+                    elif pitch is not None:
+                        money_numeric = False
                 break
             compact = COMPACT_MONTH_RE.findall(normalize_format_text(text))
             matches = MONTH_RE.findall(normalize_format_text(text)) + compact
@@ -533,17 +568,17 @@ def _extract_monthly_detail(pages):
             if health_x is None:
                 money_numeric = False
                 continue
-            billed = _closest_amount(amounts, health_x)
+            billed = _amount_cell(amounts, health_x, pitch)
             if billed and component_columns and not combined:
                 # _closest_amount has no distance bound: when the 건강보험료 cell is unread the nearest
                 # remaining cell can be the 장기요양보험료 cell (11-18 A3). 장기요양보험료 is a fraction
                 # of 건강보험료, so a row is kept only with a distinct care cell not above a non-negative
                 # billed one (negative rows are refunds/adjustments and keep the existing checks).
-                care_check = _closest_amount([item for item in amounts if item is not billed], care_x)
+                care_check = _amount_cell([item for item in amounts if item is not billed], care_x, pitch)
                 if care_check is None or 0 <= billed[1] < care_check[1]:
                     billed = None
                     money_numeric = False
-            paid = _closest_amount(amounts, paid_x) if paid_x is not None else None
+            paid = _amount_cell(amounts, paid_x, pitch) if paid_x is not None else None
             if billed and paid_x is not None and len(amounts) > 1:
                 if paid is billed:
                     billed = None
@@ -565,15 +600,18 @@ def _extract_monthly_detail(pages):
                         if ym in AMOUNT_GUARD_MONTHS:
                             guard[ym] = reasons
             if care_x is not None and len(amounts) > 1 and not combined:
-                care_amount = _closest_amount([item for item in amounts if item is not billed], care_x)
+                care_amount = _amount_cell([item for item in amounts if item is not billed], care_x, pitch)
                 if care_amount:
                     for ym in target:
                         care_monthly[ym] = (care_amount[1], [care_amount[0]])
             if page_outside_health_xs and len(amounts) > 1 and not combined:
-                outside_amount = _closest_amount(amounts, page_outside_health_xs[0])
+                outside_amount = _amount_cell(amounts, page_outside_health_xs[0], pitch)
                 if outside_amount and outside_amount is not billed:
                     for ym in target:
                         outside_health_monthly[ym] = (outside_amount[1], [outside_amount[0]])
+
+        if pitch is not None and not _paid_grand_total(lines, page_paid_xs[0], pitch):
+            money_numeric = False
 
     return ((monthly, care_monthly, outside_health_monthly, totals, paid_monthly, paid_totals,
              settlement_billed, settlement_paid, has_settlement_billed, has_settlement_paid, all_months, target_seen,
