@@ -46,11 +46,11 @@ def _facts(fields):
     return facts
 
 
-def _complete(result, *, allow_header_date=False):
+def _complete(result, *, allow_header_date=False, viewing=False):
     return (result and MIN_CONFIDENCE <= result.confidence <= 1
             and not result.is_encrypted and not result.is_screen_capture
             and not result.fallback_reason and not result.fields.get("판독검증실패")
-            and not result.fields.get("열람용표시") and (result.issue_date is not None or allow_header_date))
+            and (viewing or not result.fields.get("열람용표시")) and (result.issue_date is not None or allow_header_date))
 
 
 _RESIDENT_KEYS = ("applicant_name", "applicant_birth_date", "name", "birth_date", "issue_date")
@@ -542,6 +542,30 @@ def _same_print_history(path, pages, original, other, facts, comparison):
     return True
 
 
+def _ordinal_ink(path, pages, row, ra):
+    """Only corroborate an already agreed ordinal in a single isolated number box."""
+    import pymupdf
+
+    tokens = [w for w in row.words if w.x0 < ra.COL_NO_MAX_X]
+    if len(tokens) != 1 or not row.no or tokens[0].page != row.page:
+        return False
+    w = tokens[0]
+    image = pages[row.page][0]
+    if (image.source != PageSource.EMBEDDED or not 245 <= (image.dpi or 0) <= 255
+            or w.x1 > ra.COL_NO_MAX_X or ra.ordinal_text(w) != str(row.no)):
+        return False
+    with pymupdf.open(path) as doc:
+        page = doc[row.page]
+        clip = pymupdf.Rect(w.px) / (image.dpi / 72)
+        if clip.is_empty or clip.get_area() > 500 or not page.rect.contains(clip + (-1, -1, 1, 1)):
+            return False
+        for box in (clip, clip + (-1, -1, 1, 1)):
+            text, score = _read_clip(page, box)
+            if text.strip() != str(row.no) or not MIN_CONFIDENCE <= score <= 1:
+                return False
+    return True
+
+
 def corroborate_scan(first, path, pages, *, masked=False):
     """Compare embedded page bodies with a fresh render including the print marks."""
     date_check = (first.fields.get("판독검증실패") == "occurred_before_reported"
@@ -588,12 +612,15 @@ def corroborate_scan(first, path, pages, *, masked=False):
             if facts != comparison and not _same_print_history(
                     path, pages, original, other, facts, comparison):
                 raise _ResidentReview("문서번호와 쪽별 주소이력이 두 판독에서 일치하는지")
+        remaining = 4
         for a, b in zip(original.history, other.history):
             # Require a clear reading of each ordinal and date in addition
             # to exact agreement of both complete address histories.
             clear = [w for row in (a, b) for w in row.words if MIN_CONFIDENCE <= w.conf <= 1]
             if not any(w.x0 < ra.COL_NO_MAX_X and ra.ordinal_text(w) == str(a.no) for w in clear):
-                raise _ResidentReview("주소이력 순번을 선명하게", a.page + 1)
+                if masked or remaining <= 0 or a.no != b.no or not _ordinal_ink(path, pages, a, ra):
+                    raise _ResidentReview("주소이력 순번을 선명하게", a.page + 1)
+                remaining -= 1
             for (left, right), value in ((ra.COL_REPORT_X, a.reported), (ra.COL_OCCUR_X, a.occurred)):
                 if value and not any(left <= w.x0 < right and ra._history_date(w.text) == value for w in clear):
                     raise _ResidentReview("주소이력 날짜를 선명하게", a.page + 1)
@@ -1912,10 +1939,94 @@ def _same_form_fields(text, visible):
     return left == right
 
 
+def _viewing_notice(text, pages):
+    """A visible NHIS viewing-only notice is a hold even when absent in the text layer."""
+    from . import pdftext
+
+    mark = getattr(pdftext, "mark_viewing_copy", None)
+    if (not mark or text.detected_doc_type not in (DocType.NHIS_ACQUISITION_LOSS,
+            DocType.NHIS_QUALIFICATION, DocType.NHIS_PAYMENT) or not _all_pages_read(text, pages)):
+        return False
+    for _, read in pages:
+        for word in read.words:
+            label = "".join(word.text.split())
+            if (MIN_CONFIDENCE <= word.confidence <= 1 and "증명" in label
+                    and re.search(r"열람용이.{0,12}법적.{0,4}효력.{0,4}없", label)):
+                mark(text, "열람용")
+                return True
+    return False
+
+
+def _viewing_payment_check(text, path, pages):
+    """Compare amounts for an officer without inferring a missing membership type."""
+    from engine_v2.extractors import payment_completeness as table
+
+    if (text.detected_doc_type != DocType.NHIS_PAYMENT
+            or text.fields.get("판독검증실패") != "insurance_type_found"
+            or text.fields.get("가입구분") or not text.fields.get("성명") or not text.fields.get("생년월일")
+            or not MIN_CONFIDENCE <= text.confidence <= 1 or text.fallback_reason
+            or not table.confirmed(json.loads(text.fields.get(table.FIELD, "null")), text.fields, text.issue_date, [])):
+        return
+    for dpi in (250, 320):
+        if dpi != 250:
+            pages = localocr.rendered_ocr_pages(path, "own", dpi=dpi)
+        if not _viewing_notice(text, pages):
+            return
+        visible = localocr.LocalOcr()._from_ocr_pages(pages, [pages[0][0]], path, "own", retry=False)
+        if (not visible or visible.detected_doc_type != text.detected_doc_type
+                or not MIN_CONFIDENCE <= visible.confidence <= 1 or visible.fallback_reason
+                or visible.issue_date != text.issue_date or visible.page_count != 1
+                or visible.is_encrypted or visible.is_screen_capture
+                or visible.fields.get("판독검증실패") != "insurance_type_found"
+                or not table.confirmed(json.loads(visible.fields.get(table.FIELD, "null")),
+                                       visible.fields, visible.issue_date, [])):
+            return
+        for key in ("성명", "생년월일", "발급일", *table.FINANCIAL_FIELDS):
+            if visible.fields.get(key) != text.fields.get(key):
+                return
+    text.payment_retry_note = ("열람용 납부확인서의 월별 금액과 합계는 두 번의 화면 판독과 글자층에서 일치합니다. "
+                               "직장·지역 가입 구분과 제출용 원본을 확인해 주세요.")
+
+
+def _viewing_history(text, path, initial):
+    """Verify printed history separately from the viewing-only review decision."""
+    if text.detected_doc_type != DocType.NHIS_ACQUISITION_LOSS or text.page_count != 1:
+        return None
+    # The first pass may have missed the issue stamp, but a conflicting
+    # identity or history must never trigger a search for a better match.
+    first = localocr.LocalOcr()._from_ocr_pages(initial, [initial[0][0]], path, "own", retry=False)
+    if (not first or first.detected_doc_type != text.detected_doc_type
+            or first.is_encrypted or first.is_screen_capture or first.fallback_reason
+            or (first.issue_date and first.issue_date != text.issue_date)
+            or any(first.fields.get(key) and first.fields[key] != text.fields.get(key)
+                   for key in ("성명", "생년월일", "발급일", "취득일", "가입구분"))):
+        return None
+    # Coverage is derived from the issue date. Compare the actual rows
+    # instead of an unknown coverage status when that date was unreadable.
+    raw = _facts(first.fields).get("자격이력자료", {})
+    expected = _facts(text.fields).get("자격이력자료", {})
+    if (not raw.get("rows") or raw["rows"] != expected.get("rows")
+            or raw.get("period") != expected.get("period")):
+        return None
+    for dpi in (250, 320):
+        pages = localocr.rendered_ocr_pages(path, "own", dpi=dpi)
+        if not _viewing_notice(text, pages):
+            return None
+        visible = localocr.LocalOcr()._from_ocr_pages(pages, [pages[0][0]], path, "own", retry=False)
+        if (not _complete(visible, viewing=True) or visible.detected_doc_type != text.detected_doc_type
+                or visible.page_count != 1 or visible.issue_date != text.issue_date
+                or visible.fields.get("열람용표시") != "있음" or not visible.fields.get("성명")
+                or visible.fields.get("양식판독상태") != "완전" or not _same_form_fields(text, visible)):
+            return None
+    return visible
+
+
 def _match_form(text, path):
     pages = localocr.rendered_ocr_pages(path, "own")
     if not _all_pages_read(text, pages):
         return None
+    if _viewing_notice(text, pages):
+        return _viewing_history(text, path, pages)
     _reread_cells(path, pages, text.detected_doc_type)
     result = localocr.LocalOcr()._from_ocr_pages(pages, [p for p, _ in pages], path, "own", retry=False)
     if (not _complete(result) or result.detected_doc_type != text.detected_doc_type
@@ -1933,7 +2044,6 @@ def corroborate(text: OcrResult, file_path: str, *, rendered=None) -> OcrResult:
     path = Path(file_path)
     if (text.engine != "pdftext" or not 1 <= text.page_count <= MAX_OCR_PAGES
             or path.suffix.lower() != ".pdf" or not path.is_file()
-            or not _complete(text, allow_header_date=text.detected_doc_type == DocType.RESIDENT_ABSTRACT)
             or text.detected_doc_type not in _FORMS | _JOB | {DocType.RESIDENT_ABSTRACT}):
         return text
     try:
@@ -1941,6 +2051,18 @@ def corroborate(text: OcrResult, file_path: str, *, rendered=None) -> OcrResult:
             return text
         if any(kinds & {"ignore-text", localocr._CLIPPED_TEXT} or "fill-text" not in kinds
                for kinds in localocr._page_draw_kinds(path)):
+            return text
+        if not _complete(text, allow_header_date=text.detected_doc_type == DocType.RESIDENT_ABSTRACT):
+            from . import pdftext
+            # Officer diagnostics only. Never promote an incomplete form.
+            if (text.page_count == 1 and text.detected_doc_type in (
+                    DocType.NHIS_PAYMENT, DocType.NHIS_ACQUISITION_LOSS, DocType.NHIS_QUALIFICATION)
+                    and hasattr(pdftext, "mark_viewing_copy")
+                    and not text.fields.get("열람용표시") and not text.is_encrypted
+                    and not text.is_screen_capture and text.fields.get("판독검증실패")):
+                pages = localocr.rendered_ocr_pages(path, "own", dpi=250)
+                if _viewing_notice(text, pages):
+                    _viewing_payment_check(text, path, pages)
             return text
         if text.detected_doc_type == DocType.RESIDENT_ABSTRACT:
             result = _resident(text, path, rendered)

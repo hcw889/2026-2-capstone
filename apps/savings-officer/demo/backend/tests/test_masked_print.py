@@ -341,3 +341,151 @@ def test_raster_calendar_allows_drawn_grid_but_rejects_text():
     assert match._calendar_artwork({"fill-image", "stroke-path", "fill-path"})
     assert not match._calendar_artwork({"stroke-path"})
     assert not match._calendar_artwork({"fill-image", "fill-text"})
+
+
+@pytest.mark.parametrize("defect", ["none", "different", "unclear", "extra", "render", "wide"])
+def test_ordinal_requires_both_crops_on_one_embedded_token(tmp_path, monkeypatch, defect):
+    from types import SimpleNamespace
+    pages = _page([(6, 41, "3")])
+    image = pages[0][0]
+    image.dpi = 250
+    if defect != "render":
+        image.source = PageSource.EMBEDDED
+    word = SimpleNamespace(text="3", page=0, x0=6, x1=13 if defect == "wide" else 7, px=(120, 550, 144, 590))
+    row = SimpleNamespace(page=0, no=3, words=[word] * (2 if defect == "extra" else 1))
+    answers = iter([("3", .96), ("8" if defect == "different" else "3", .2 if defect == "unclear" else .96)])
+    monkeypatch.setattr(match, "_read_clip", lambda *_: next(answers))
+    assert match._ordinal_ink(_pdf(tmp_path), pages, row, ra) is (defect == "none")
+
+
+_NOTICE = "이 증명서는 열람용이며 법적 효력이 없습니다."
+
+
+@pytest.mark.parametrize("kind", [match.DocType.NHIS_PAYMENT, match.DocType.NHIS_ACQUISITION_LOSS,
+                                   match.DocType.NHIS_QUALIFICATION])
+@pytest.mark.parametrize("defect", ["none", "weak", "missing", "text"])
+def test_printed_notice_cannot_erase_incomplete_fields(tmp_path, monkeypatch, kind, defect):
+    pages = _page([(6, 90, "증명서 안내" if defect == "missing" else _NOTICE)])
+    if defect == "weak":
+        pages[0][1].words[0].confidence = .2
+    if defect == "text":
+        pages[0][0].source = PageSource.TEXT_LAYER
+    monkeypatch.setattr(localocr, "engine_decision", lambda: ("own", ""))
+    monkeypatch.setattr(localocr, "_page_draw_kinds", lambda path: [{"fill-text"}])
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", lambda *a, **kw: pages)
+    result = match.OcrResult(kind, confidence=.4, tier="localocr", engine="pdftext",
+                             fields={"판독검증실패": "nhis_single_page"})
+    assert match.corroborate(result, str(_pdf(tmp_path))) is result
+    assert result.fields["판독검증실패"] == "nhis_single_page"
+    assert ("열람용표시" in result.fields) is (defect == "none")
+    assert result.confidence == .4 and result.engine == "pdftext"
+
+
+@pytest.mark.parametrize("change", ["none", "name", "weak", "missing", "initial", "no_issue", "row_conflict"])
+def test_viewing_history_matching_still_requires_review(tmp_path, monkeypatch, change):
+    from demo.backend.rules.doc_check import check_document
+    from demo.backend.rules.required_docs import DocRequirement
+    from engine_v2.tests import p2_form_samples as sample
+
+    path = _pdf(tmp_path)
+    cells, size = sample.acquisition()
+    cells.append(sample.cell(40, size[1]-60, 1400, size[1]-20, _NOTICE, .99))
+
+    def render(path, engine, *, dpi=300):
+        image, read = sample.page(cells, size=size, scale=dpi / 250)
+        image.source = PageSource.RENDER
+        image.dpi = dpi
+        if dpi == 320 or (dpi == 300 and change == "initial"):
+            if change in ("name", "initial"):
+                for w in read.words:
+                    if w.text == sample.NAME:
+                        w.text = "홍합성"
+            if change == "weak":
+                read.words[-1].confidence = .3
+            if change == "missing":
+                return []
+        return [(image, read)]
+
+    pages = render(path, "own", dpi=250)
+    text = localocr.LocalOcr()._from_ocr_pages(pages, [pages[0][0]], path, "own", retry=False)
+    text.engine = "pdftext"
+    text.fields.pop("열람용표시")
+    text.quality_note = ""
+    monkeypatch.setattr(localocr, "engine_decision", lambda: ("own", ""))
+    monkeypatch.setattr(localocr, "_page_draw_kinds", lambda path: [{"fill-text"}])
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", render)
+    original = localocr.LocalOcr._from_ocr_pages
+
+    def read(self, pages, *args, **kwargs):
+        result = original(self, pages, *args, **kwargs)
+        if pages[0][0].dpi == 300 and change in ("no_issue", "row_conflict"):
+            result.issue_date = None
+            result.fields.pop("발급일")
+            result.fields["변동내역"] = "최근 5년 확인 필요"
+            if change == "row_conflict":
+                history = json.loads(result.fields["자격이력자료"])
+                history["rows"][0]["acquired"] = "2010-01-01"
+                result.fields["자격이력자료"] = json.dumps(history)
+        return result
+
+    monkeypatch.setattr(localocr.LocalOcr, "_from_ocr_pages", read)
+    checked = match.corroborate(text, str(path))
+    verified = change in ("none", "no_issue")
+    assert (checked.fallback_reason == match.RENDER_MATCH) is verified
+    req = DocRequirement("nhis_acquisition_loss", match.DocType.NHIS_ACQUISITION_LOSS, "자격득실확인서",
+                         min_issue_date=date(2026, 1, 1), check_declared_date=False)
+    verdict = check_document(req, checked)
+    assert "VIEW_ONLY_DOCUMENT" in verdict.codes and verdict.status == "NEEDS_REVIEW"
+    assert ("PDF_TEXT_UNVERIFIED" in verdict.codes) is not verified
+
+
+@pytest.mark.parametrize("defect", ["none", "total", "amount", "name", "type", "weak"])
+def test_viewing_payment_note_verifies_money_but_never_infers_type(monkeypatch, tmp_path, defect):
+    from copy import deepcopy
+    from demo.backend.tests.test_payment_paging import pages, assess
+
+    text, _ = assess(pages(text=True))
+    text.engine = "pdftext"
+    text.fields.pop("가입구분", None)
+    text.fields.update({"판독검증실패": "insurance_type_found", "열람용표시": "있음"})
+
+    def read(self, *args, **kwargs):
+        candidate = deepcopy(text)
+        candidate.engine = "own"
+        if defect == "total":
+            candidate.fields["납부총액"] = "42"
+        if defect == "amount":
+            candidate.fields["월별고지금액"] = "{}"
+        if defect == "name":
+            candidate.fields["성명"] = "김다름"
+        if defect == "type":
+            candidate.fields["판독검증실패"] = "monthly_amounts_numeric"
+        if defect == "weak":
+            candidate.confidence = .3
+        return candidate
+
+    notice = _page([(1, 91, _NOTICE)])
+    monkeypatch.setattr(localocr.LocalOcr, "_from_ocr_pages", read)
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", lambda *a, **kw: notice)
+    before = deepcopy(text.fields)
+    match._viewing_payment_check(text, _pdf(tmp_path), notice)
+    assert text.engine == "pdftext" and text.fields == before
+    assert bool(text.payment_retry_note) is (defect == "none")
+
+
+def test_missing_qualification_counter_is_distinct_from_a_table_failure():
+    from demo.backend.review_reasons import describe
+    from demo.backend.rules.doc_check import check_document
+    from demo.backend.rules.required_docs import DocRequirement
+
+    kind = match.DocType.NHIS_QUALIFICATION
+    req = DocRequirement("nhis_qualification", kind, "자격확인서", check_declared_date=False)
+    fields = {"판독검증실패": "nhis_single_page", "열람용표시": "있음", "양식판독상태": "불완전",
+              "성명": "김가상", "발급일": "2026-03-03", "생년월일": "1990-01-01"}
+    result = match.OcrResult(kind, confidence=.4, tier="localocr", engine="pdftext", fields=fields)
+    verdict = check_document(req, result)
+    assert verdict.status == "NEEDS_REVIEW" and "VIEW_ONLY_DOCUMENT" in verdict.codes
+    assert "전체 쪽수" in verdict.findings[0].message
+    assert "전체 쪽수" in describe(verdict.codes[0], result.fields)["title"]
+    result.fields["판독검증실패"] += ", form_recognized"
+    assert "표 구조" in check_document(req, result).findings[0].message

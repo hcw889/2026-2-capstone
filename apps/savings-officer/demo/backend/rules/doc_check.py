@@ -681,6 +681,14 @@ def _check_document(
 
         ensure_business_required_fields(ocr)
         if ocr.fields.get("양식판독상태") != "완전":
+            from engine_v2.extractors.business_registration import MASKED_BIRTH_WARNING
+            if (MASKED_BIRTH_WARNING in str(ocr.fields.get("판독경고", ""))
+                    and set(ocr.fields.get("판독검증실패", "").split(", ")) ==
+                    {"business_생년월일_read", "생년월일_required"}):
+                return CheckResult(status="NEEDS_REVIEW", findings=[CheckFinding(
+                    CODE_REQUIRED_FIELD_UNREADABLE, MASKED_BIRTH_WARNING, severity="NEEDS_REVIEW",
+                    how_to_fix="주민등록번호 뒷자리를 공개할 필요는 없습니다. 담당자가 생년월일을 확인합니다.",
+                )])
             return CheckResult(status="NEEDS_REVIEW", findings=[_finding(
                 CODE_REQUIRED_FIELD_UNREADABLE,
                 "사업자등록증명의 필수 정보 또는 양식을 완전히 확인하지 못했습니다. 담당자가 원본을 확인합니다.",
@@ -719,6 +727,12 @@ def _check_document(
             if not valid:
                 missing.append(label)
         if ocr.fields.get("양식판독상태") == "불완전":
+            if (ocr.detected_doc_type is DocType.NHIS_QUALIFICATION and not missing
+                    and ocr.fields.get("판독검증실패") == "nhis_single_page"):
+                return CheckResult(status="NEEDS_REVIEW", findings=[CheckFinding(
+                    CODE_REQUIRED_FIELD_UNREADABLE, "건강보험 자격확인서의 전체 쪽수를 확인하지 못했습니다.",
+                    severity="NEEDS_REVIEW", how_to_fix="담당자가 원본의 쪽수와 가구원 목록을 확인합니다.",
+                )])
             if (ocr.detected_doc_type is DocType.NHIS_QUALIFICATION and
                     "household_acquisition_dates_valid" in str(ocr.fields.get("판독검증실패", "")).split(", ")):
                 return CheckResult(status="NEEDS_REVIEW", findings=[_finding(

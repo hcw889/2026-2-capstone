@@ -1717,7 +1717,11 @@ class LocalOcr:
 
         if detected == DocType.BIZ_REG_PROOF:
             from engine_v2.extractors import business_registration
-            result = _from_business_proof(business_registration.extract(pages), pages, evidence)
+            options = {}
+            if (engine == "own" and path.suffix.lower() == ".pdf" and len(pages) == 1
+                    and hasattr(business_registration, "MASKED_BIRTH_WARNING")):
+                options["opening_reads"] = lambda dpi: rendered_ocr_pages(path, "own", dpi=dpi)
+            result = _from_business_proof(business_registration.extract(pages, **options), pages, evidence)
             if path.suffix.lower() != ".pdf":
                 _merge_image_heuristics(result, path)
             return result
