@@ -155,8 +155,10 @@ def validate_bulk_decisions(application_ids: list[int], decision: str, memo: str
         applications = list(session.exec(select(Application).where(Application.id.in_(valid_ids))).all())
         reviews = {row.application_id: row for row in session.exec(
             select(Review).where(Review.application_id.in_(valid_ids))).all()}
+    from .models import SUBMITTED_STATUSES
     for app in applications:
-        if not generic.is_generic(app.program_code) or app.status == 'draft':
+        # 작성 중·취소한 건은 여기서 거르지 않고 판단 저장(_apply_decision)이 404로 막는다.
+        if not generic.is_generic(app.program_code) or app.status not in SUBMITTED_STATUSES:
             continue
         if application_ids.count(app.id) > 1:
             raise HTTPException(422, '같은 신청 건을 중복해서 처리할 수 없습니다.')

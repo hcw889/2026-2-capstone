@@ -342,6 +342,18 @@ export interface ApplicationStatus {
   call_center: string
   /** 반려로 최종 처리된 경우의 담당자 안내. 반려가 아니면 null. 담당자 내부 메모는 오지 않는다. */
   rejection?: { notice: string; decided_at: string | null } | null
+  /** 신청자가 스스로 취소한 시각(`status`가 'cancelled'일 때). 예전 응답에는 없다. */
+  cancelled_at?: string | null
+  /** 지금 신청 취소를 할 수 있는지. 작성 중·접수·보류면 참, 담당자가 승인·반려했거나 이미 취소했으면 거짓. */
+  can_cancel?: boolean
+}
+
+/** 신청 취소 결과. 이미 취소한 신청에 다시 보내도 처음 취소한 시각이 온다. */
+export interface CancelResult {
+  application_no: string
+  status: 'cancelled'
+  cancelled_at: string | null
+  message: string
 }
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
@@ -600,6 +612,20 @@ export const submitApplication = (id: number) =>
 
 export const fetchStatus = (id: number) =>
   json<ApplicationStatus>(`/api/applications/${id}/status`, { signal: AbortSignal.timeout(15000) })
+
+/**
+ * 마이페이지 신청 취소. 서버가 준 안내 문장(예: 승인·반려 뒤라 취소할 수 없음)을 그대로 오류 문장으로 싣는다.
+ * 통신 실패·시간 초과는 `friendlyError`가 일반 문장으로 바꾼다.
+ */
+export async function cancelApplication(id: number): Promise<CancelResult> {
+  const res = await fetch(`/api/applications/${id}/cancel`, { method: 'POST', signal: AbortSignal.timeout(15000) })
+  if (!res.ok) {
+    const data: unknown = await res.json().catch(() => null)
+    const detail = data && typeof data === 'object' && 'detail' in data && typeof data.detail === 'string' ? data.detail : null
+    throw new HttpError(res.status, detail ?? `POST /api/applications/${id}/cancel 실패 (${res.status})`)
+  }
+  return res.json() as Promise<CancelResult>
+}
 
 /* ================================================================== 담당자 API (officer tip) */
 

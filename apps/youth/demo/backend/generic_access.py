@@ -9,7 +9,7 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from .models import Application, Document, get_session
+from .models import CANCELLED_OFFICER_MESSAGE, STATUS_CANCELLED, Application, Document, get_session
 from .application_writes import async_application_write
 from .generic_programs import is_generic
 from .api.files import AUTHORIZED_APPLICATION
@@ -127,6 +127,12 @@ class GenericApplicantAccess:
         # applicant state changes, or general applicant data endpoints.
         officer_view = scope.get('method') == 'GET' and (parts[2] == 'files' or (len(parts) >= 5 and (parts[4] == 'forms' or parts[4].startswith('identity-pledge.'))))
         if officer_view and is_officer(request):
+            if getattr(application, 'status', None) == STATUS_CANCELLED and not is_owner(application, request):
+                # 신청자가 취소한 신청의 원본·서식은 담당자에게서 숨긴다. 같은 브라우저의 신청자 본인은 계속 본다.
+                response = JSONResponse({'detail': CANCELLED_OFFICER_MESSAGE}, status_code=404,
+                                        headers={'Cache-Control': 'private, no-store'})
+                await response(scope, receive, send)
+                return
             await self.app(scope, receive, send)
             return
         if not is_owner(application, request):

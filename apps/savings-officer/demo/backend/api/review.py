@@ -34,10 +34,13 @@ from ..engine_adapter import (
 from ..forms import values as form_values
 from ..forms.email import is_valid_email, normalize_email
 from ..models import (
+    CANCELLABLE_STATUSES,
+    STATUS_CANCELLED,
     STATUS_DECIDED,
     STATUS_DRAFT,
     STATUS_REVIEWING,
     STATUS_SUBMITTED,
+    SUBMITTED_STATUSES,
     UNASSIGNED_SLOT,
     Application,
     Document,
@@ -369,7 +372,7 @@ def _queue_position(app: Application) -> int:
             s.exec(
                 select(Application)
                 .where(Application.program_code == app.program_code)
-                .where(Application.status != STATUS_DRAFT)
+                .where(Application.status.in_(SUBMITTED_STATUSES))
             ).all()
         )
     submitted = [r for r in rows if r.submitted_at is not None]
@@ -783,7 +786,7 @@ def _link_overlapping_households(app: Application, current_review: Review) -> No
         candidates = [
             candidate for candidate in candidates
             if candidate.id != app.id and candidate.created_at.year == app.created_at.year
-            and candidate.status != STATUS_DRAFT
+            and candidate.status in SUBMITTED_STATUSES
         ]
         if not candidates:
             return
@@ -805,6 +808,13 @@ def _link_overlapping_households(app: Application, current_review: Review) -> No
             # a Review still requires overlap checking; never auto-PASS it.
             _append_household_link(current_review, candidate, shared)
 
+
+#: 취소한 신청에 쓰기를 시도할 때와 마이페이지 안내에 쓰는 문장.
+CANCELLED_MESSAGE = "취소한 신청입니다. 다시 신청하려면 처음부터 새로 작성해 주세요."
+CANCELLED_NOTICE = "취소한 신청입니다. 이 신청은 심사하지 않습니다."
+DECIDED_CANCEL_MESSAGE = "담당자 결정이 끝난 신청은 취소할 수 없습니다. 문의처로 연락해 주세요."
+
+
 @router.post("/{application_id}/submit")
 @serialized_application_write
 @transactional_write
@@ -814,6 +824,8 @@ def submit(application_id: int) -> dict[str, Any]:
     응답에는 **점수를 넣지 않는다**. 접수됐다는 사실과 다음 절차만 돌려준다.
     """
     app = load_application(application_id)
+    if app.status == STATUS_CANCELLED:
+        raise HTTPException(409, CANCELLED_MESSAGE)
     if app.status != STATUS_DRAFT:
         raise HTTPException(400, "이미 제출된 신청입니다.")
 
@@ -872,6 +884,42 @@ def submit(application_id: int) -> dict[str, Any]:
     }
 
 
+@router.post("/{application_id}/cancel")
+@serialized_application_write
+@transactional_write
+def cancel(application_id: int) -> dict[str, Any]:
+    """신청자가 마이페이지에서 자기 신청을 취소한다.
+
+    지우지 않고 상태만 `cancelled`로 바꾸고 취소한 때를 남긴다. 제출한 신청의 심사 기록은 보호 트리거로 지울 수 없고
+    (심사 기록 보존), 서류·동의·서식 기록과 파일도 그대로 둔다. 취소한 신청은 담당자 목록·상세·엑셀·AI 종합의견에서
+    빠지고(`SUBMITTED_STATUSES`), 같은 사람이 다시 본인인증하면 새 신청이 생긴다(`identity_match`).
+
+    담당자가 승인·반려를 저장한 뒤(decided)에는 409다. 상태는 이 쓰기 트랜잭션 안에서 읽으므로 담당자 판단과 겹쳐도
+    결정된 신청을 취소하거나 취소된 신청에 판단을 덮어쓰지 않는다. 이미 취소한 신청이면 같은 결과를 다시 돌려준다(응답을
+    놓친 신청자가 다시 눌러도 된다).
+    """
+    with get_session() as s:
+        row = s.get(Application, application_id)
+        if row is None:
+            raise HTTPException(404, "신청 건을 찾을 수 없습니다.")
+        if row.status != STATUS_CANCELLED:
+            if row.status not in CANCELLABLE_STATUSES:
+                raise HTTPException(409, DECIDED_CANCEL_MESSAGE)
+            now = datetime.now()
+            row.status = STATUS_CANCELLED
+            row.cancelled_at = now
+            row.updated_at = now
+            s.add(row)
+            s.commit()
+            s.refresh(row)
+        return {
+            "application_no": row.application_no,
+            "status": STATUS_CANCELLED,
+            "cancelled_at": row.cancelled_at.isoformat(timespec="seconds") if row.cancelled_at else None,
+            "message": "신청을 취소했습니다.",
+        }
+
+
 @router.get("/{application_id}/status")
 def status(application_id: int) -> dict[str, Any]:
     """마이페이지 (R5.3).
@@ -888,7 +936,8 @@ def status(application_id: int) -> dict[str, Any]:
             select(Review).where(Review.application_id == application_id)
         ).first()
 
-    if app.status == STATUS_DRAFT:
+    cancelled = app.status == STATUS_CANCELLED
+    if app.status == STATUS_DRAFT or cancelled:
         current = -1
     elif app.status == STATUS_DECIDED:
         current = 4
@@ -909,6 +958,13 @@ def status(application_id: int) -> dict[str, Any]:
     ]
 
     steps = PROGRESS_STEPS_BY_PROGRAM.get(program.code, PROGRESS_STEPS)
+    if cancelled:
+        result_notice = CANCELLED_NOTICE
+    elif program.is_first_come:
+        result_notice = ("선착순 사업입니다. 접수 순서대로 심사하며 예산 소진 시 조기 마감되고, "
+                         "선정 결과는 문자·전화로 개별 안내됩니다.")
+    else:
+        result_notice = "최종 선정 여부만 결과발표 시 확인할 수 있습니다."
     return {
         "application_no": app.application_no,
         "program_code": program.code,
@@ -921,15 +977,15 @@ def status(application_id: int) -> dict[str, Any]:
             {"label": label, "state": _step_state(i, current)}
             for i, label in enumerate(steps)
         ],
-        "result_notice": (
-            "선착순 사업입니다. 접수 순서대로 심사하며 예산 소진 시 조기 마감되고, "
-            "선정 결과는 문자·전화로 개별 안내됩니다."
-            if program.is_first_come
-            else "최종 선정 여부만 결과발표 시 확인할 수 있습니다."
+        "result_notice": result_notice,
+        # 신청자 취소: 언제 취소했는지, 지금 취소할 수 있는지(담당자가 승인·반려를 저장하기 전까지).
+        "cancelled_at": (
+            app.cancelled_at.isoformat(timespec="seconds") if app.cancelled_at else None
         ),
-        # 두배적금은 허용된 기준에서 담당자가 보완을 요청한 경우에만 기한을 안내한다.
-        "first_come": _first_come(app, program),
-        "supplement": _supplement(app, program, review),
+        "can_cancel": app.status in CANCELLABLE_STATUSES,
+        # 두배적금은 허용된 기준에서 담당자가 보완을 요청한 경우에만 기한을 안내한다. 취소한 신청에는 안내하지 않는다.
+        "first_come": None if cancelled else _first_come(app, program),
+        "supplement": None if cancelled else _supplement(app, program, review),
         # 신청 기간 안 서류 다시 올리기(묶음 A4). 열려 있는지와 마감 시각만 낸다.
         "resubmission": resubmission_for(app, review),
         "subsidy": (

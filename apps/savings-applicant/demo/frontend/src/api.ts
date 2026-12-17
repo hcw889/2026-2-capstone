@@ -233,6 +233,10 @@ export interface ApplicationStatus {
   supplement: SupplementInfo | null
   /** 신청 기간 안 서류 다시 올리기(묶음 A4). 서버가 열어 줄 때만 `open`이 참이다. 예전 응답에는 없다. */
   resubmission?: { open: boolean; ends_at: string | null } | null
+  /** 신청자가 취소한 때(12-17 신청 취소). 취소하지 않았으면 null이다. 예전 응답에는 없다. */
+  cancelled_at?: string | null
+  /** 지금 스스로 취소할 수 있는가. 담당자가 승인·반려를 저장하기 전까지만 참이다. 예전 응답에는 없다. */
+  can_cancel?: boolean
   documents: UploadedDocument[]
   consents: {
     consent_type: string
@@ -590,6 +594,18 @@ export const fetchFinalCheck = (id: number) =>
 
 export const submitApplication = (id: number) =>
   json<SubmitResult>(`/api/applications/${id}/submit`, { method: 'POST', signal: AbortSignal.timeout(15000) })
+
+/** 마이페이지 '신청 취소' 결과(12-17). 이미 취소한 신청이면 같은 값이 다시 온다. */
+export interface CancelResult {
+  application_no: string
+  status: 'cancelled'
+  cancelled_at: string | null
+  message: string
+}
+
+/** 신청 취소. 지우지 않고 '취소'로 남긴다. 담당자가 승인·반려를 저장한 뒤에는 409와 안내 문장이 온다. */
+export const cancelApplication = (id: number) =>
+  json<CancelResult>(`/api/applications/${id}/cancel`, { method: 'POST', signal: AbortSignal.timeout(15000) })
 
 export function submitSupplement(id: number, request: SupplementInfo, files: Record<string, File>) {
   const body = new FormData()

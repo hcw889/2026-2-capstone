@@ -16,7 +16,7 @@ from ..models import transactional_write
 from .. import ocr_gate
 from .. import generic_programs as generic
 from ..generic_review import GenericReviewChecks, approval_blockers, checks_for, criteria_for, evidence
-from ..models import Application, Document, ProgramPosting, Review, get_session
+from ..models import CANCELLED_OFFICER_MESSAGE, STATUS_CANCELLED, Application, Document, ProgramPosting, Review, get_session
 from ..rules.roles import ROLE_PROVINCE, decision_label, get_role
 from . import officer
 from .common import checklist_for, list_documents
@@ -33,6 +33,9 @@ def _load(posting_id: int, application_id: int) -> tuple[Application, Review | N
         if (posting is None or posting.rule_code is not None or app is None or app.status == 'draft'
                 or app.program_code != f'posting_{posting_id}'):
             raise HTTPException(404, '심사할 수 있는 신청 건을 찾을 수 없습니다.')
+        if app.status == STATUS_CANCELLED:
+            # 신청자가 취소한 신청은 담당자에게서 숨긴다(상세·체크·판단·원본 모두).
+            raise HTTPException(404, CANCELLED_OFFICER_MESSAGE)
         review = session.exec(select(Review).where(Review.application_id == application_id)).first()
     if generic.snapshot(app).posting_id != posting_id:
         raise HTTPException(404, '심사할 수 있는 신청 건을 찾을 수 없습니다.')

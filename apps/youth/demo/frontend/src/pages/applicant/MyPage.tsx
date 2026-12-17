@@ -4,15 +4,17 @@
  *   · 진행 상태 5단계: 접수 → 서류검토 → 자격심사 → 선정심사 → 결과발표
  *   · 제출한 서류의 미리보기와 다운로드 (자동 판독 내용은 보이지 않는다)
  *   · 동의 이력 (수기 서명 없이도 '누가 언제 무엇에 동의했는지'가 남는다)
+ *   · 신청 취소: 담당자 결정(승인·반려) 전까지. 취소해도 신청은 '취소한 신청'으로 남고 서류·동의 이력도 그대로 보인다.
  *
  * ⚠️ **심사 점수를 표시하지 않는다** (R5.3 / 공고문 "평가결과는 공개하지 않음").
  *    서버 응답(`/status`)에 애초에 점수가 없고, 이 화면도 점수를 계산하지 않는다.
  *    점수 표시를 추가해 달라는 요청이 오면 공고문 문구를 먼저 확인할 것.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { fetchStatus, submitSupplement, type ApplicationStatus, type SupplementInfo } from '../../api.ts'
+import { cancelApplication, fetchStatus, submitSupplement, type ApplicationStatus, type SupplementInfo } from '../../api.ts'
+import ConfirmDialog from '../../components/ConfirmDialog.tsx'
 import DownloadLink from '../../components/DownloadLink.tsx'
 import FileLink from '../../components/ApplicantFileLink.tsx'
 import { Skeleton, SkeletonLine } from '../../components/Skeleton.tsx'
@@ -21,20 +23,34 @@ import Icon from '../../components/Icon.tsx'
 import Notice from '../../components/Notice.tsx'
 import { friendlyError } from '../../lib/error-copy.ts'
 import { formatDateTime } from '../../lib/format.ts'
+import { HttpError } from '../../lib/http-error.ts'
+import { CANCEL_COPY, canCancel, cancelledText, confirmText, isCancelled, settledStatus } from './cancel-model.ts'
 import './my-page.css'
 
-export default function MyPage({ applicationId, onStatus }: {
+export default function MyPage({ applicationId, onStatus, onRestart }: {
   applicationId: number
   onStatus?: (status: ApplicationStatus) => void
+  /** 취소한 신청의 '새로 신청하기'. 그 신청 흐름의 처음(본인인증)부터 새 신청을 연다. 없으면 버튼을 보이지 않는다. */
+  onRestart?: () => void
 }) {
   const [data, setData] = useState<ApplicationStatus | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [cancelError, setCancelError] = useState('')
+  const cancelledNotice = useRef<HTMLDivElement>(null)
+  const focusCancelled = useRef(false)
   const showSkeleton = useDelayedFlag(!data && !error)
 
-  // 접수 후 다른 창에서 요청이 오면 이미 열린 마이페이지에서도 제출 칸을 연다.
+  // 방금 취소했으면 다시 읽은 화면 맨 위의 취소 안내로 포커스를 옮긴다.
   useEffect(() => {
-    if (!data || data.status === 'draft' || data.status === 'decided') return
+    if (!focusCancelled.current || !isCancelled(data)) return
+    focusCancelled.current = false
+    cancelledNotice.current?.focus()
+  }, [data])
+
+  // 접수 후 다른 창에서 요청이 오면 이미 열린 마이페이지에서도 제출 칸을 연다. 결정·취소한 신청은 다시 읽지 않는다.
+  useEffect(() => {
+    if (!data || settledStatus(data.status)) return
     let active = true
     let pending = false
     const refresh = async () => {
@@ -80,6 +96,8 @@ export default function MyPage({ applicationId, onStatus }: {
     </Skeleton>
   ) : null
 
+  const cancelled = isCancelled(data)
+
   return (
     <div className="mypage">
       <section className="mypage__head">
@@ -93,7 +111,15 @@ export default function MyPage({ applicationId, onStatus }: {
         {data.call_center && <p className="mypage__call">문의 <a href={`tel:${data.call_center.replace(/[^+0-9]/g, '')}`}>{data.call_center}</a></p>}
       </section>
 
-      {data.progress.length > 0 && <ol className="mypage__progress">
+      {cancelled && (
+        <Notice ref={cancelledNotice} tabIndex={-1} tone="neutral" title={CANCEL_COPY.doneTitle} className="mypage__cancelled" role="status">
+          <p>{cancelledText(data.cancelled_at, formatDateTime)}</p>
+          {onRestart && <button type="button" className="btn btn--primary" onClick={onRestart}>{CANCEL_COPY.restart}</button>}
+        </Notice>
+      )}
+
+      {/* 취소한 신청은 심사하지 않으므로 진행 단계와 심사 안내를 보이지 않는다. */}
+      {!cancelled && data.progress.length > 0 && <ol className="mypage__progress">
         {data.progress.map((p, i) => (
           <li key={p.label} className={`mpstep mpstep--${p.state}`} aria-current={p.state === 'current' ? 'step' : undefined}>
             <span className="mpstep__no" aria-hidden="true">{p.state === 'done' ? <Icon name="check" size={16} /> : p.state === 'current' ? null : i + 1}</span>
@@ -111,7 +137,7 @@ export default function MyPage({ applicationId, onStatus }: {
       )}
 
       {/* 심사 안내는 접지 않고 바로 보인다. 접수 순번은 혼란을 주므로 보이지 않는다(서버 안내 문구에도 순번이 있어 쓰지 않는다). */}
-      {(data.result_notice || data.first_come?.quota != null) && (
+      {!cancelled && (data.result_notice || data.first_come?.quota != null) && (
         <Notice tone="info" title="심사 안내" className="mypage__guide">
           <ul>
             {data.result_notice && <li>{data.result_notice}</li>}
@@ -202,7 +228,56 @@ export default function MyPage({ applicationId, onStatus }: {
           </table>
         )}
       </section>
+
+      {/* 되돌릴 수 없는 동작이라 맨 아래에 따로 둔다. 서버가 취소할 수 있다고 할 때만 보인다. */}
+      {canCancel(data) && (
+        <CancelPanel applicationId={applicationId} applicationNo={data.application_no}
+          onCancelled={() => { setCancelError(''); focusCancelled.current = true; setAttempt((value) => value + 1) }}
+          onFailed={(message, stale) => { setCancelError(message); if (stale) setAttempt((value) => value + 1) }} />
+      )}
+      {/* 실패 안내는 칸 밖에 둔다. 그 사이 담당자가 결정해 칸이 사라져도 이유가 남는다. */}
+      {cancelError && <Notice tone="danger" role="alert" className="mypage__cancel-error">{cancelError}</Notice>}
     </div>
+  )
+}
+
+/** 신청 취소 칸. 확인 대화상자를 거쳐 서버에 보낸다. 결과는 부모가 상태를 다시 읽어 보인다. */
+function CancelPanel({ applicationId, applicationNo, onCancelled, onFailed }: {
+  applicationId: number
+  applicationNo: string
+  onCancelled: () => void
+  /** `stale`: 서버 상태가 화면과 달라 취소할 수 없었다(409). 부모가 상태를 다시 읽는다. */
+  onFailed: (message: string, stale: boolean) => void
+}) {
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const opener = useRef<HTMLButtonElement>(null)
+  const confirm = async () => {
+    setAsking(false)
+    if (busy) return
+    setBusy(true)
+    try {
+      await cancelApplication(applicationId)
+      onCancelled()
+    } catch (e: unknown) {
+      setBusy(false)
+      onFailed(friendlyError(e, CANCEL_COPY.failed), e instanceof HttpError && e.status === 409)
+    }
+  }
+  return (
+    <section className="mypage__box mypage__cancel" aria-labelledby="mypage-cancel-title">
+      <h3 id="mypage-cancel-title">{CANCEL_COPY.heading}</h3>
+      <p>{CANCEL_COPY.guide}</p>
+      <button ref={opener} type="button" className="btn btn--danger" disabled={busy} aria-busy={busy || undefined}
+        onClick={() => setAsking(true)}>
+        {busy ? CANCEL_COPY.busy : CANCEL_COPY.button}
+      </button>
+      {asking && (
+        <ConfirmDialog title={CANCEL_COPY.confirmTitle} description={confirmText(applicationNo)} tone="danger"
+          confirmLabel={CANCEL_COPY.confirmLabel} cancelLabel={CANCEL_COPY.back}
+          onConfirm={() => void confirm()} onCancel={() => setAsking(false)} returnFocus={() => opener.current} />
+      )}
+    </section>
   )
 }
 

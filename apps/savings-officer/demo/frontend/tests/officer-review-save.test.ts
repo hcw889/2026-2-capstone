@@ -177,3 +177,11 @@ test('initial 404 and connection failures report a read failure without a write 
   assert.equal(s.editor.state.loadError, '')
   assert.equal(s.editor.state.data?.revision, 1)
 })
+
+test('a save refused with 404 (application cancelled by the applicant) says not saved and asks for a list refresh', () => {
+  const text = reviewSaveError(new HttpError(404, 'not found'))
+  assert.match(text, /신청자가 취소했거나/)
+  assert.match(text, /저장하지 않았습니다 \(404\)/)
+  assert.match(text, /새로고침/)
+  assert.doesNotMatch(text, /다시 시도/)
+})

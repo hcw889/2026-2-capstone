@@ -3,7 +3,11 @@
 Generic review detail lives under the posting and application identifiers. Check
 both the application program code and the immutable posting snapshot; a different
 posting returns 404. Keep the built-in detail implementation and DocumentViewer
-unchanged, and import the viewer in the separate generic screen.
+unchanged, and import the viewer in the separate generic screen. An application
+the applicant cancelled (`cancelled`, see [applicant-cancel](./applicant-cancel.md))
+is outside every generic officer route: `_load` answers 404 with the cancelled
+message for detail, checks, decision, written PDF and page preview, and bulk
+preflight skips it so the decision write refuses the whole batch.
 
 Store human document and criterion confirmations in the additive
 GenericReviewChecks table. Bind checks to the full evidence fingerprint, including

@@ -8,7 +8,8 @@ from uuid import uuid4
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from sqlmodel import select
 
-from ..models import Application, Review, STATUS_REVIEWING, STATUS_SUBMITTED, SupplementFile, get_session, transactional_write
+from ..models import (Application, CANCELLED_OFFICER_MESSAGE, Review, STATUS_CANCELLED, STATUS_REVIEWING, STATUS_SUBMITTED,
+                      SupplementFile, get_session, transactional_write)
 from ..receipt_review import validate_original
 from ..review_revision import update_review
 from ..rules.programs import JOB_PACKAGE
@@ -76,6 +77,9 @@ def submit_supplement(application_id: int, requested_at: str = Form(...),
 @router.get("/api/officer/applications/{application_id}/supplement-files/{document_id}")
 def view_supplement(application_id: int, document_id: str):
     with get_session() as session:
+        app = session.get(Application, application_id)
+        if app is not None and app.status == STATUS_CANCELLED:
+            raise HTTPException(404, CANCELLED_OFFICER_MESSAGE, headers={"Cache-Control": "private, no-store"})
         original = session.get(SupplementFile, document_id)
         if not original or original.application_id != application_id:
             raise HTTPException(404, "보완 서류를 찾지 못했습니다.")

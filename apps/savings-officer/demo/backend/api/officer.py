@@ -44,9 +44,10 @@ from ..officer_corrections import (
 )
 from ..review_reasons import annotate_findings, project_reasons
 from ..models import (
+    STATUS_CANCELLED,
     STATUS_DECIDED,
-    STATUS_DRAFT,
     STATUS_REVIEWING,
+    SUBMITTED_STATUSES,
     UNASSIGNED_SLOT,
     Application,
     Document,
@@ -241,11 +242,25 @@ class Entry:
         return self.review.officer_decision if self.review else None
 
 
+def _require_visible(app: Application | None, message: str) -> Application:
+    """담당자가 볼 수 있는 신청인가. 작성 중(draft)과 신청자가 취소한 신청(cancelled)은 404다.
+
+    취소한 신청은 담당자 화면에서 숨긴다(신청자 취소, `api/review.py`의 `cancel`). 열어 둔 상세나 오래된 목록에서
+    들어오면 왜 없어졌는지 알 수 있게 신청번호와 함께 알린다. 판단·보완 요청·판독값 수정은 쓰기 트랜잭션 안에서 이
+    검사를 하므로, 신청자 취소와 겹쳐도 취소된 신청에 판단을 덮어쓰지 않는다.
+    """
+    if app is None or app.status not in SUBMITTED_STATUSES:
+        if app is not None and app.status == STATUS_CANCELLED:
+            raise HTTPException(404, f"신청자가 취소한 신청입니다({app.application_no}). 목록을 새로고침해 주세요.")
+        raise HTTPException(404, message)
+    return app
+
+
 def _load_entries() -> list[Entry]:
-    """제출된 신청 건 전부. 임시저장(draft)은 담당자에게 보이지 않는다."""
+    """제출된 신청 건 전부. 임시저장(draft)과 신청자가 취소한 신청(cancelled)은 담당자에게 보이지 않는다."""
     with get_session() as s:
         apps = list(
-            s.exec(select(Application).where(Application.status != STATUS_DRAFT)).all()
+            s.exec(select(Application).where(Application.status.in_(SUBMITTED_STATUSES))).all()
         )
         reviews = {r.application_id: r for r in s.exec(select(Review)).all()}
     return [Entry(a, reviews.get(a.id or 0)) for a in apps]
@@ -924,9 +939,7 @@ def read_authored_form(application_id: int, form_no: str) -> Response:
     and paper-consent checks. No original, archive, or database row is written.
     """
     try:
-        application = load_application(application_id)
-        if application.status == STATUS_DRAFT:
-            raise HTTPException(404, "아직 제출되지 않은 신청 건입니다.")
+        _require_visible(load_application(application_id), "아직 제출되지 않은 신청 건입니다.")
         return export_form(application_id, form_no)
     except HTTPException as exc:
         exc.headers = {**(exc.headers or {}), "Cache-Control": "private, no-store"}
@@ -943,7 +956,7 @@ def _incoming_household_warnings(app: Application) -> list[dict[str, Any]]:
         sources = session.exec(
             select(Application, Review).join(Review, Review.application_id == Application.id)
             .where(Application.program_code == app.program_code,
-                   Application.status != STATUS_DRAFT, Application.id != app.id)
+                   Application.status.in_(SUBMITTED_STATUSES), Application.id != app.id)
         ).all()
     warnings = []
     for source, source_review in sources:
@@ -985,9 +998,7 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
 
-    app = load_application(application_id)
-    if app.status == STATUS_DRAFT:
-        raise HTTPException(404, "아직 제출되지 않은 신청 건입니다.")
+    app = _require_visible(load_application(application_id), "아직 제출되지 않은 신청 건입니다.")
 
     with get_session() as s:
         review = s.exec(
@@ -1145,9 +1156,7 @@ def _apply_decision(
     application_id: int, role: OfficerRole, decision: str, memo: str, expected_revision: int | None = None
 ) -> dict[str, Any]:
     with get_session() as s:
-        app = s.get(Application, application_id)
-        if app is None or app.status == STATUS_DRAFT:
-            raise HTTPException(404, "심사할 수 있는 신청 건이 아닙니다.")
+        app = _require_visible(s.get(Application, application_id), "심사할 수 있는 신청 건이 아닙니다.")
         review = s.exec(
             select(Review).where(Review.application_id == application_id)
         ).first()
@@ -1278,9 +1287,7 @@ def _apply_supplement_request(
     application_id: int, role: OfficerRole, targets: list[SupplementTargetBody], expected_revision: int | None
 ) -> dict[str, Any]:
     with get_session() as s:
-        app = s.get(Application, application_id)
-        if app is None or app.status == STATUS_DRAFT:
-            raise HTTPException(404, "심사할 수 있는 신청 건이 아닙니다.")
+        app = _require_visible(s.get(Application, application_id), "심사할 수 있는 신청 건이 아닙니다.")
         review = s.exec(select(Review).where(Review.application_id == application_id)).first()
         if review is None:
             raise HTTPException(400, "심사 결과가 없어 보완을 요청할 수 없습니다.")
@@ -1357,9 +1364,7 @@ class FieldCorrectionBody(BaseModel):
 
 def _apply_field_correction(application_id: int, role: OfficerRole, body: FieldCorrectionBody) -> dict[str, Any]:
     with get_session() as s:
-        app = s.get(Application, application_id)
-        if app is None or app.status == STATUS_DRAFT:
-            raise HTTPException(404, "심사할 수 있는 신청 건이 아닙니다.")
+        app = _require_visible(s.get(Application, application_id), "심사할 수 있는 신청 건이 아닙니다.")
         review = s.exec(select(Review).where(Review.application_id == application_id)).first()
         if review is None:
             raise HTTPException(400, "심사 결과가 없어 판독값을 고칠 수 없습니다.")
