@@ -1,0 +1,253 @@
+"""A render match is fresh, local and complete, and never overrides other checks."""
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+
+from demo.backend.ocr import localocr, pdftext, read_document, render_match
+from demo.backend.rules.doc_check import check_document
+from demo.backend.tests.test_nonresident_text_pdf import pdf, requirement, stored
+from demo.backend.tests.test_portal_uploads import client  # noqa: F401 (fixture)
+from demo.backend.api.common import document_fact
+from demo.backend.api.officer import _document_view
+from demo.backend.engine_adapter import to_engine_documents
+from engine_v2.extractors import resident_abstract
+from engine_v2.pipeline.preprocess import PageSource
+from engine_v2.pipeline.text_layer_trust import RENDER_MATCH, source_reason, unverified_text_reason
+
+
+@pytest.mark.parametrize("birth", ["1999-1-2", "1999년 1월 2일", "1999.01.02", "19990102"])
+def test_applicant_birth_preserves_component_boundaries(birth):
+    assert pdftext.extract_applicant(f"신청인: 가상인 ({birth})") == ("가상인", date(1999, 1, 2))
+
+
+def test_spaced_date_in_one_cell():
+    assert resident_abstract._history_date("2 0 0 5 - 0 3 - 0 2") == date(2005, 3, 2)
+    assert resident_abstract._history_date("2 0 0 5 - 0 2 - 3 1") is None
+    assert resident_abstract._history_date("2005-03-02 2006-02-01") is None
+    assert pdftext.extract_applicant("신청인: 가상인 (1999-2-29)") is None
+
+
+def test_split_header_date_requires_one_complete_right_hand_date():
+    def header(*tokens):
+        line = [SimpleNamespace(text=t, cy=12, x0=55 + i * 5, conf=.95) for i, t in enumerate(tokens)]
+        return resident_abstract._parse_header([line])["issue"]
+
+    assert header("2026년", "03월", "03일") == date(2026, 3, 3)
+    assert header("2026년", "02월", "30일") is None
+    assert header("2026년", "03월", "03일", "기준") is None
+    assert pdftext.extract_applicant("신청인: 가상인 (1999-01-011)") is None
+
+
+def _mock_render(monkeypatch, *, change=None):
+    # Feed the extractor independent OCR words, never a precomputed PASS.
+    def pages(path, engine):
+        if change == "error":
+            raise RuntimeError("no inference")
+        if change == "missing":
+            return []
+        reads = localocr._text_layer_pages(path)
+        for page, result in reads:
+            if change != "text":
+                page.source = PageSource.RENDER
+            result.engine = "own"
+            if change == "date":
+                for word in result.words:
+                    word.text = word.text.replace("2026-10-01", "2026-10-02")
+            if change == "low":
+                for word in result.words:
+                    word.confidence = .2
+        return reads
+    monkeypatch.setenv("ENGINE_V2_OCR", "own")
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", pages)
+
+
+@pytest.mark.parametrize("change", [None, "missing", "date", "low", "error", "text"])
+def test_match_flows_through_storage_and_reuse(change, monkeypatch, tmp_path):
+    _mock_render(monkeypatch, change=change)
+    ocr = read_document(str(pdf(tmp_path / "FAKE.pdf")))
+    verdict = check_document(requirement(), ocr)
+    matched = change is None
+    assert verdict.status == ("PASS" if matched else "NEEDS_REVIEW")
+    row = stored(ocr, verdict.status)
+    assert (_document_view(row, {})["ocr_fallback_reason"] == RENDER_MATCH) == matched
+    doc = to_engine_documents([document_fact(row)], [requirement()])[0]
+    assert doc.required_evidence_review == (not matched)
+
+
+def test_only_exact_render_provenance_qualifies():
+    for tier, engine, reason in (("pdftext", "own", RENDER_MATCH), ("localocr", "pdftext", RENDER_MATCH),
+                                 ("localocr", "own", RENDER_MATCH + " / PDF_TEXT_UNVERIFIED")):
+        assert unverified_text_reason(source_reason("면접확인서", tier, engine, reason))
+    assert not render_match._all_pages_read(SimpleNamespace(page_count=1), [])
+
+
+@pytest.mark.parametrize("value,score,expected", [
+    ("990101-1234567", .99, "990101-1******"),
+    ("990102-1234567", .99, "990101"),
+    ("990101-1234567", .5, "990101"),
+    ("990101", .99, "990101"),
+])
+def test_truncated_birth_cell_needs_independent_masked_read(monkeypatch, value, score, expected):
+    from demo.backend.ocr.base import BBox
+    from engine_v2.pipeline.ocr import OcrWord
+
+    box = BBox(0, 10, 10, 70, 20)
+    word = OcrWord("990101", .95, (42, 42, 150, 83))
+    read = SimpleNamespace(words=[word])
+    monkeypatch.setattr(render_match, "_read_clip", lambda *args: (value, score))
+    render_match._reread_birth_cell(None, read, box)
+    assert word.text == expected
+    assert word.confidence == .95
+
+
+@pytest.mark.parametrize("marker,status", [
+    ("", "PASS"), ("1 / 1", "PASS"), ("1 / 3", "FAIL"), ("1/", "NEEDS_REVIEW"),
+])
+def test_numbering_only_required_when_present(tmp_path, monkeypatch, marker, status):
+    from demo.backend.tests.test_text_abstract_completeness import _one_page, _pdf, _verdict, PROGRAM_CODES
+
+    _mock_render(monkeypatch)
+    path = _pdf(tmp_path / "FAKE-pages.pdf", _one_page(marker))
+    for program in PROGRAM_CODES:
+        ocr, verdict = _verdict(path, program)
+        assert verdict.status == status
+        if not marker:
+            assert "쪽표기자료" not in ocr.fields
+            assert "판독검증실패" not in ocr.fields
+        if status == "FAIL":
+            assert "PAGES_INCOMPLETE" in {f.code for f in verdict.findings}
+
+
+def test_unmarked_layer_cannot_override_a_visible_total(tmp_path, monkeypatch):
+    from demo.backend.tests.test_text_abstract_completeness import _one_page, _pdf, _verdict, PROGRAM_CODES
+
+    plain = _pdf(tmp_path / "FAKE-plain.pdf", _one_page(""))
+    numbered = _pdf(tmp_path / "FAKE-numbered.pdf", _one_page("1/3"))
+    _mock_render(monkeypatch)
+    render = localocr.rendered_ocr_pages
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", lambda path, engine: render(numbered, engine))
+    assert _verdict(plain, PROGRAM_CODES[0])[1].status == "NEEDS_REVIEW"
+
+
+def test_repeated_birth_and_spaced_cells_must_be_read_on_each_page(monkeypatch, tmp_path):
+    from demo.backend.tests.test_text_abstract_completeness import _pdf, _three_pages, _verdict, PROGRAM_CODES
+
+    _mock_render(monkeypatch)
+    path = _pdf(tmp_path / "FAKE-multi.pdf", _three_pages())
+    render = localocr.rendered_ocr_pages
+    cropped = []
+
+    def first_pass(path, engine):
+        pages = render(path, engine)
+        for pg, read in pages:
+            for word in read.words:
+                if word.text.startswith("990101-"):
+                    word.text = "9 9 0 1 0 1"
+                elif word.text == "3/3":
+                    word.text = "3 1 3"
+                elif word.text == "1/3" or word.text == "2021-03-02":
+                    word.confidence = .84
+                elif word.text == "10" and word.bbox_px[0] < .115 * pg.pixel_size[0]:
+                    word.text = "1 0"
+        return pages
+
+    def reread(page, clip):
+        # The fake line recognizer gets only the actual crop, no expected value.
+        value = page.get_text("text", clip=clip).strip().splitlines()[0]
+        cropped.append((page.number, "".join(value.split())))
+        return value, .96
+
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", first_pass)
+    monkeypatch.setattr(render_match, "_read_clip", reread)
+    ocr, verdict = _verdict(path, PROGRAM_CODES[0])
+    assert verdict.status == "PASS"
+    assert ocr.fallback_reason == RENDER_MATCH
+    assert {(0, "1/3"), (2, "3/3"), (2, "10"), (1, "2021-03-02")} <= set(cropped)
+    assert {page for page, value in cropped if value.startswith("990101-")} == {0, 1, 2}
+    assert "990101-1234567" not in str(ocr)
+
+
+@pytest.mark.parametrize("recheck", [("3/3", .84), ("3/4", .99), ("313", .99)])
+def test_unconfirmed_third_page_keeps_officer_only_reason(monkeypatch, tmp_path, recheck):
+    from demo.backend.tests.test_text_abstract_completeness import _pdf, _three_pages, _verdict, PROGRAM_CODES
+
+    _mock_render(monkeypatch)
+    path = _pdf(tmp_path / "FAKE-multi.pdf", _three_pages())
+    render = localocr.rendered_ocr_pages
+
+    def first_pass(path, engine):
+        pages = render(path, engine)
+        for word in pages[2][1].words:
+            if word.text == "3/3":
+                word.text = "3 1 3"
+        return pages
+
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", first_pass)
+    monkeypatch.setattr(render_match, "_read_clip", lambda *args: recheck)
+    ocr, verdict = _verdict(path, PROGRAM_CODES[0])
+    assert verdict.status == "NEEDS_REVIEW"
+    assert "3쪽" in ocr.quality_note and "쪽번호" in ocr.quality_note
+    assert "누락" not in ocr.quality_note and "가상인" not in ocr.quality_note
+
+
+def test_split_change_notice_is_not_part_of_previous_address(tmp_path):
+    from demo.backend.tests.test_text_abstract_completeness import _pdf, _three_pages
+
+    path = _pdf(tmp_path / "FAKE-notes.pdf", _three_pages())
+    ex = resident_abstract.extract(localocr._text_layer_pages(path))
+    rows = {entry.no: entry for entry in ex.history}
+    assert "주소변경]" not in rows[7].address_text
+    assert "변경]" not in rows[9].address_text
+    assert rows[9].notes[0].endswith("주소변경]")
+    assert rows[11].notes[0].endswith("변경]")
+
+
+def test_page_diagnostic_is_only_returned_to_officer(client, monkeypatch, tmp_path):
+    from demo.backend import models
+    from demo.backend.tests.test_portal_uploads import new_app, upload
+    from demo.backend.tests.test_text_abstract_completeness import _pdf, _three_pages, sample
+
+    monkeypatch.setenv("ENGINE_V2_OCR", "own")
+    pages = _three_pages()
+    for word in pages[2][1].words:
+        if word.text == "3 / 3":
+            word.text = "3 / 4"
+    path = _pdf(tmp_path / "FAKE-unclear-total.pdf", pages)
+    application = new_app(client, name=sample.NAME, birth=sample.BIRTH)
+    data, _ = upload(client, application, path, "resident_abstract")
+    assert data["status"] == "UPLOADED"
+    assert "quality_note" not in str(data) and "3쪽" not in str(data)
+    with models.get_session() as session:
+        row = session.get(models.Document, data["document_id"])
+        view = _document_view(row, {})
+    assert view["status"] == "NEEDS_REVIEW"
+    note = view["ocr_quality_note"]
+    assert "3쪽" in note and "쪽번호" in note
+    assert sample.NAME not in note and sample.BIRTH not in note
+
+
+@pytest.mark.parametrize("before,after,reason", [
+    ("3/3", "3/4", "쪽번호"),
+    ("2021-03-02", "2021-03-03", "주소이력"),
+])
+def test_valid_conflict_is_not_replaced_by_text_layer(tmp_path, monkeypatch, before, after, reason):
+    from demo.backend.tests.test_text_abstract_completeness import _pdf, _three_pages, _verdict, PROGRAM_CODES
+
+    _mock_render(monkeypatch)
+    render = localocr.rendered_ocr_pages
+
+    def disagree(path, engine):
+        pages = render(path, engine)
+        for _, read in pages:
+            for word in read.words:
+                if word.text == before:
+                    word.text, word.confidence = after, .84
+        return pages
+
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", disagree)
+    monkeypatch.setattr(render_match, "_read_clip", lambda *args: pytest.fail("conflicting value retried"))
+    path = _pdf(tmp_path / "FAKE-conflict.pdf", _three_pages())
+    ocr, verdict = _verdict(path, PROGRAM_CODES[0])
+    assert verdict.status == "NEEDS_REVIEW"
+    assert reason in ocr.quality_note and ocr.fallback_reason != RENDER_MATCH

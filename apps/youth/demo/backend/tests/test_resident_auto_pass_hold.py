@@ -1,4 +1,4 @@
-"""11-30 D10: a 주민등록초본 is never an automatic PASS (doc_check.RESIDENT_ABSTRACT_AUTO_PASS_HOLD).
+"""11-30 D10: an uncorroborated 주민등록초본 is never an automatic PASS (doc_check.RESIDENT_ABSTRACT_AUTO_PASS_HOLD).
 
 Synthetic only. A text-layer 초본 whose drawn page differs from its text layer (another person's 초본 with the applicant's
 name in the text layer) passed automatically on both programs' main; the render-OCR cross-check meant to stop it was
@@ -170,7 +170,7 @@ def test_applicant_response_scope_is_unchanged(client, tmp_path):
 def test_officer_sees_the_actual_reason():
     view = describe(HOLD)
     assert view["category"] == "manual" and "자동 적합 보류" in view["title"]
-    assert "검증된 방법이 없어" in view["explanation"]
+    assert "신청인·발급일·주소 이력" in view["explanation"]
     assert any("신청인 성명·생년월일" in item for item in view["details"])
     annotated = annotate_findings([{"code": HOLD, "message": "주민등록초본은 담당자가 원본을 직접 확인합니다.",
                                     "severity": "NEEDS_REVIEW", "detail": "근거"}], {})

@@ -2,8 +2,7 @@
 
 Reads supported labels and their observed coordinates without OCR. It does not
 prove that a text layer matches visible glyphs or that a document is authentic.
-The chain applies visibility checks; all real resident-abstract reads retain the
-D10 no-auto-PASS hold. Generic qualification forms have no name/birth reader;
+The chain applies visibility checks and holds uncorroborated resident reads. Generic qualification forms have no name/birth reader;
 notification subscriber cells use LocalOcr's dedicated coordinate extractor.
 Encrypted/unreadable files retain the existing conservative result.
 
@@ -67,7 +66,7 @@ _TRANSFER_RE = re.compile(
 )
 _APPLICANT_RE = re.compile(
     r"신청인[:：]?([가-힣]{2,6})[（(]?"
-    r"(\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{4}년\d{1,2}월\d{1,2}일|\d{8})"
+    r"(\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{4}년\d{1,2}월\d{1,2}일|\d{8})(?!\d)"
 )
 #: 건강보험 자격확인서의 "가구원수 4명" 표기만 읽는다.
 _HOUSEHOLD_RE = re.compile(r"가구원\s*수\s*[:：]?\s*(\d{1,2})")
@@ -170,14 +169,15 @@ def extract_applicant(text: str) -> tuple[str, date] | None:
     if not match:
         return None
     name, raw_date = match.groups()
-    digits = re.sub(r"\D", "", raw_date)
-    if len(digits) != 8:
-        return None
-    try:
-        birth = date(int(digits[:4]), int(digits[4:6]), int(digits[6:8]))
-    except ValueError:
-        return None
-    return name, birth
+    labeled = _DATE_RE.fullmatch(raw_date)
+    if labeled:
+        birth = _to_date(labeled.groups())
+    else:
+        try:
+            birth = date(int(raw_date[:4]), int(raw_date[4:6]), int(raw_date[6:8]))
+        except ValueError:
+            return None
+    return (name, birth) if birth else None
 
 
 def extract_household_size(text: str) -> str | None:

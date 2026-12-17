@@ -77,7 +77,7 @@ scripts/stop.sh          # 끄기 (savings / youth / all). 로그: .run/*.log
   전체 초기화: 해당 앱 폴더에서 `.venv/bin/python -m demo.backend.reset`(확인 `y`, 스크립트에서는 `--yes`; 업로드 복구 저널 폴더는 지우지 않음).
 - 담당자 화면용 합성 신청 2건(두배적금): `cd apps/savings-officer && .venv/bin/python -m demo.fixtures.make_samples && .venv/bin/python -m demo.backend.tools.seed_officer_demo`
   (정리 `--clean`). 이 도구는 **시험용 고정 판독(fixture)**으로 시드하므로 그 '정상' 신청의 초본은 PASS로 보입니다 — 실제 업로드가 아닙니다.
-  실제 업로드의 초본은 항상 확인필요입니다(D10 보류, [04 S8](04-safety-and-invariants.md)).
+  실제 업로드의 초본은 [글자층·화면 대조](33-pdf-render-match.md)를 통과해야 적합이 가능합니다.
 
 ### 실서버 연기 시험 (업로드 → 원본 확인 → 실제 ONNX 판독 → 판정)
 
@@ -91,9 +91,9 @@ apps/savings-officer/.venv/bin/python scripts/e2e_smoke.py        # 기대 마�
 
 | 올린 것 | 기대 저장 판정 | 판독 |
 |---|---|---|
-| `초본-글자층.pdf` | NEEDS_REVIEW, `RESIDENT_ABSTRACT_MANUAL_REVIEW` (D10 보류) | `pdftext` 글자층, 신뢰도 0.95 |
+| `초본-글자층.pdf` | PASS, `PDF_RENDER_MATCH_V1` | `localocr`/`own`, 신뢰도 0.95 |
 | `초본-스캔.png` | NEEDS_REVIEW, 스캔 안전장치 사유들 + `RESIDENT_ABSTRACT_MANUAL_REVIEW` | `localocr`/`own` (PP-OCRv5 ONNX) |
-| 같은 글자층 초본을 **다른 신원(나다른)**의 신청에 | FAIL, `IDENTITY_MISMATCH` (확정 FAIL은 보류하지 않음) | `pdftext` |
+| 같은 글자층 초본을 **다른 신원(나다른)**의 신청에 | FAIL, `IDENTITY_MISMATCH` (확정 FAIL은 보류하지 않음) | `localocr`/`own` |
 | (참고) 같은 **스캔** 초본을 다른 신원의 신청에 | NEEDS_REVIEW, `IDENTITY_UNCERTAIN` + 스캔 사유 + 보류 — 부적합이 아님 | `localocr`/`own`, 신뢰도 0.4: 판독이 불확실하면 본인 불일치를 확정하지 않고 담당자 확인으로 보낸다(설계) |
 
 그리고 신청자 응답 범위(두 사업 모두 `UPLOADED`/`REUPLOAD_REQUIRED`만 — 판독값·담당자 확인 사유·담당자 근거 없음), 원본 접근(소유 신청자·로그인한 담당자 = 올린 파일과
@@ -108,7 +108,7 @@ apps/savings-officer/.venv/bin/python scripts/e2e_smoke.py        # 기대 마�
    같은 서버에서 같은 성명·생년월일·휴대폰 번호로 다시 인증하면 새 신청이 아니라 앞서 만든 신청으로 이어집니다(묶음 A3, [31](31-applicant-bundle-a.md)). 신청을 새로 하나 더 만들려면 휴대폰 번호를 바꿉니다.
 3. 서식을 채운다. 제출에 꼭 필요한 것: **서식2**의 전북 최종 전입일·현 직장 입사일(달력에서 연→월→일)과 근로 형태, **서식5** 동의·서명.
 4. 서류 업로드 화면에서 **근로유형**을 먼저 고르고, 칸마다 **서류에 적힌 발급일**을 넣은 뒤 파일을 고른다. 신청자에게는 판정 대신 '업로드됨'만 보인다. **제출**한다.
-5. 담당자 화면(5174) 목록에는 **제출된 신청만** 보인다. 상세에서 서류별 사유(초본: '주민등록초본 원본 대조 필요(자동 적합 보류)'와 확인 항목)와 원본을 본다.
+5. 담당자 화면(5174) 목록에는 **제출된 신청만** 보인다. 상세에서 서류별 판독 방식, 화면 대조 결과, 확인 사유와 원본을 본다.
    어떤 판독기가 읽었는지는 담당자 API로 본다(숫자 id는 화면 주소 `/officer/review/<id>`의 숫자. 제출 전 초안은 404):
 
    ```bash
@@ -139,7 +139,7 @@ scripts/test-all.sh --full     # + 두 백엔드 전체 pytest (scripts/full_pyt
 | 프런트 ×3 | officer·youth: `tsc -b`·`build`·`lint`·`.github/ci/frontend.mjs`, applicant: `lint`·`build`·`node --test` | 실패 0 |
 | 신청자 공용 디자인 | youth와 savings-applicant 신청자 화면의 공용 디자인 파일이 같은지(`sync-shared-styles.mjs --check`) | `공용 파일이 모두 같습니다.` |
 | 합성 대체 자료 | `make_synthetic_assets.py --check` — 서식 PDF 8종×3앱의 쪽 수·크기·합성 표시, 합성 로고 크기 | `SYNTHETIC_ASSETS_OK` |
-| 실제 ONNX (`--onnx`) | 두 앱에서 합성 초본 3건을 실제 판독·판정 (§3 연기 시험 표와 같은 기대, 스캔은 ONNX 인식 호출 1회 이상) | `ONNX_SMOKE_OK` |
+| 실제 ONNX (`--onnx`) | 두 앱에서 합성 초본 5건을 실제 판독·판정 (§3 연기 시험 3건, 정상 3쪽은 전 쪽 OCR 후 적합, 중간 쪽 누락은 부적합) | `ONNX_SMOKE_OK` |
 | 전체 pytest (`--full`, 모델·합성 글꼴 있음) | 앱 하나씩, 중복 잠금·디스크 보호(시작 20GB, 중단 6GB), 종료 시 임시 폴더 정리 | 최종 실행: officer **5836 passed / 2 skipped**, youth **4516 passed / 2 skipped**, 실패 0. skip은 각 앱에 없는 기능. 최신 최종 회귀·실행 구분·한계는 [23](23-final-review-sync.md) |
 
 - 통합 당시 결과와 최신 결과를 구분합니다. 평가 당시 전체 시험·skip 수와 버전은 [13 최종 평가](13-final-quality-evaluation.md), 후속 개선은 [16](16-field-quality-improvements.md), 최종 회귀 실행은 [17](17-final-regression-audit.md)에 구분해 기록합니다.

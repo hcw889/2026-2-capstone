@@ -2,7 +2,8 @@
 
 This temporary technical hold never changes raw values, confidence or certain
 FAIL findings. Raster-only OCR and authenticated generated forms keep their path.
-A new real PDF read marks any text-bearing page, including mixed documents;
+A full render match qualifies only a fresh local OCR read. Other text-bearing
+PDFs, including mixed documents, keep the hold;
 historical engine=pdftext rows can be identified without rewriting snapshots.
 """
 import re
@@ -11,6 +12,13 @@ from pathlib import Path
 AUTO_PASS_HOLD = True
 REASON = "PDF_TEXT_UNVERIFIED"
 RASTER_ONLY = "PDF_RASTER_ONLY"
+RENDER_MATCH = "PDF_RENDER_MATCH_V1"
+
+
+def render_matched(tier, engine, reason):
+    return tier == "localocr" and engine == "own" and reason == RENDER_MATCH
+
+
 _TOKEN = re.compile(r"(?:^|[\s/])PDF_TEXT_UNVERIFIED(?::|$)")
 
 
@@ -32,6 +40,8 @@ def source_reason(doc_type, tier, engine="", reason="", file_format="pdf"):
     # Historical own/missing-engine PDFs may mix OCR and text pages. Absence of
     # a text marker is not proof of raster-only input. A fresh bounded check must
     # explicitly establish that provenance; old snapshots remain untouched.
+    if render_matched(tier, engine, reason):
+        return reason
     if (RASTER_ONLY not in str(reason or "").split(" / ")
             or engine == "pdftext" or tier == "pdftext"):
         return " / ".join(filter(None, [reason, REASON + ":PROVENANCE_MISSING"]))
@@ -45,6 +55,7 @@ def mark_text_pdf(result, file_path):
     real uploads always read an existing staged file.
     """
     if (not AUTO_PASS_HOLD or result.tier == "fixture" or result.confidence < .85
+            or render_matched(result.tier, result.engine, result.fallback_reason)
             or str(result.detected_doc_type) == "주민등록초본"
             or Path(file_path).suffix.lower() != ".pdf" or not Path(file_path).is_file()):
         return

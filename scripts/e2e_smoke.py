@@ -4,7 +4,7 @@ usage (저장소 루트): apps/savings-officer/.venv/bin/python scripts/e2e_smok
 
 서버마다:
   1. 신청 생성 → 데모 본인인증(김전북/1999-01-01) → 업로드
-       초본-글자층.pdf  기대 NEEDS_REVIEW (글자층 판독, D10 초본 자동 PASS 보류 RESIDENT_ABSTRACT_MANUAL_REVIEW)
+       초본-글자층.pdf  기대 PASS (글자층과 화면의 판독 결과 일치)
        초본-스캔.png    기대 NEEDS_REVIEW (실제 own ONNX OCR, 스캔 안전장치)
      다른 신청(본인인증 나다른)에 같은 글자층 초본 → 기대 FAIL (IDENTITY_MISMATCH, 확정 FAIL 그대로)
   2. 저장된 판정·사유·판독 계층을 DB에서 읽기 전용으로 확인 (apps/<앱>/demo/demo.db)
@@ -74,7 +74,7 @@ def new_application(base: str, program: str, name: str) -> tuple[httpx.Client, i
     created.raise_for_status()
     aid = created.json()["id"]
     verified = client.post(f"/api/applications/{aid}/identity", json={
-        "name": name, "birth": "1999-01-01", "phone": "01000000000", "pledge": True,
+        "name": name, "birth": "1999-01-01", "phone": f"010{aid:08d}", "pledge": True,
         "signature_data_url": signature_png(), "signature_kind": "electronic"})
     verified.raise_for_status()
     client.put(f"/api/applications/{aid}/doc-context", json={"work_category": "직장가입자"})  # 두배적금 근로유형(youth는 무시)
@@ -95,15 +95,15 @@ def run(name: str, target: dict) -> None:
     health = httpx.get(base + "/api/health", timeout=10).json()
     check(health.get("status") == "ok", f"health ok, OCR worker={health.get('ocr', {}).get('worker')}")
     client, aid = new_application(base, program, "김전북")
-    cases = [("초본-글자층.pdf", "NEEDS_REVIEW", "pdftext"), ("초본-스캔.png", "NEEDS_REVIEW", "own")]
+    cases = [("초본-글자층.pdf", "PASS", "own"), ("초본-스캔.png", "NEEDS_REVIEW", "own")]
     uploaded = {}
     for file, expect, engine in cases:
         path = WORK / file
         body = upload(client, aid, path)
         row = stored(app, body["document_id"])
         uploaded[file] = (body["document_id"], path.read_bytes())
-        check(row["status"] == expect and HOLD in row["codes"],
-              f"{file}: stored {row['status']} {row['codes']} (기대 {expect} + {HOLD})")
+        check(row["status"] == expect and (not row["codes"] if expect == "PASS" else HOLD in row["codes"]),
+              f"{file}: stored {row['status']} {row['codes']} (기대 {expect})")
         check(row["engine"] == engine, f"{file}: 판독 {row['tier']}/{row['engine']} (기대 엔진 {engine}), 신뢰도 {row['confidence']}")
         findings_text = json.dumps(body.get("findings", []), ensure_ascii=False)
         check(all("detail" not in finding for finding in body.get("findings", [])), f"{file}: 신청자 응답에 담당자 근거 없음")

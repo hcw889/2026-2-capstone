@@ -34,6 +34,7 @@ COMMON_GLOBS = (
     'engine_v2/tools/common_ocr_parity.py',
     'demo/backend/ocr/__init__.py',
     'demo/backend/ocr/base.py',
+    'demo/backend/ocr/render_match.py',
     'demo/backend/ocr/file_evidence.py',
     'demo/backend/ocr/fixture.py',
     'demo/backend/ocr/jbai.py',

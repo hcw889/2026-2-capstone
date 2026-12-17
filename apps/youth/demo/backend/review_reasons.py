@@ -98,10 +98,10 @@ TITLES: dict[str, str] = {
     "ACCOUNT_COPY_REVIEW": "통장 사본 담당자 확인 대상",
     "RESIDENT_ABSTRACT_MANUAL_REVIEW": "주민등록초본 원본 대조 필요(자동 적합 보류)",
 }
-#: 11-30 D10 임시 안전장치(doc_check._resident_abstract_hold): 초본은 판독 경로와 관계없이 자동 적합으로 확정하지 않는다.
+#: 11-30 D10 임시 안전장치(doc_check._resident_abstract_hold): 초본의 두 판독 결과를 대조하지 못했을 때 원본 확인을 요청한다.
 #: 담당자 화면은 finding.detail을 그리지 않으므로 같은 근거를 설명·세부 항목으로 투영한다. 신청자 응답에는 실리지 않는다.
-RESIDENT_HOLD_EXPLANATION = ("초본은 자동 적합으로 확정하지 않습니다. PDF 글자층·판독값이 화면에 보이는 원본과 같은지 자동으로 "
-                             "확인할 검증된 방법이 없어(임시 안전장치), 판독값을 원본 화면과 대조해야 합니다.")
+RESIDENT_HOLD_EXPLANATION = ("이번 초본은 화면과 PDF 글자층에서 신청인·발급일·주소 이력이 모두 일치하는지 "
+                             "확인하지 못했습니다. 아래 항목을 원본과 대조해 주세요.")
 RESIDENT_HOLD_DETAILS = (
     "신청인 성명·생년월일이 신청자 본인과 같은지",
     "발급일이 판독값과 같은지",

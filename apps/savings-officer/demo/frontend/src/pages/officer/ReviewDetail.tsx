@@ -204,7 +204,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
                 {finding.link && /^https?:\/\//.test(finding.link) && <a href={finding.link} target="_blank" rel="noreferrer">기존 안내 보기</a>}
               </li>)}</ul> : <p className="muted">이 서류에 저장된 확인 사유가 없습니다.</p>}
               {activeDoc.ocr_quality_note && <p className="ocr-note">{activeDoc.ocr_quality_note}</p>}
-              {activeDoc.ocr_fallback_reason && <p className="ocr-note">{activeDoc.ocr_fallback_reason}</p>}
+              {activeDoc.ocr_fallback_reason && <p className="ocr-note">{activeDoc.ocr_fallback_reason === 'PDF_RENDER_MATCH_V1' ? 'PDF 글자층과 화면에서 읽은 심사 항목이 일치합니다.' : activeDoc.ocr_fallback_reason}</p>}
               {fieldCaution && <p className="ocr-field-caution" role="note" data-ocr-field-caution>{fieldCaution}</p>}
               <dl className="fields">{Object.entries(activeDoc.extracted).map(([key, value]) => {
                 const view = formatField(key, value)

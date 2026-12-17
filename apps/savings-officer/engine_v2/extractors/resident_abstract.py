@@ -44,8 +44,8 @@ from .format_text import normalize_format_text
 ISO_DATE = re.compile(r"(\d{4})\s*[-.]\s*(\d{1,2})\s*[-.]\s*(\d{1,2})")
 KOR_DATE = re.compile(r"(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일")
 APPLICANT_DATE = re.compile(
-    r"(\d{4}\s*[-./]\s*\d{1,2}\s*[-./]\s*\d{1,2}|"
-    r"\d{4}\s*년\s*\d{1,2}\s*월\s*\d{1,2}\s*일|\d{8})"
+    r"(?<!\d)(\d{4}\s*[-./]\s*\d{1,2}\s*[-./]\s*\d{1,2}|"
+    r"\d{4}\s*년\s*\d{1,2}\s*월\s*\d{1,2}\s*일|\d{8})(?!\d)"
 )
 RRN = re.compile(r"(?<!\d)(\d{6})\s*(?:-\s*|(?=[0-9](?:\s*[\d*]){6}(?![\d*])))([0-9])")
 DOC_NO = re.compile(r"\d{4}-\d{4}-\d{4}-\d{4,5}")
@@ -162,6 +162,11 @@ class ResidentAbstractResult:
 
 
 # --- 유틸 ---------------------------------------------------------------
+def _history_date(text: str) -> date | None:
+    # OCR may insert spaces *within* digits. Only normalize a single date cell.
+    return _to_date(ISO_DATE.fullmatch(squash(normalize_format_text(text))))
+
+
 def _to_date(m: re.Match | None) -> date | None:
     if not m:
         return None
@@ -229,16 +234,25 @@ def _parse_header(lines: list[list[Word]]) -> dict:
                 if w.x0 > 70 and (m := PAGE_NO.match(w.text)):
                     out["page_no"] = (int(m.group(1)), int(m.group(2)))
                     out["page_confidence"] = w.conf
-            ws = [w for w in line if w.x0 > 50 and KOR_DATE.search(w.text)]
+            ws = [w for w in line if w.x0 > 50 and KOR_DATE.search(squash(w.text))]
             if ws and out["issue"] is None:
-                out["issue"] = _to_date(KOR_DATE.search(ws[0].text))
+                out["issue"] = _to_date(KOR_DATE.search(squash(ws[0].text)))
                 out["issue_words"] = ws
+            elif out["issue"] is None:
+                # A PDF often positions the year, month and day separately.
+                # Require the entire right-hand header cell to form one date.
+                right = [w for w in line if w.x0 > 50]
+                if len(right) > 1 and all(w.conf >= .85 for w in right):
+                    match = KOR_DATE.fullmatch(squash(line_text(right)))
+                    if match:
+                        out["issue"] = _to_date(match)
+                        out["issue_words"] = right
             if out["issuer"] is None and any(w.x0 > 55 for w in line) and ISSUER.search(t) and "증명" not in t:
                 out["issuer"] = t.strip()
-        if y < 26 and "주민등록번호" in squash(t) and (m := RRN.search(normalize_format_text(t))):
+        if y < 26 and "주민등록번호" in squash(t) and (m := RRN.search(squash(normalize_format_text(t)))):
             out["birth"] = _birth_from_rrn(m.group(1), m.group(2))
             out["gender"] = m.group(2)
-            out["birth_words"] = [w for w in line if RRN.search(normalize_format_text(w.text))]
+            out["birth_words"] = [w for w in line if RRN.search(squash(normalize_format_text(w.text)))]
             nws = [w for w in line if 15 <= w.x0 < 36 and "성명" not in w.text and not w.text.strip().startswith("(")]
             name = re.sub(r"[\s()（）]", "", "".join(w.text for w in nws))
             if name:
@@ -294,13 +308,16 @@ def _parse_applicant(lines: list[list[Word]]) -> dict:
         name = re.sub(r"[^가-힣]", "", remainder[:date_match.start()])
         if not re.fullmatch(r"[가-힣]{2,6}", name):
             continue
-        date_digits = re.sub(r"\D", "", date_match.group(1))
-        try:
-            if len(date_digits) != 8:
+        value = date_match.group(1)
+        if value.isdecimal():
+            try:
+                birth = date(int(value[:4]), int(value[4:6]), int(value[6:8]))
+            except ValueError:
                 continue
-            birth = date(int(date_digits[:4]), int(date_digits[4:6]), int(date_digits[6:8]))
-        except ValueError:
-            continue
+        else:
+            birth = _to_date(LABELED_DATE.fullmatch(value) or KOR_DATE.fullmatch(value))
+            if birth is None:
+                continue
         return {"name": name, "birth": birth, "words": line}
     return {"name": None, "birth": None, "words": []}
 
@@ -406,7 +423,7 @@ def _history_body_evidence(lines: list[list[Word]], start: float, end: float,
     numbers = [word for word in body if word.x0 < COL_NO_MAX_X
                and re.fullmatch(r"[0-9]{1,3}", word.text.strip())]
     dates = [word for word in body if COL_REPORT_X[0] <= word.x0 < COL_REPORT_X[1]
-             and _to_date(ISO_DATE.fullmatch(normalize_format_text(word.text))) is not None]
+             and _history_date(word.text) is not None]
 
     def near(a, b):
         return abs(a.cy - b.cy) <= 1.5 * max(a.y1 - a.y0, b.y1 - b.y0, .3)
@@ -429,7 +446,7 @@ def _report_cells_readable(lines: list[list[Word]], start: float, end: float) ->
               and COL_REPORT_X[0] <= word.x0 < COL_REPORT_X[1]
               and (re.search(r"[0-9]", normalize_format_text(word.text))
                    or re.fullmatch(r"[OoIl]{4}[-.][OoIl]{1,2}[-.][OoIl]{1,2}", word.text.strip()))]
-    return all(len(row) == 1 and _to_date(ISO_DATE.fullmatch(normalize_format_text(row[0].text))) is not None
+    return all(len(row) == 1 and _history_date(row[0].text) is not None
                for row in group_lines(tokens))
 
 
@@ -437,7 +454,7 @@ def _join_note_numbers(lines: list[list[Word]], start: float, end: float) -> lis
     """Associate a uniquely adjacent isolated number with a bracketed note row."""
     scoped = [line for line in lines if start <= line[0].cy < end]
     dated = [line[0].cy for line in scoped if any(
-        COL_REPORT_X[0] <= word.x0 < COL_REPORT_X[1] and ISO_DATE.fullmatch(normalize_format_text(word.text))
+        COL_REPORT_X[0] <= word.x0 < COL_REPORT_X[1] and _history_date(word.text)
         for word in line)]
     pitch = median(b - a for a, b in zip(dated, dated[1:])) if len(dated) > 1 else float('inf')
     numbers = [index for index, line in enumerate(scoped) if len(line) == 1 and
@@ -448,7 +465,7 @@ def _join_note_numbers(lines: list[list[Word]], start: float, end: float) -> lis
                    for word in line):
             continue
         if any(word.x0 < COL_NO_MAX_X for word in line) or any(
-                COL_REPORT_X[0] <= word.x0 < COL_REPORT_X[1] and ISO_DATE.fullmatch(normalize_format_text(word.text))
+                COL_REPORT_X[0] <= word.x0 < COL_REPORT_X[1] and _history_date(word.text)
                 for word in line):
             continue
         candidates = []
@@ -489,15 +506,19 @@ def _parse_rows(lines: list[list[Word]], start: float, end: float, page: int,
                 continue
             if w.x0 < COL_ADDR_MAX_X:
                 addr.append(t)
-            elif COL_OCCUR_X[0] <= w.x0 < COL_OCCUR_X[1] and ISO_DATE.fullmatch(normalize_format_text(t)):
-                occ = _to_date(ISO_DATE.fullmatch(normalize_format_text(t)))
-            elif COL_REPORT_X[0] <= w.x0 < COL_REPORT_X[1] and ISO_DATE.fullmatch(normalize_format_text(t)):
-                rep = _to_date(ISO_DATE.fullmatch(normalize_format_text(t)))
+            elif COL_OCCUR_X[0] <= w.x0 < COL_OCCUR_X[1] and (parsed := _history_date(t)):
+                occ = parsed
+            elif COL_REPORT_X[0] <= w.x0 < COL_REPORT_X[1] and (parsed := _history_date(t)):
+                rep = parsed
             elif COL_REASON_X[0] <= w.x0 < COL_REASON_X[1]:
                 reason.append(t)
             elif w.x0 >= COL_HOLDER_MIN_X:
                 holder.append(t)
 
+        # A bracketed change notice may be split at spaces in the PDF.
+        # Retain the whole notice instead of appending its tail to the last address.
+        if len(addr) > 1 and re.fullmatch(r"\[[^\[\]]+\]", " ".join(addr)):
+            addr = [" ".join(addr)]
         notes = [a for a in addr if a.startswith("[")]
         addr = [a for a in addr if not a.startswith("[")]
         pending_notes.extend(notes)
@@ -804,7 +825,7 @@ def _history_row_word(word) -> bool:
     text = word.text.strip()
     return ((word.x0 < COL_NO_MAX_X and re.fullmatch(r"\d{1,3}", text) is not None)
             or (COL_REPORT_X[0] <= word.x0 < COL_REPORT_X[1]
-                and ISO_DATE.fullmatch(normalize_format_text(text)) is not None))
+                and _history_date(text) is not None))
 
 
 def _history_end(page_lines, entries) -> tuple[str, int | None]:

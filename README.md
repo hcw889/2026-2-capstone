@@ -68,7 +68,7 @@ scripts/stop.sh             # 위 스크립트가 띄운 서버 끄기
 
 2026-12-01에는 세 원본 저장소 main을 당시 검증된 앱 스냅샷으로 동기화했습니다. 그때의 SHA·preserve·PR/CI·파일 동일성은 [최종 안정화 기록](handoff/23-final-review-sync.md)에 있습니다. 공식 개발 기준은 계속 capstone/main이며, 이후 서비스 흐름 감사는 [24번 문서](handoff/24-service-completeness-audit.md)에서 구분합니다.
 
-공통 OCR manifest(`apps/savings-officer` = `apps/youth`) sha256 `de4ce5d84f80f374c97c6018af08c95e95723af0688fa1125b0080beaa0fe47e`. OCR 모델: det `4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae`, rec `cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b`, 사전 `a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7`.
+공통 OCR manifest(`apps/savings-officer` = `apps/youth`) sha256 `c7ce6fc9a75aee7533aff71ba81817ddecd09a49a2b3ff058fb50303e3e2312d`. OCR 모델: det `4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae`, rec `cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b`, 사전 `a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7`.
 
 원본 저장소(GitHub `zohijin-k/26-2-savings-officer`, `-savings-applicant`, `-youth`)와 그 이력·PR은 그대로 남아 있습니다.
 **현재 통합 capstone main이 공식 개발 기준입니다.** 원본 저장소의 보관(archive) 여부와 기관 관리 계정은 별도 결정 사항입니다([handoff/12](handoff/12-institution-decisions.md)).
@@ -88,10 +88,9 @@ scripts/stop.sh             # 위 스크립트가 띄운 서버 끄기
 불확실성을 부적합으로 단정하지 않습니다. 담당자는 원본과 판독 근거를 대조해야 하며, 시스템의 서류 판정이 자동 최종 심사를 뜻하지 않습니다.
 
 판독은 별도 작업 프로세스에서 한 건씩, 작업량 한도 안에서만 돕니다. 읽지 못하거나 불확실하면 부적합으로 단정하지 않고 담당자 확인으로
-보냅니다. **주민등록초본은 어떤 실제 판독 경로로도 자동 적합(PASS)이 되지 않습니다**(2026-11-30 D10 임시 안전장치 — 화면과 다른 글자층을
-짜 맞춘 PDF로 다른 사람의 초본이 자동 적합되던 것이 재현됐고, 이를 자동으로 가려낼 검증된 방법이 없음). 확정 부적합은 그대로입니다.
-비초본 PDF도 글자층이 있거나 출처를 확인할 수 없으면 자동 PASS를 보류합니다(D10-b, [감사와 적용 범위](handoff/22-nonresident-pdf-safety.md)).
-전체 목록과 이유: [handoff/04](handoff/04-safety-and-invariants.md), 남은 한계: [handoff/08](handoff/08-limitations-and-decisions.md).
+보냅니다. 새로 올린 지원 PDF는 모든 쪽을 화면에 그려 자체 OCR로 다시 읽습니다. 글자층과 핵심 항목이 일치하고 서류별 검증도 통과하면
+담당자에게 적합으로 표시할 수 있습니다. 대조하지 못한 글자층 PDF와 스캔 초본은 계속 확인 대상입니다.
+[대조 범위와 한계](handoff/33-pdf-render-match.md), [기존 안전장치](handoff/04-safety-and-invariants.md), [기관 결정 사항](handoff/08-limitations-and-decisions.md).
 
 ## 5. 권리·라이선스 및 전달 상태
 

@@ -12,16 +12,19 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def complete_rows():
     rows = [{"models": {"det": "pinned"}, "models_pinned": {"det": "pinned"}}]
-    for name, status, engine in [
-        ("초본-글자층.pdf", "NEEDS_REVIEW", "pdftext"),
-        ("초본-스캔.png", "NEEDS_REVIEW", "own"),
-        ("초본-글자층-타인신원.pdf", "FAIL", "pdftext"),
+    for name, status, code in [
+        ("초본-글자층.pdf", "PASS", None),
+        ("초본-스캔.png", "NEEDS_REVIEW", "RESIDENT_ABSTRACT_MANUAL_REVIEW"),
+        ("초본-글자층-타인신원.pdf", "FAIL", "IDENTITY_MISMATCH"),
+        ("초본-전체3쪽.pdf", "PASS", None),
+        ("초본-중간쪽누락.pdf", "FAIL", "PAGES_INCOMPLETE"),
     ]:
+        pages = {"초본-전체3쪽.pdf": 3, "초본-중간쪽누락.pdf": 2}.get(name, 1)
         rows.append({"doc": name, "expect": status, "verdict": {
-            "status": status, "findings": [["IDENTITY_MISMATCH" if status == "FAIL"
-                else "RESIDENT_ABSTRACT_MANUAL_REVIEW", "synthetic"]]},
-            "read": {"engine": engine, "tier": "localocr" if engine == "own" else "pdftext"},
-            "calls": [{}] if engine == "own" else []})
+            "status": status, "findings": [[code, "synthetic"]] if code else []},
+            "read": {"engine": "own", "tier": "localocr", "pages": pages,
+                     "fallback": "PDF_RENDER_MATCH_V1" if name.endswith(".pdf") else ""},
+            "calls": [{}] * pages})
     return rows
 
 
@@ -38,6 +41,24 @@ class OnnxSmokeContract(unittest.TestCase):
     def test_complete_run_passes(self):
         result = self.check_rows(complete_rows())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_text_alone_cannot_certify_a_match(self):
+        rows = complete_rows()
+        rows[1]["calls"] = []
+        self.assertNotEqual(self.check_rows(rows).returncode, 0)
+        rows = complete_rows()
+        rows[1]["read"]["fallback"] = "PDF_TEXT_UNVERIFIED"
+        self.assertNotEqual(self.check_rows(rows).returncode, 0)
+
+    def test_all_three_pages_must_be_rendered(self):
+        rows = complete_rows()
+        rows[4]["calls"].pop()
+        self.assertNotEqual(self.check_rows(rows).returncode, 0)
+
+    def test_incomplete_document_needs_the_right_failure_reason(self):
+        rows = complete_rows()
+        rows[5]["verdict"]["findings"] = [["UNRELATED", "synthetic"]]
+        self.assertNotEqual(self.check_rows(rows).returncode, 0)
 
     def test_missing_real_scan_cannot_pass(self):
         rows = complete_rows()
