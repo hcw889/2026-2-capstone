@@ -1,0 +1,11 @@
+/* 판독값 수정(12-17). 고친 값은 파란 표시로, 원래 판독값은 그 아래 작게 보인다. */
+.field-fix__note { margin: 0 0 var(--ui-space-2); color: var(--ui-color-text-muted); font-size: 13px; }
+.field-fix__shown { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.field-fix__value { font-weight: var(--ui-font-weight-bold); }
+.field-fix__badge { padding: 1px 8px; border-radius: var(--ui-radius-pill); background: #e8f0fe; color: #1b4fbf; font-size: 12px; font-weight: var(--ui-font-weight-bold); }
+.field-fix__original { flex-basis: 100%; color: var(--ui-color-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.field-fix__actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 6px; }
+.field-fix__form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.field-fix__form input { flex: 1 1 220px; min-width: 0; min-height: 34px; padding: 0 10px; border: 1px solid var(--ui-color-border); border-radius: 6px; font: inherit; }
+.field-fix__form input:focus-visible { outline: 2px solid var(--ui-color-primary); outline-offset: 1px; }
+.field-fix__error { flex-basis: 100%; color: #c0262d; font-size: 13px; }

@@ -32,6 +32,16 @@ from ..review_revision import update_review, require_revision, MAX_EXPECTED_REVI
 from pydantic import StrictInt
 from ..officer_form_view import application_form_view
 from ..officer_summary import readable_reason, summarize
+from ..officer_corrections import (
+    MAX_ENTRIES as CORRECTION_MAX_ENTRIES,
+    MAX_VALUE_LENGTH as CORRECTION_MAX_VALUE_LENGTH,
+    current_value as correction_current_value,
+    effective as effective_corrections,
+    is_editable as correction_is_editable,
+    new_entry as correction_entry,
+    normalize_value as correction_value,
+    shown_original as correction_shown_original,
+)
 from ..review_reasons import annotate_findings, project_reasons
 from ..models import (
     STATUS_DECIDED,
@@ -987,6 +997,10 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
     entry = Entry(app, review)
     labels = {r.slot_key: r.label for r in checklist_for(app)}
     documents = [_document_view(d, labels) for d in list_documents(application_id)]
+    # 담당자가 고친 판독값(12-17). 원래 판독값(extracted)·판정·점수는 그대로 두고 칸별 고친 값만 덧붙인다.
+    corrected = _correction_views(review.field_corrections_json if review else None)
+    for doc in documents:
+        doc["corrections"] = corrected.get(doc["document_id"], {})
 
     score = mask_data(review.score_json or {}) if review else {}
     score = project_score_uncertainty(score, documents)
@@ -1313,3 +1327,85 @@ def request_supplement(application_id: int, body: SupplementRequestBody) -> dict
     if role.key not in SUPPLEMENT_REQUEST_ROLES:
         raise HTTPException(403, f"'{role.name}' 역할에서는 보완을 요청할 수 없습니다.")
     return _apply_supplement_request(application_id, role, body.targets, body.expected_revision)
+
+
+# ---------------------------------------------------------------- 판독값 수정 (12-17)
+
+
+def _correction_views(entries: list[Any] | None) -> dict[int, dict[str, dict[str, Any]]]:
+    """서류 ID → 칸 → 고친 값 화면용. 역할 이름을 붙인다(역할은 화면 범위일 뿐 계정이 아니다)."""
+    views = effective_corrections(entries)
+    for fields in views.values():
+        for item in fields.values():
+            try:
+                item["role_name"] = get_role(item["role"]).name if item.get("role") else None
+            except ValueError:
+                item["role_name"] = None
+    return views
+
+
+class FieldCorrectionBody(BaseModel):
+    """판독값 한 칸 수정. value가 null이면 원래 판독값으로 되돌린다(기록은 남는다)."""
+
+    model_config = {"extra": "forbid"}
+    expected_revision: StrictInt | None = Field(default=None, ge=1, le=MAX_EXPECTED_REVISION)
+    role: str = ROLE_PROVINCE
+    document_id: StrictInt = Field(ge=1)
+    field: str = Field(min_length=1, max_length=100)
+    value: str | None = Field(default=None, max_length=CORRECTION_MAX_VALUE_LENGTH)
+
+
+def _apply_field_correction(application_id: int, role: OfficerRole, body: FieldCorrectionBody) -> dict[str, Any]:
+    with get_session() as s:
+        app = s.get(Application, application_id)
+        if app is None or app.status == STATUS_DRAFT:
+            raise HTTPException(404, "심사할 수 있는 신청 건이 아닙니다.")
+        review = s.exec(select(Review).where(Review.application_id == application_id)).first()
+        if review is None:
+            raise HTTPException(400, "심사 결과가 없어 판독값을 고칠 수 없습니다.")
+        doc = s.get(Document, body.document_id)
+        if doc is None or doc.application_id != application_id:
+            raise HTTPException(404, "이 신청의 서류가 아닙니다.")
+        fields = (doc.ocr_json or {}).get("fields") or {}
+        if body.field not in fields:
+            raise HTTPException(400, "판독 결과에 없는 칸입니다.")
+        raw = fields.get(body.field)
+        if not correction_is_editable(raw):
+            raise HTTPException(400, "표·목록으로 읽은 값은 고칠 수 없습니다. 원본에서 확인해 주세요.")
+        value = correction_value(body.value)
+        if value == "":
+            raise HTTPException(400, "고친 값을 입력해 주세요. 판독값으로 되돌리려면 '판독값으로 되돌리기'를 눌러 주세요.")
+        entries = list(review.field_corrections_json or [])
+        current = correction_current_value(entries, body.document_id, body.field)
+        if value is None and current is None:
+            raise HTTPException(400, "되돌릴 수정이 없습니다.")
+        if value is not None and value == (current if current is not None else correction_shown_original(raw)):
+            raise HTTPException(400, "바뀐 내용이 없습니다.")
+        if len(entries) >= CORRECTION_MAX_ENTRIES:
+            raise HTTPException(409, {"code": "FIELD_CORRECTION_LIMIT",
+                                      "message": "이 신청의 판독값 수정 기록이 너무 많습니다."})
+        entries.append(correction_entry(body.document_id, body.field, value, raw, role.key, datetime.now()))
+        revision = update_review(s, application_id, body.expected_revision, field_corrections_json=entries)
+        s.commit()
+    view = _correction_views(entries)
+    return {
+        "application_id": application_id,
+        "revision": revision,
+        "document_id": body.document_id,
+        "field": body.field,
+        "correction": view.get(body.document_id, {}).get(body.field),
+    }
+
+
+@router.post("/applications/{application_id}/field-correction")
+def correct_field(application_id: int, body: FieldCorrectionBody) -> dict[str, Any]:
+    """담당자 판독값 수정(12-17, 도청 회의 요청).
+
+    OCR이 잘못 읽은 글자 한 줄 값을 담당자가 고쳐 기록한다. 원래 판독값·서류 판정·점수는 바꾸지 않고
+    다시 계산하지도 않는다. 모든 담당자 역할이 쓸 수 있고 역할·시각을 함께 남긴다. 저장은 Review CAS(428·409).
+    """
+    try:
+        role = get_role(body.role)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return _apply_field_correction(application_id, role, body)

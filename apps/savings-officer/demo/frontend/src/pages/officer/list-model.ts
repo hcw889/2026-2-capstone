@@ -10,6 +10,7 @@ export const QUEUES: { key: Queue; label: string; empty: string }[] = [
   { key: 'rejected', label: '반려', empty: '반려한 신청이 없습니다.' },
 ]
 
+/** 정렬 프리셋(버튼). 열 머리글 정렬과 같은 SortState로 풀린다. */
 export type SortKey = 'importance' | 'latest' | 'oldest'
 
 export const SORTS: { key: SortKey; label: string }[] = [
@@ -17,6 +18,44 @@ export const SORTS: { key: SortKey; label: string }[] = [
   { key: 'latest', label: '최신순' },
   { key: 'oldest', label: '등록순' },
 ]
+
+/** 정렬 기준. importance는 확인할 서류 수, score는 심사표 총점(담당자 화면 전용)이다. */
+export type SortField = 'importance' | 'application_no' | 'name' | 'region' | 'submitted_at' | 'score' | 'status'
+export type SortDirection = 'asc' | 'desc'
+export interface SortState { field: SortField; direction: SortDirection }
+
+export const SORT_PRESETS: Record<SortKey, SortState> = {
+  importance: { field: 'importance', direction: 'desc' },
+  latest: { field: 'submitted_at', direction: 'desc' },
+  oldest: { field: 'submitted_at', direction: 'asc' },
+}
+
+/**
+ * 머리글로 정렬할 수 있는 열. first는 처음 눌렀을 때의 방향이다:
+ * 글자 열은 가나다·번호 순, 접수일시는 최신부터, 점수는 높은 점수부터.
+ */
+export const SORT_COLUMNS: { field: Exclude<SortField, 'importance'>; label: string; first: SortDirection }[] = [
+  { field: 'application_no', label: '신청번호', first: 'asc' },
+  { field: 'name', label: '성명', first: 'asc' },
+  { field: 'region', label: '시군·읍면동', first: 'asc' },
+  { field: 'submitted_at', label: '접수일시', first: 'desc' },
+  { field: 'score', label: '점수', first: 'desc' },
+  { field: 'status', label: '처리상태', first: 'asc' },
+]
+
+/** 같은 열을 다시 누르면 방향만 바꾸고, 다른 열은 그 열의 처음 방향으로 시작한다. */
+export function nextSort(current: SortState, field: SortField): SortState {
+  if (current.field === field) return { field, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+  const first = SORT_COLUMNS.find((column) => column.field === field)?.first ?? 'asc'
+  return { field, direction: first }
+}
+
+/** 지금 정렬이 프리셋 버튼과 같으면 그 키(버튼 강조용), 아니면 null. */
+export function presetOf(sort: SortState): SortKey | null {
+  const hit = (Object.keys(SORT_PRESETS) as SortKey[]).find((key) =>
+    SORT_PRESETS[key].field === sort.field && SORT_PRESETS[key].direction === sort.direction)
+  return hit ?? null
+}
 
 export interface ListFilters {
   search: string
@@ -62,21 +101,60 @@ export function importanceOf(row: OfficerRow): number {
   return (row.documents ?? []).filter((doc) => doc.status !== 'PASS' && (doc.document_id !== null || doc.required)).length
 }
 
-/**
- * 중요도순: 확인할 서류가 많은 건이 위, 같으면 먼저 접수한 건이 위.
- * 최신순·등록순: 접수일시 기준. 접수일시가 없는 건은 항상 맨 아래.
- * 원래 배열은 바꾸지 않는다.
- */
-export function sortRows(rows: OfficerRow[], sort: SortKey): OfficerRow[] {
-  const time = (row: OfficerRow) => row.submitted_at ?? ''
-  const byTime = (a: OfficerRow, b: OfficerRow, direction: 1 | -1) => {
-    if (!time(a) || !time(b)) return time(a) ? -1 : time(b) ? 1 : 0
-    return time(a) < time(b) ? -direction : time(a) > time(b) ? direction : 0
+/** 처리상태 정렬 순서: 확인필요 → 부적합 → 미심사 → 적합 → 보류 → 승인(선정·완비 확인) → 반려. */
+const STATUS_RANK: Record<string, number> = { NEEDS_REVIEW: 0, FAIL: 1, none: 2, PASS: 3, hold: 4, approve: 5, reject: 6 }
+
+export function statusRank(row: Pick<OfficerRow, 'decision' | 'ai_status'>): number {
+  if (row.decision) return STATUS_RANK[row.decision] ?? 7
+  return STATUS_RANK[row.ai_status ?? 'none'] ?? STATUS_RANK.none
+}
+
+const korean = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' })
+
+/** 정렬 값. null은 값이 없는 행이라 방향과 상관없이 맨 아래로 간다. */
+function sortValue(row: OfficerRow, field: SortField): string | number | null {
+  switch (field) {
+    case 'importance': return importanceOf(row)
+    case 'application_no': return row.application_no || null
+    case 'name': return row.name?.trim() || null
+    case 'region': return row.region ? `${row.region} ${row.town ?? ''}`.trim() : null
+    case 'submitted_at': return row.submitted_at || null
+    case 'score': return typeof row.total_score === 'number' && Number.isFinite(row.total_score) ? row.total_score : null
+    case 'status': return statusRank(row)
   }
+}
+
+function compareValues(a: string | number, b: string | number, field: SortField): number {
+  if (typeof a === 'number' && typeof b === 'number') return a - b
+  // 성명·시군은 가나다순, 신청번호·접수일시(ISO)는 글자 순서가 곧 번호·시간 순서다.
+  if (field === 'name' || field === 'region') return korean.compare(String(a), String(b))
+  return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0
+}
+
+/**
+ * 프리셋(중요도순·최신순·등록순)이나 열 머리글 정렬로 줄을 세운다. 원래 배열은 바꾸지 않는다.
+ * - 값이 없는 줄(접수일시·점수·시군 없음)은 방향과 상관없이 맨 아래.
+ * - 값이 같으면 먼저 접수한 건이 위(접수일시 없는 건은 아래), 그다음 신청번호 순.
+ * 중요도순은 확인할 서류가 많은 건이 위, 같으면 먼저 접수한 건이 위다.
+ */
+export function sortRows(rows: OfficerRow[], sort: SortKey | SortState): OfficerRow[] {
+  const state = typeof sort === 'string' ? SORT_PRESETS[sort] : sort
+  const sign = state.direction === 'asc' ? 1 : -1
+  const time = (row: OfficerRow) => row.submitted_at || null
   return [...rows].sort((a, b) => {
-    if (sort === 'latest') return byTime(a, b, -1)
-    if (sort === 'oldest') return byTime(a, b, 1)
-    return importanceOf(b) - importanceOf(a) || byTime(a, b, 1)
+    const left = sortValue(a, state.field)
+    const right = sortValue(b, state.field)
+    if (left === null || right === null) {
+      if (left !== right) return left === null ? 1 : -1
+    } else {
+      const order = compareValues(left, right, state.field) * sign
+      if (order) return order
+    }
+    if (state.field !== 'submitted_at') {
+      const [ta, tb] = [time(a), time(b)]
+      if (ta !== tb) return ta === null ? 1 : tb === null ? -1 : ta < tb ? -1 : 1
+    }
+    return compareValues(a.application_no, b.application_no, 'application_no')
   })
 }
 

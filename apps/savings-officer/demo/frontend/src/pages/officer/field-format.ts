@@ -549,6 +549,23 @@ function generic(value: Json): FieldView {
   return { kind: 'text', text: plain(value) }
 }
 
+/**
+ * 담당자가 글자 한 줄로 고칠 수 있는 판독값인가(12-17). 백엔드 officer_corrections.is_editable과 같은 기준에
+ * 숨김 칸·코드 값 칸을 더 뺀다. 못 읽은 칸은 채울 수 있고, 참/거짓과 JSON 표·목록은 고치지 않는다.
+ */
+export function editableField(key: string, raw: unknown): boolean {
+  if (HIDDEN.has(key) || CODE_FIELDS[key]) return false
+  if (raw === null || raw === undefined) return true
+  if (typeof raw === 'number') return Number.isFinite(raw)
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  if (trimmed === 'true' || trimmed === 'false') return false
+  if (/^[[{]/.test(trimmed)) {
+    try { JSON.parse(trimmed); return false } catch { return true }
+  }
+  return true
+}
+
 export function formatField(key: string, raw: unknown): FieldView {
   if (HIDDEN.has(key)) return { kind: 'hidden' }
   if (raw === null || raw === undefined || raw === '') return { kind: 'text', text: '읽은 값 없음' }

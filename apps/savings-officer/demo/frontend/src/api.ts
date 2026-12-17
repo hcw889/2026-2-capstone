@@ -160,6 +160,17 @@ export interface OfficerDocument {
   ocr_quality_note: string | null
   declared_issue_date: string | null
   uploaded_at: string
+  /** 담당자가 고친 판독값(12-17), 칸 이름별. 원래 판독값은 extracted에 그대로 있다. 옛 응답에는 없다. */
+  corrections?: Record<string, OfficerFieldCorrection>
+}
+/** 담당자가 고친 판독값 한 칸. 판정·점수는 다시 계산하지 않는다. */
+export interface OfficerFieldCorrection {
+  value: string
+  /** 고치기 전 화면에 보이던 판독값. 못 읽은 칸이었으면 null */
+  original: string | null
+  role: string | null
+  role_name?: string | null
+  at: string | null
 }
 
 
@@ -376,6 +387,20 @@ export const postSupplementRequest = (id: number, targets: { slot_key: string; r
   requireReviewRevision(expectedRevision)
   return json(`/api/officer/applications/${id}/supplement-request`, {
     method: 'POST', body: JSON.stringify({ role, targets, expected_revision: expectedRevision }), signal: AbortSignal.timeout(15000),
+  })
+}
+/**
+ * 판독값 수정(12-17). value가 null이면 원래 판독값으로 되돌린다. 화면이 이미 보여 준 revision만 보낸다.
+ * 미리보기(mock=1)에서는 보내지 않는다.
+ */
+export const postFieldCorrection = (
+  id: number, documentId: number, field: string, value: string | null, role: RoleKey, expectedRevision: number,
+): Promise<{ revision: number; correction: OfficerFieldCorrection | null }> => {
+  if (isOfficerMockActive()) return Promise.reject(new Error('미리보기에서는 판독값을 고치지 않습니다.'))
+  requireReviewRevision(expectedRevision)
+  return json(`/api/officer/applications/${id}/field-correction`, {
+    method: 'POST', body: JSON.stringify({ role, document_id: documentId, field, value, expected_revision: expectedRevision }),
+    signal: AbortSignal.timeout(15000),
   })
 }
 export const postBulkDecision = (ids: number[], decision: DecisionKey, memo: string, role: RoleKey, expectedRevisions: Record<number, number | null | undefined>): Promise<{ processed: number }> => {

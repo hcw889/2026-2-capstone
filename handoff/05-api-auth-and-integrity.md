@@ -74,6 +74,11 @@ API 목록은 서버를 띄운 뒤 `http://127.0.0.1:8000/docs`(youth 8010)에�
   `expected_revision`이 필수이고(428·422·409 같음), 성공하면 revision이 1 늘고 새 `revision`을 돌려줍니다.
   역할(기본은 시군만, 아니면 403)·기준 버전의 보완 허용·최종 결정 여부는 쓰기 전에 확인합니다(409 `SUPPLEMENT_*`).
   상세: [officer-supplement](../apps/savings-officer/.trellis/spec/backend/officer-supplement.md). 시험: `test_officer_supplement_request`.
+- 두배적금 판독값 수정 `POST /api/officer/applications/{id}/field-correction`(12-17, 도청 회의 요청)도 같은 규칙으로 Review를 씁니다.
+  `expected_revision`이 필수이고(428·422·409 같음), 성공하면 revision이 1 늘어납니다. 고친 값은 `Review.field_corrections_json`에
+  덧붙이기만 하고(역할·시각, 고치기 전 판독값을 함께 남김, `value: null`은 되돌림), 원래 판독값(`Document.ocr_json`)·서류 판정·점수는
+  바꾸지도 다시 계산하지도 않습니다. 글자 한 줄 값만 고칠 수 있고(표·목록은 400), 주민등록번호 모양은 가려서 저장합니다.
+  담당자 상세 응답의 `documents[].corrections`로 보입니다. 모든 담당자 역할이 쓸 수 있습니다. 시험: `test_officer_field_correction`.
 - 화면은 이미 보여 준 revision만 보냅니다(클릭 순간 몰래 새로 받지 않음).
 - 상세: [docs/review-revision.md](../apps/savings-officer/docs/review-revision.md),
   [review-integrity](../apps/savings-officer/.trellis/spec/backend/review-integrity.md).
