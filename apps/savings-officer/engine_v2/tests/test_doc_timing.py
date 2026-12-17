@@ -261,7 +261,11 @@ def test_wrappers_do_not_change_production_results(tmp_path, monkeypatch):
     assert wrapped == plain
     assert plain[0]['detected_doc_type'] is not None
     assert timer.totals['text_layer'] > 0 and timer.totals['extract'] > 0 and timer.totals['evidence'] > 0
-    assert timer.text_pages >= 1 and timer.ocr_calls == 0
+    # 12-17 PR #86: 자체 모델이 있으면 글자층 PDF도 화면 대조(render match)를 위해 쪽마다 한 번 화면을 다시 읽는다.
+    # 감싸기 전후 결과는 같아야 하고(위 wrapped == plain), 글자층으로 읽은 쪽 수만큼만 OCR을 부른다.
+    from demo.backend.ocr import localocr
+    rendered = timer.text_pages if localocr.engine_decision()[0] == 'own' else 0
+    assert timer.text_pages >= 1 and timer.ocr_calls == rendered
 
 
 # ---------------------------------------------------------------- CLI
@@ -283,9 +287,14 @@ def test_cli_end_to_end_records_value_free_outputs(corpus, tmp_path, fake_ocr, c
     # Production (11-18 O1): an undecided image document and the image-first document with a later
     # text page are re-read from 300 dpi renderings once. The fake engine returns no words, so both
     # stay unclassified: image 1 embedded + 1 rendered page, image-first 2 rendered pages.
-    assert line(summary, 'PAGES') == ['PAGES own 1 4 4']
+    # 12-17 PR #86: 자체 모델이 있으면 글자층 문서도 화면 대조(render match)를 위해 그 쪽을 한 번 다시 읽는다.
+    # 가짜 엔진은 글자를 주지 않아 대조가 맞지 않고, 글자층 판독이 그대로 남는다.
+    from demo.backend.ocr import localocr
+    render_match = 1 if localocr.engine_decision()[0] == 'own' else 0
+    assert line(summary, 'PAGES') == [f'PAGES own 1 {4 + render_match} 4']
     warm = next(r for r in recorded if r['phase'] == 'warmup')
-    assert len(fake_ocr) == 8 + warm['ocr_pages']
+    # 측정 2회마다 글자층 문서 1쪽의 화면 대조 판독(#86)이 한 번씩 더해진다.
+    assert len(fake_ocr) == 8 + 2 * render_match + warm['ocr_pages']
     later = [r for r in recorded if r['first_image_later_text'] == 1 and r['phase'] == 'measure']
     assert {(r['ocr_pages'], r['tier'], r['decision']) for r in later} == {(2, 'none', 'NOT_ASSESSED')}
     assert 'TARGET own MEAN_LE_2_5S' in summary and 'COLD_START own' in summary
