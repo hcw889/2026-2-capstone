@@ -614,7 +614,7 @@ def _legacy_payment_match(text, path, pages):
     return result
 
 
-def _printed_zero(page, raw, clean, col, *, require_glyph, paired_care_missing):
+def _printed_zero(page, raw, clean, col, *, require_glyph, paired_care_missing, row_verified=False):
     """Check a single cell in the unmodified PDF, never infer a zero from sums."""
     import pymupdf
     from engine_v2.pipeline.layout import squash
@@ -638,7 +638,8 @@ def _printed_zero(page, raw, clean, col, *, require_glyph, paired_care_missing):
         if ((not literal and squash(hit.text) not in ("O", "o"))
                 or abs(hit.x0 - cell.x0) >= 1 or abs(hit.cy - cell.cy) >= .5):
             return False
-    if any(w.x0 < right and (not col or w.x1 > left) and re.search(r"[1-9]", w.text) for w in raw[1:]):
+    if not row_verified and any(w.x0 < right and (not col or w.x1 > left) and re.search(r"[1-9]", w.text)
+                                for w in raw[1:]):
         return False
     box = pymupdf.Rect(cell.px) / (localocr.RENDER_RETRY_DPI / 72)
     token, score = _read_clip(page, box)
@@ -653,6 +654,64 @@ def _printed_zero(page, raw, clean, col, *, require_glyph, paired_care_missing):
         if token.strip() == "0" and 0 <= score < MIN_CONFIDENCE:
             token, score = _inset_zero(page, box)
     return token.strip() == "0" and MIN_CONFIDENCE <= score <= 1
+
+
+def _printed_zero_row(page, raw, clean):
+    """Verify eight printed zero glyphs when a watermark split or merged OCR boxes.
+
+    Inspect a complete horizontal strip of the original, including the spaces
+    before each right-aligned amount. Reject blanks, extra digits and marks.
+    """
+    import cv2
+    import numpy as np
+    import pymupdf
+    from engine_v2.pipeline.layout import squash
+
+    cells = clean[1:]
+    if (len(cells) != 8 or not MIN_CONFIDENCE <= raw[0].conf <= 1
+            or abs(raw[0].cy - clean[0].cy) >= .5
+            or any(squash(w.text) != "0" or not MIN_CONFIDENCE <= w.conf <= 1 for w in cells)):
+        return False
+    # Never override a confident nonzero or a conflicting digit at the
+    # expected location. A weak, displaced or merged box needs pixel proof.
+    for w in raw[1:]:
+        if re.search(r"[1-9]", w.text) and (not 0 <= w.conf < MIN_CONFIDENCE or any(
+                abs(w.x0 - c.x0) < 1 and abs(w.x1 - c.x1) < 1 for c in cells)):
+            return False
+    xs = np.array([(w.px[0] + w.px[2]) / 2 for w in cells])
+    ys = np.array([(w.px[1] + w.px[3]) / 2 for w in cells])
+    pitch = float(np.median(np.diff(xs)))
+    mid = float(np.median(ys))
+    if (not 120 <= pitch <= 300 or max(abs(np.diff(xs) - pitch)) > .06 * pitch
+            or max(abs(ys - mid)) > .03 * pitch):
+        return False
+    # At 300 dpi, inspect the amount band between the horizontal rules.
+    # Include the leading space of the first cell and the final right margin.
+    dpi = localocr.RENDER_RETRY_DPI
+    clip = pymupdf.Rect(xs[0] - .97 * pitch, mid - .12 * pitch,
+                        xs[-1] + .18 * pitch, mid + .12 * pitch) / (dpi / 72)
+    if not page.rect.contains(clip):
+        return False
+    pix = page.get_pixmap(clip=clip, dpi=dpi, colorspace=pymupdf.csGRAY, alpha=False)
+    ink = (np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width) <= 155).astype(np.uint8)
+    _, _, components, _ = cv2.connectedComponentsWithStats(ink)
+    # A zero is one compact component with a single large enclosed hole.
+    glyphs = []
+    for x, y, width, height, area in components[1:]:
+        if height == pix.height and width <= 4:  # vertical grid rule
+            continue
+        if (not .05 * pitch <= width <= .11 * pitch or not .10 * pitch <= height <= .16 * pitch
+                or not .48 <= width / height <= .8 or not .23 < area / (width * height) < .6):
+            return False
+        glyph = ink[y:y+height, x:x+width]
+        contours, hierarchy = cv2.findContours(glyph, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        if (len(contours) != 2 or hierarchy[0, 1, 3] != 0
+                or cv2.contourArea(contours[1]) < width * height * .25):
+            return False
+        glyphs.append((pix.x + x + width / 2, pix.y + y + height / 2))
+    return len(glyphs) == 8 and all(
+        abs(x - cx) <= .035 * pitch and abs(y - cy) <= .035 * pitch
+        for (x, y), cx, cy in zip(sorted(glyphs), xs, ys))
 
 
 def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
@@ -708,16 +767,15 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
         raw, clean = [lines[s[0] + n] for lines, s in zip(rows, starts)]
         if squash(raw[0].text) != squash(clean[0].text):
             return False
-        if n < 12:
-            if months[n] in missing[0] and any(table[0][n]):
-                return False
-            for col, absent in enumerate(missing):
-                if months[n] in absent:
-                    checks.append((raw, clean, col, months[n] in missing[1]))
         before, after = nonzero(raw), nonzero(clean)
-        if len(before) != len(after) or any(
-                abs(w.x0 - v.x0) >= 1 or squash(w.text) != squash(v.text) for w, v in zip(before, after)):
+        conflict = len(before) != len(after) or any(
+            abs(w.x0 - v.x0) >= 1 or squash(w.text) != squash(v.text) for w, v in zip(before, after))
+        cols = [col for col, absent in enumerate(missing) if months[n] in absent] if n < 12 else []
+        zero_row = 0 in cols and not any(table[0][n])
+        if (0 in cols and not zero_row) or (conflict and not (multiple and zero_row)):
             return False
+        if cols:
+            checks.append((raw, clean, cols, zero_row, conflict))
     if not checks:
         return True
     if path is None:
@@ -728,8 +786,14 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
         if len(doc) != 1 or doc[0].rotation:
             return False
         page = doc[0]
-        return all(_printed_zero(page, raw, clean, col, require_glyph=multiple, paired_care_missing=paired)
-                   for raw, clean, col, paired in checks)
+        for raw, clean, cols, zero_row, conflict in checks:
+            row_verified = multiple and zero_row and _printed_zero_row(page, raw, clean)
+            if conflict and not row_verified:
+                return False
+            if not all(_printed_zero(page, raw, clean, col, require_glyph=multiple and not row_verified,
+                                     paired_care_missing=1 in cols, row_verified=row_verified) for col in cols):
+                return False
+        return True
 
 
 def _scan_acquisition_agrees(original, cleaned, issue_date):

@@ -102,3 +102,18 @@
 - 초본의 마지막 이력 주소는 사업별 처리 함수 안에서만 사용한다. 두배적금은 검증된 전북 시군만 추가로 남긴다. 새 스캔 양식의 자동 승인 범위는 넓히지 않는다.
 
 - 스캔 초본의 자동 통과 조건은 유지한다. 인쇄 형식이나 두 판독의 이력·쪽·날짜 등을 확인할 수 없을 때는 담당자 판독 메모에 확인할 항목을 표시한다. 원문과 개인정보를 메모에 넣지 않는다.
+
+### 2026-12-18 — Watermark interference in annual zero rows
+
+For a multi-cell discrepancy in a one-page annual payment scan, a missing
+billed month may have a lost care cell or a background box merged into a
+digit. The original read can contain weak, displaced or merged numeric boxes.
+Only a fully balanced second read with eight confident zeros in that month
+may use the additional check. Render a bounded band from the original page
+at 300 dpi and require eight separate, aligned zero shapes with no additional
+ink except thin vertical rules. Independently reread each missing amount from
+the original crop. A confident conflicting digit or even a weak conflict aligned
+with a digit still blocks recovery. Keep the existing identity, date, month,
+total and prior amount checks. The previous per-cell path still handles ordinary
+O/o confusions. A blank or total alone never supplies a zero. Youth lacks the
+required independent payment evidence and keeps its existing review behavior.
