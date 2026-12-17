@@ -700,8 +700,31 @@ def _run_review(app: Application) -> Review:
     payload.setdefault("reasons", []).extend(
         r for r in period_reviews if not (scan_on_hold and r["code"] == "RESIDENCE_PERIOD_UNCONFIRMED")
     )
+    # The documents still determine the score. Discrepancies require officer
+    # review even if both values fall into the same scoring band.
+    form_reviews = []
+    if app.program_code == DOUBLE_SAVINGS:
+        if facts.household_size_form_mismatch:
+            form_count, certificate_count = facts.household_size_form_mismatch
+            note = {
+                "code": "APPLICATION_HOUSEHOLD_SIZE_DIFFERS",
+                "message": "신청서와 건강보험 자격확인서의 가구원 수가 다릅니다. 소득 심사 기준인 자격확인서의 가구원 목록을 대조해 주세요.",
+                "application_count": form_count,
+                "certificate_count": certificate_count,
+            }
+            payload["household_reference_note"] = note
+            form_reviews.append({**note, "doc_type": str(DocType.NHIS_QUALIFICATION)})
+        if facts.transfer_in_form_mismatch:
+            form_reviews.append({
+                "code": "APPLICATION_TRANSFER_IN_DIFFERS",
+                "message": "신청서와 주민등록초본의 전북 연속 거주 시작일이 다릅니다. 초본에서 전북 거주가 끊기지 않고 이어진 시작일을 확인해 주세요.",
+                "doc_type": str(DocType.RESIDENT_ABSTRACT),
+            })
+    payload["reasons"].extend(
+        {"stage": "stage2_eligibility", "severity": "NEEDS_REVIEW", **reason} for reason in form_reviews
+    )
     additional_statuses = (
-        "NEEDS_REVIEW" if period_reviews else "PASS",
+        "NEEDS_REVIEW" if period_reviews or form_reviews else "PASS",
         "NEEDS_REVIEW" if household_needs_review else "PASS",
         "NEEDS_REVIEW" if income_needs_review else "PASS",
         age.status,
@@ -709,21 +732,6 @@ def _run_review(app: Application) -> Review:
     )
     final_status = _merge_statuses(final_status, *additional_statuses)
     stage2_status = _merge_statuses(stage2_status, *additional_statuses)
-
-    if facts.household_size_form_mismatch:
-        form_count, certificate_count = facts.household_size_form_mismatch
-        reference_note = {
-            "code": "APPLICATION_HOUSEHOLD_SIZE_DIFFERS",
-            "message": "신청서 입력 가구원 수와 건강보험 자격확인서 값이 다릅니다. 자격확인서 값으로 판정했습니다.",
-            "application_count": form_count,
-            "certificate_count": certificate_count,
-        }
-        payload["household_reference_note"] = reference_note
-        payload.setdefault("reasons", []).append({
-            "stage": "stage2_eligibility",
-            **reference_note,
-            "doc_type": str(DocType.NHIS_QUALIFICATION),
-        })
 
     payload["final_status"] = final_status
     payload["recommended_action"] = {

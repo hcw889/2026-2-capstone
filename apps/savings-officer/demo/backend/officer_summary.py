@@ -359,6 +359,9 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
     form.update({label: _ymd(form1.get(key)) for key, label in FORM_DATE_FIELDS.items() if _ymd(form1.get(key))})
 
     observations = _observations(documents, form1)
+    if "APPLICATION_TRANSFER_IN_DIFFERS" in evidence:
+        # Keep the automatic observation for older reviews without a stored rule.
+        observations = [o for o in observations if o["code"] != "OBS_TRANSFER_IN_DIFFERS"]
     for item in observations:
         add_evidence(item["code"], item["about"], "auto", item["label"])
 
@@ -509,6 +512,7 @@ CODE_LABELS: dict[str, str] = {
     RECHECK: UNKNOWN,
     "HEALTH_INSURANCE_HOUSEHOLD_SIZE_UNCONFIRMED": "건강보험 가구원 수 확인 불가",
     "APPLICATION_HOUSEHOLD_SIZE_DIFFERS": "신청서 가구원 수와 서류가 다름",
+    "APPLICATION_TRANSFER_IN_DIFFERS": "전북 연속 거주 시작일 불일치",
     "WORK_CONTINUITY_NOT_MET": "계속 근로 요건 미충족",
     "WORK_CONTINUITY_UNDETERMINED": "계속 근로 여부 확인 불가",
     "WORK_EVIDENCE_MISSING": "근로 증빙 없음",
@@ -527,6 +531,8 @@ _FIELD_WORDS = {**{key: "성명" for key in NAME_FIELDS}, **{key: "생년월일"
                 "전입일": "전입일", "취업일": "취업일"}
 #: 원본에서 강조할 판독 항목. 규칙 사유 코드 → 후보 필드(앞에서부터).
 CODE_FIELDS: dict[str, tuple[str, ...]] = {
+    "APPLICATION_TRANSFER_IN_DIFFERS": ("전입일",),
+    "APPLICATION_HOUSEHOLD_SIZE_DIFFERS": ("가구원수", "가구원목록"),
     "INSURANCE_WORKPLACE_NAME_INCONSISTENT": ("사업장명칭상태", "사업장명칭목록"),
     "DECLARED_DATE_MISMATCH": ("발급일",), "DECLARED_DATE_UNCERTAIN": ("발급일",),
     "DOCUMENT_ISSUED_TOO_EARLY": ("발급일",), "DOCUMENT_ISSUED_AFTER_APPLICATION": ("발급일",),

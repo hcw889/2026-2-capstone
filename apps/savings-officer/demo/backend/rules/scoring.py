@@ -140,6 +140,8 @@ class ScoringFacts:
     household_size_form_mismatch: tuple[int, int] | None = None
     residence_history_incomplete_suspected: bool = False
     sources: dict[str, FactSource] = field(default_factory=dict)
+    #: 신청서와 판독이 완료된 초본의 전북 연속 거주 시작일 차이.
+    transfer_in_form_mismatch: bool = False
 
     def source(self, key: str) -> FactSource:
         return self.sources.get(key, FactSource())

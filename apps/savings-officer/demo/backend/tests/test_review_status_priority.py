@@ -394,3 +394,103 @@ def test_mixed_household_summary_does_not_generalize_the_first_match():
     assert point["title"] == "연관 신청별 가구원 대조 필요"
     assert all(title in point["detail"] for title in titles)
     assert "FAKE-SECRET" not in json.dumps(payload)
+
+
+@pytest.mark.parametrize("count,transfer,expected", [
+    ("1인", {"y": "2020", "m": "1", "d": "1"}, set()),
+    ("2인", "2020-01-01", {"APPLICATION_HOUSEHOLD_SIZE_DIFFERS"}),
+    ("1인", {"y": "2020", "m": "1", "d": "2"}, {"APPLICATION_TRANSFER_IN_DIFFERS"}),
+    ("3인", "2025-01-01", {"APPLICATION_HOUSEHOLD_SIZE_DIFFERS", "APPLICATION_TRANSFER_IN_DIFFERS"}),
+])
+def test_savings_form_discrepancies_keep_document_scores_and_reach_officer(
+        client, monkeypatch, count, transfer, expected):
+    from demo.backend.officer_summary import rule_summary, summary_payload
+
+    authenticate_officer(client, monkeypatch)
+    app = make_application(premium=0)
+    baseline = _run_review(app)
+    app.form1_json = {**app.form1_json, "householdSize": count, "transferIn": transfer}
+    review = _run_review(app)
+    status = "NEEDS_REVIEW" if expected else "PASS"
+    assert_status(review, status, status)
+    assert review.stage1_status == "PASS"
+    assert review.supplement_deadline is None
+    assert review.total_score == baseline.total_score
+    assert review.tiebreak_json == baseline.tiebreak_json
+    reasons = review.review_payload_json["reasons"]
+    assert {r["code"] for r in reasons} == expected
+    assert all(r["severity"] == "NEEDS_REVIEW" and r["stage"] == "stage2_eligibility" for r in reasons)
+    store_submitted(app, review, "FAKE-DIFFERENCE-000")
+    detail = assert_officer_views(client, app.id, status, status)
+    payload = summary_payload(detail, app.form1_json, app.identity_json)
+    evidence = {e["code"]: e["kind"] for e in payload["evidence_codes"]}
+    assert all(evidence[code] == "rule" for code in expected)
+    assert "OBS_TRANSFER_IN_DIFFERS" not in evidence
+    points = rule_summary(payload)["check_points"]
+    assert {code for point in points for code in point["codes"]} == expected
+
+
+def test_form_discrepancies_do_not_waive_an_independent_failure(isolated_db):
+    app = make_application(premium=0)
+    birth = (PROGRAMS[DOUBLE_SAVINGS].birth_range[0] - timedelta(days=1)).isoformat()
+    app.form1_json = {**app.form1_json, "birth": birth, "householdSize": "2인", "transferIn": "2021-01-01"}
+    app.identity_json = {**app.identity_json, "birth": birth}
+    review = _run_review(app)
+    assert_status(review, "FAIL", "FAIL")
+    assert {"AGE_OUT_OF_RANGE", "APPLICATION_HOUSEHOLD_SIZE_DIFFERS", "APPLICATION_TRANSFER_IN_DIFFERS"} <= {
+        row["code"] for row in review.review_payload_json["reasons"]}
+
+
+def test_unverified_values_do_not_create_confirmed_discrepancies(isolated_db):
+    app = make_application(premium=0, payment_problem="no-household")
+    app.form1_json = {**app.form1_json, "householdSize": "2인", "transferIn": "2021-01-01"}
+    alter_document(app, DocType.RESIDENT_ABSTRACT, lambda d: setattr(d, "stage1_status", "NEEDS_REVIEW"))
+    review = _run_review(app)
+    assert_status(review, "NEEDS_REVIEW", "NEEDS_REVIEW")
+    assert not {"APPLICATION_HOUSEHOLD_SIZE_DIFFERS", "APPLICATION_TRANSFER_IN_DIFFERS"} & {
+        row["code"] for row in review.review_payload_json["reasons"]}
+
+
+def test_job_package_form_values_do_not_trigger_savings_review(isolated_db):
+    from demo.backend.rules.programs import JOB_PACKAGE
+
+    app = make_application(program_code=JOB_PACKAGE, premium=0)
+    app.form1_json = {**app.form1_json, "householdSize": "2인", "transferIn": "2021-01-01"}
+    review = _run_review(app)
+    assert review.final_status == "PASS"
+    assert not {"APPLICATION_HOUSEHOLD_SIZE_DIFFERS", "APPLICATION_TRANSFER_IN_DIFFERS"} & {
+        row["code"] for row in review.review_payload_json["reasons"]}
+
+
+@pytest.mark.parametrize("count,expected", [("10", "PASS"), ("11", "NEEDS_REVIEW")])
+def test_large_household_compares_the_entered_count(isolated_db, count, expected):
+    app = make_application(premium=0, size=10)
+    app.form1_json = {**app.form1_json, "householdSize": "10인 이상", "householdSizeCount": count}
+    review = _run_review(app)
+    assert_status(review, expected, expected)
+    note = review.review_payload_json.get("household_reference_note")
+    if count == "11":
+        assert (note["application_count"], note["certificate_count"]) == (11, 10)
+    else:
+        assert note is None
+
+
+def test_replaced_evidence_clears_form_difference_on_rejudgment(isolated_db):
+    from demo.backend.api.review import rejudge_submitted
+
+    app = make_application(premium=0)
+    app.form1_json = {**app.form1_json, "transferIn": "2020-02-01"}
+    review = _run_review(app)
+    assert_status(review, "NEEDS_REVIEW", "NEEDS_REVIEW")
+    store_submitted(app, review, "FAKE-RECHECK-000")
+
+    def replace_date(doc):
+        doc.ocr_json = {**doc.ocr_json, "fields": {**doc.ocr_json["fields"], "전입일": "2020-02-01"}}
+
+    alter_document(app, DocType.RESIDENT_ABSTRACT, replace_date)
+    rejudge_submitted(app.id)
+    with models.get_session() as session:
+        updated = session.get(models.Review, review.id)
+        assert updated.revision == review.revision + 1
+        assert_status(updated, "PASS", "PASS")
+        assert not updated.review_payload_json["reasons"]
