@@ -1675,6 +1675,9 @@ class LocalOcr:
             else:
                 extractor = payment_extractor if detected == DocType.NHIS_PAYMENT else acquisition_extractor
                 result = _from_supported_form(extractor, pages, v2types, evidence, detected)
+                if retry and engine == "own":
+                    from .render_match import retry_raster_nhis
+                    result = retry_raster_nhis(result, path, pages)
             if path.suffix.lower() != ".pdf":
                 _merge_image_heuristics(result, path)
             return result

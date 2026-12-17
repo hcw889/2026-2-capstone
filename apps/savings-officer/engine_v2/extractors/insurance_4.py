@@ -484,7 +484,7 @@ def _parse_row(insurance: str, lines: list[list[Word]], anchors: dict[str, float
         if portal:
             dates = squash(line_text([word for word in words if word.x0 >= anchors["date"] - (0 if portal else 3)]))
             row.cells_complete = (all(value in {"", "미가입"} for value in cells.values()) and
-                                  dates in {"", "-", "(-)", "미가입"})
+                                  dates in {"", "-", "(-)", "미가입", "미가입(-)"})
         return row
     row.status = "가입"
     row.date_column_words = [word for word in words if word.x0 >= anchors["date"] - (0 if portal else 3)]

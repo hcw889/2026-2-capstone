@@ -464,8 +464,11 @@ def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None)
 
     care_average, care_words = _average(care_monthly)
     if care_average is not None:
+        # The average uses three target months, but annual forms contain
+        # additional valid rows. Require care amounts for the entire period.
+        complete_care = (set(care_monthly) == found_months_set and all_amounts_found and numeric and not combined)
         fields["장기요양보험료"] = common.make_field(str(care_average), str(care_average), care_words, page_map,
-            common.confidence([len(care_monthly) == 3]), sources)
+            common.confidence([complete_care]), sources)
     else:
         care_headers = _header_x(pages, CARE)
         diagnostics["장기요양보험료"] = ("라벨 '장기요양보험료' 못 찾음" if not care_headers else

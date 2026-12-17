@@ -551,7 +551,19 @@ def _parse_rows(lines: list[list[Word]], start: float, end: float, page: int,
 
 
 # --- 메인 ---------------------------------------------------------------
-def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None) -> ResidentAbstractResult:
+def _interior_report(entries, index):
+    """Does either printed date preserve row order and the same uninterrupted province?"""
+    if not 0 < index < len(entries) - 1:
+        return False
+    before, row, after = entries[index - 1:index + 2]
+    return bool(before.effective and after.effective and row.reported and row.occurred
+                and row.sido and before.sido == row.sido == after.sido
+                and before.effective <= row.reported < row.occurred <= after.effective
+                and (row.reported.year, row.reported.month) == (row.occurred.year, row.occurred.month))
+
+
+def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None, *,
+            corroborating_scan: bool = False) -> ResidentAbstractResult:
     today = today or kst_today()
     page_map = {p.page: p for p, _ in pages}
     headers = []
@@ -732,8 +744,14 @@ def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None)
     eff = [e.effective for e in entries if e.effective]
     order_ok = all(a <= b for a, b in zip(eff, eff[1:]))
     validations.append(Validation("history_dates_ordered", order_ok))
-    occ_ok = all(e.occurred <= e.reported for e in entries if e.occurred and e.reported)
-    validations.append(Validation("occurred_before_reported", occ_ok))
+    reversed_dates = [i for i, e in enumerate(entries) if e.occurred and e.reported and e.occurred > e.reported]
+    # The ordinary extractor remains strict. The print comparator also checks
+    # both dates against a second OCR read before accepting an interior row.
+    if (corroborating_scan and len(reversed_dates) == 1 and _interior_report(entries, reversed_dates[0])
+            and issue and all(e.effective and e.effective <= issue for e in entries)):
+        validations.append(Validation("history_interior_report", True))
+    else:
+        validations.append(Validation("occurred_before_reported", not reversed_dates))
 
     hist_checks = [v.passed for v in validations if v.name.startswith(("history", "occurred"))]
     legacy_history_complete = all(hist_checks)

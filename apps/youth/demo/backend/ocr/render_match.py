@@ -64,9 +64,9 @@ class _ResidentReview(Exception):
         self.note = f"초본 대조 중 {where}{item} 확인하지 못했습니다. 원본을 확인해 주세요."
 
 
-def _resident_read(ra, pages):
+def _resident_read(ra, pages, *, corroborating_scan=False):
     """Treat pagination as optional only when there is no numbering at all."""
-    ex = ra.extract(pages)
+    ex = ra.extract(pages, corroborating_scan=corroborating_scan)
     n = len(pages)
     if ex.sheet_markers or not n or len(ex.page_markers) != n:
         raise _ResidentReview("전체 쪽 구성을")
@@ -194,12 +194,19 @@ def _print_scan(path, pages):
                     or image.page != index or not image.image_xref or not 245 <= image.dpi <= 255
                     or not 590 <= width <= 600 or not 837 <= height <= 847
                     or page.rotation or page.cropbox != page.mediabox or page.first_annot
-                    or {kind for kind, *_ in page.get_bboxlog()} != {"fill-image"}
+                    or len(image.aux) not in (2, 3)
                     or sorted(a.role.value for a in image.aux) != sorted(
-                        [AuxRole.FOOTER_STRIP.value, AuxRole.CORNER_MARK.value])):
+                        [AuxRole.FOOTER_STRIP.value] + [AuxRole.CORNER_MARK.value] * (len(image.aux) - 1))):
+                return False
+            # Some issuers draw the upper-right verification mark over a
+            # small vector background. Reject any vector outside that mark.
+            if any(kind != "fill-image" and not (
+                    kind == "fill-path" and x >= width * .82 and y >= 0 and
+                    right <= width and bottom <= height * .10)
+                   for kind, (x, y, right, bottom) in page.get_bboxlog()):
                 return False
             pictures = page.get_image_info(xrefs=True)
-            if len(pictures) != 3:
+            if len(pictures) != 1 + len(image.aux):
                 return False
             for picture in pictures:
                 x, y, right, bottom = picture["bbox"]
@@ -214,14 +221,17 @@ def _print_scan(path, pages):
 def _scan_facts(ra, pages, first):
     from engine_v2.pipeline.layout import group_lines, line_text, normalize, squash
 
-    ex = _resident_read(ra, pages)
+    ex = _resident_read(ra, pages, corroborating_scan=True)
     _check_resident(ex, first, first.issue_date)
+    # The full render verifies both identities. The embedded body must
+    # independently confirm the subject and date and agree on the applicant.
+    keys = _RESIDENT_KEYS if pages[0][0].source == PageSource.RENDER else ("name", "birth_date", "issue_date")
     if (not all(ex.page_markers) or ex.history_end != "BLANK_MARKER"
             or ex.history_end_page != len(pages) or ex.history_table_issues or ex.history_empty_page
             or {e.page for e in ex.history} != set(range(len(pages)))
             or any(not e.effective or not e.sido or not e.no for e in ex.history)
             or localocr._number_column_ordinals(pages, ra) != set(range(1, ex.history[-1].no + 1))
-            or localocr._identity_source_confidence(ex, pages, only_keys=_RESIDENT_KEYS) < MIN_CONFIDENCE):
+            or localocr._identity_source_confidence(ex, pages, only_keys=keys) < MIN_CONFIDENCE):
         raise _ResidentReview("주소이력 순번과 날짜를")
     numbers = []
     for page, read in pages:
@@ -231,15 +241,23 @@ def _scan_facts(ra, pages, first):
     # A surviving marker across a missing row is insufficient evidence.
     last = ex.history[-1]
     ends = [line for line in lines if ra._HISTORY_END_MARKER.fullmatch(squash(line_text(line)))]
-    if (len(ends) != 1 or min(w.conf for w in ends[0]) < MIN_CONFIDENCE
+    if (len(ends) != 1 or min(w.conf for w in ends[0] if re.search("[가-힣]", w.text)) < MIN_CONFIDENCE
             or not 0 < ends[0][0].cy - max(w.cy for w in last.words if w.x0 < ra.COL_REPORT_X[1]) < 3.5):
         raise _ResidentReview("마지막 주소이력과 끝 표시를")
-    return ex, (numbers, [e.page for e in ex.history], _values(ex.fields["address_history"].value))
+    history = _values(ex.fields["address_history"].value)
+    for row in history:
+        # Ignore a stray typographic quote only. Preserve separators in
+        # building numbers, street names and apartment numbers.
+        row["address"] = row["address"].replace("’", "")
+    return ex, (numbers, [e.page for e in ex.history], history)
 
 
 def corroborate_scan(first, path, pages):
     """Compare embedded page bodies with a fresh render including the print marks."""
-    if (path.suffix.lower() != ".pdf" or not _complete(first)
+    date_check = (first.fields.get("판독검증실패") == "occurred_before_reported"
+                  and first.issue_date is not None and not first.is_screen_capture and not first.is_encrypted
+                  and not first.fallback_reason and not first.fields.get("열람용표시"))
+    if (path.suffix.lower() != ".pdf" or not (_complete(first) or date_check)
             or first.fields.get("주소이력불확실사유") != "SCAN_UNVERIFIED"):
         return first
     try:
@@ -249,7 +267,8 @@ def corroborate_scan(first, path, pages):
         if not _print_scan(path, pages):
             return first
         original, facts = _scan_facts(ra, pages, first)
-        visible = localocr.rendered_ocr_pages(path, "own", dpi=250)
+        applicant = localocr._identity_source_confidence(original, pages, only_keys=_RESIDENT_KEYS[:2])
+        visible = localocr.rendered_ocr_pages(path, "own", dpi=300 if applicant < MIN_CONFIDENCE else 250)
         if not _all_pages_read(first, visible):
             return first
         other, comparison = _scan_facts(ra, visible, first)
@@ -270,6 +289,9 @@ def corroborate_scan(first, path, pages):
             return first
         result.engine = "own"
         result.fallback_reason = SCAN_MATCH
+        if date_check:
+            result.quality_note = ("과거 이력 중 발생일보다 신고일이 앞선 행이 있습니다. 두 날짜를 원문대로 읽었으며 "
+                                   "같은 시도 안의 이력으로 연속 거주 시작일에 영향이 없습니다.")
         return result
     except Exception:
         # Failure to collect additional evidence must retain the guarded read.
@@ -543,6 +565,123 @@ def _legacy_payment_match(text, path, pages):
     return result
 
 
+def _scan_payment_agrees(first, result, original, cleaned):
+    """Legacy raster calendar: require the complete 8-column table and all original billing facts."""
+    from engine_v2.extractors import nhis_common, payment_paging, payment_period, payment_completeness
+    from engine_v2.pipeline.layout import squash
+
+    table = _annual_table(cleaned, visible=False)
+    if not table or first.issue_date != result.issue_date:
+        return False
+    left, right = _facts(first.fields), _facts(result.fields)
+    for data in (left, right):
+        paging = data[payment_paging.FIELD]
+        if (paging["status"] != "READABLE" or paging["markers"] != [[1, 1]]
+                or len(paging["marker_confidences"]) != 1
+                or not MIN_CONFIDENCE <= paging["marker_confidences"][0] <= 1
+                or data[payment_period.FIELD]["status"] != "READABLE"):
+            return False
+    if left[payment_period.FIELD]["period"] != right[payment_period.FIELD]["period"]:
+        return False
+    proof = json.loads(result.fields[payment_completeness.FIELD])
+    if not payment_completeness.confirmed(proof, result.fields, result.issue_date, []):
+        return False
+    months = sorted(right["월별고지금액"])
+    if len(months) != 12 or months != [f"{months[0][:4]}-{i:02}" for i in range(1, 13)]:
+        return False
+    for col, key in enumerate(("월별고지금액", "월별장기요양보험료", "월별보수외소득월액_건강")):
+        if left.get(key) != right.get(key) or any(
+                int(right[key][m]) != row[col] for m, row in zip(months, table[0])):
+            return False
+    # Reject a changed or removed legible payment, including a conflicting
+    # printed total. Watermark fragments need not be present on both reads.
+    rows = [nhis_common.page_lines(*p[0]) for p in (original, cleaned)]
+    starts = [[i for i, row in enumerate(lines) if squash(row[0].text) in ("1월", "01월")] for lines in rows]
+    if any(len(s) != 1 for s in starts):
+        return False
+
+    def nonzero(line):
+        return [w for w in line[1:] if w.conf >= MIN_CONFIDENCE and re.search(r"[1-9]", squash(w.text))]
+
+    for n in range(14):
+        raw, clean = [lines[s[0] + n] for lines, s in zip(rows, starts)]
+        if squash(raw[0].text) != squash(clean[0].text):
+            return False
+        before, after = nonzero(raw), nonzero(clean)
+        if len(before) != len(after) or any(
+                abs(w.x0 - v.x0) >= 1 or squash(w.text) != squash(v.text) for w, v in zip(before, after)):
+            return False
+    return True
+
+
+def _scan_acquisition_agrees(original, cleaned, issue_date):
+    """Require the same numbered rows and a date visible before background removal."""
+    from engine_v2.extractors import nhis_acquisition_loss as acq, nhis_common
+    from engine_v2.pipeline.layout import line_text, squash
+
+    a, b = (acq.extract(pages) for pages in (original, cleaned))
+    if (not a.document_number or a.document_number != b.document_number or not b.structure_complete
+            or not a.history or len(a.history) != len(b.history)):
+        return False
+    for x, y in zip(a.history, b.history):
+        if (x.number, x.category, x.employer, x.acquired, x.lost) != (
+                y.number, y.category, y.employer, y.acquired, y.lost):
+            return False
+    lines = nhis_common.page_lines(*original[0])
+    confirmation = [i for i, line in enumerate(lines) if "확인합니다" in squash(line_text(line))]
+    if len(confirmation) != 1:
+        return False
+    dates = [day for line in lines[confirmation[0]+1:confirmation[0]+3]
+             for day, words in nhis_common.dates_in_line(line) if all(w.conf >= MIN_CONFIDENCE for w in words)]
+    return dates == [issue_date]
+
+
+def retry_raster_nhis(first, path, pages):
+    """Check an incomplete raster-only PDF once. Keep any unresolved discrepancy on hold."""
+    kind = first.detected_doc_type
+    if (kind not in (DocType.NHIS_PAYMENT, DocType.NHIS_ACQUISITION_LOSS)
+            or path.suffix.lower() != ".pdf" or len(pages) != 1 or not _all_pages_read(first, pages)
+            or first.is_encrypted or first.is_screen_capture or first.fallback_reason
+            or first.fields.get("열람용표시") or not first.fields.get("성명") or not first.fields.get("생년월일")):
+        return first
+    payment = kind == DocType.NHIS_PAYMENT
+    failures = set(first.fields.get("판독검증실패", "").split(", "))
+    if payment:
+        # Only the savings reader supplies independent folio and table proof.
+        if not {"납부쪽표기자료", "납부표완전성자료"} <= first.fields.keys():
+            return first
+        if failures != {"paid_total_matches"} or "양식판독상태" in first.fields:
+            return first
+    elif (first.fields.get("양식판독상태") != "불완전" or not failures <= {
+            "발급일_consistent", "nhis_issue_location_unique", "nhis_history_cells_read", "nhis_blank_marker",
+            "recent_five_years_covered", "발급일_required"}):
+        return first
+    try:
+        kinds = localocr._page_draw_kinds(path)
+        if len(kinds) != 1 or "fill-image" not in kinds[0] or kinds[0] - {"fill-image", "fill-path", "stroke-path"}:
+            return first
+        cleaned = _nhis_print(path, kind)
+        if not _all_pages_read(first, cleaned):
+            return first
+        if payment:
+            _reread_cells(path, cleaned, kind)
+        candidate = localocr.LocalOcr()._from_ocr_pages(cleaned, [cleaned[0][0]], path, "own", retry=False)
+        if (not _complete(candidate) or candidate.detected_doc_type != kind
+                or (first.issue_date and first.issue_date != candidate.issue_date)
+                or any(first.fields.get(k) != candidate.fields.get(k) for k in ("성명", "생년월일", "가입구분"))):
+            return first
+        if payment:
+            if not _scan_payment_agrees(first, candidate, pages, cleaned):
+                return first
+        elif not _scan_acquisition_agrees(pages, cleaned, candidate.issue_date):
+            return first
+        candidate.quality_note = "배경 무늬를 줄여 다시 읽고 원래 화면의 판독값과 대조했습니다."
+        candidate.image_quality = min(first.image_quality, candidate.image_quality)
+        return candidate
+    except Exception:
+        return first
+
+
 def _retry_nhis(text, path, original):
     if (text.page_count != 1 or text.detected_doc_type not in
             (DocType.NHIS_PAYMENT, DocType.NHIS_ACQUISITION_LOSS, DocType.NHIS_QUALIFICATION)):
@@ -560,7 +699,7 @@ def _retry_nhis(text, path, original):
     if not _all_pages_read(text, pages):
         return None
     if text.detected_doc_type == DocType.NHIS_PAYMENT:
-        if "양식판독상태" in text.fields:
+        if "양식판독상태" in text.fields or "납부표완전성자료" not in text.fields:
             return None
         _reread_cells(path, pages, text.detected_doc_type)
         return _legacy_payment_match(text, path, pages)

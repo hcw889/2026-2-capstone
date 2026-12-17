@@ -488,3 +488,73 @@ def test_qualification_retry_requires_incomplete_first_read_and_full_second_matc
     monkeypatch.setattr(render_match, "_nhis_print", lambda *_: pages)
     monkeypatch.setattr(localocr.LocalOcr, "_from_ocr_pages", lambda *args, **kwargs: second)
     assert render_match._retry_nhis(text, None, initial) is (second if defect == "none" else None)
+
+
+@pytest.mark.parametrize("defect", ["none", "boundary", "old", "different", "missing", "duplicate", "weak"])
+def test_print_interior_report_requires_independent_chronology(monkeypatch, tmp_path, defect):
+    from copy import deepcopy
+    from engine_v2.schemas.models import DocType as Type
+    from engine_v2.pipeline.text_layer_trust import SCAN_MATCH
+    from engine_v2.tests.test_resident_abstract import wd
+
+    original = _print_pages()
+    # Synthetic historical row 2. The two surrounding addresses are in the
+    # same province unless this is the boundary counterexample.
+    if defect != "boundary":
+        for w in original[0][1].words:
+            w.text = w.text.replace("전라북도 전주시 완산구 효자동", "서울특별시 관악구 신림동")
+    original[0][1].words.append(wd(54.3, 37.8, "2008-01-12" if defect != "old" else "2008-02-12", 1., 9))
+    if defect == "duplicate":
+        original[1][1].words.append(wd(54.3, 30.4, "2022-01-04", 1., 9))
+    visible = deepcopy(original)
+    for page, read in visible:
+        page.source = PageSource.RENDER
+    if defect == "missing":
+        visible.pop()
+    elif defect == "different":
+        visible[0][1].words[-1].text = "2008-01-13"
+    elif defect == "weak":
+        for pages in (original, visible):
+            pages[0][1].words[-1].confidence = .3
+    monkeypatch.setattr(render_match, "_print_scan", lambda path, pages: True)
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", lambda *args, **kwargs: visible)
+    first = localocr._from_resident(resident_abstract.extract(original), original, resident_abstract,
+                                    Type, render_match.DocType.RESIDENT_ABSTRACT)
+    assert first.fields["판독검증실패"] == "occurred_before_reported"
+    result = render_match.corroborate_scan(first, tmp_path / "FAKE.pdf", original)
+    if defect == "none":
+        assert result.fallback_reason == SCAN_MATCH
+        assert result.fields["전입일"] == "2023-08-30"
+        assert "신고일" in result.quality_note
+    else:
+        assert result is first
+
+
+@pytest.mark.parametrize("defect", ["none", "date", "employer", "document", "row"])
+def test_scanned_history_must_agree_before_and_after_cleanup(defect):
+    from engine_v2.tests.nhis_form_samples import coordinate_page, acquisition_cells
+    original = acquisition_cells()
+    if defect == "row":
+        original = [c for c in original if c[1] != 47]
+    else:
+        changes = {"date": ((43, 72), "2026.03.02"), "employer": ((33, 37), "가짜회사"),
+                   "document": ((10, 8), "발급번호 : G111111111111111111")}
+        if defect in changes:
+            pos, value = changes[defect]
+            original = [(x, y, value if (x, y) == pos else t) for x, y, t in original]
+    assert render_match._scan_acquisition_agrees(
+        [coordinate_page(original)], [coordinate_page()], date(2026, 3, 3)) is (defect == "none")
+
+
+@pytest.mark.parametrize("proof", [None, "납부쪽표기자료", "납부표완전성자료"])
+def test_no_raster_payment_retry_without_both_proofs(proof, tmp_path, monkeypatch):
+    from demo.backend.ocr.base import OcrResult
+
+    fields = {"성명": "가상인", "생년월일": "1999-01-01", "판독검증실패": "paid_total_matches"}
+    if proof:
+        fields[proof] = "{}"
+    first = OcrResult(detected_doc_type=render_match.DocType.NHIS_PAYMENT, confidence=.4, fields=fields)
+    pages = [(SimpleNamespace(page=0, source=PageSource.RENDER),
+              SimpleNamespace(engine="own", words=[1], error=None))]
+    monkeypatch.setattr(localocr, "_page_draw_kinds", lambda _: pytest.fail("no billing proof"))
+    assert render_match.retry_raster_nhis(first, tmp_path / "FAKE.pdf", pages) is first
