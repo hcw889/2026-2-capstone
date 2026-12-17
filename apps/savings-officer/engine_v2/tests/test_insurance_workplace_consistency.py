@@ -196,6 +196,40 @@ def test_M_fused_number_name_keeps_extraction_but_cannot_prove_group():
     assert contract.STATE_FIELD not in result.fields
 
 
+@pytest.mark.parametrize("prefix,suffix", [
+    ("(유)", "(유)"), ("（유）", "( 유 )"), ("(주)", "㈜"),
+    ("주식회사", "주식회사"), ("유한회사", "유한회사"),
+])
+def test_corporate_position_keeps_observed_names(form, prefix, suffix):
+    names = [prefix + NAME, NAME + suffix] * 2
+    result = extract(synthetic_pages(form, names))
+    assert all(row.management_reliable for row in result.rows)
+    assert [row.workplace_name for row in result.rows] == names
+    assert json.loads(result.fields["사업장명칭목록"].value) == names[:2]
+    assert not result.warnings and contract.STATE_FIELD not in result.fields
+
+
+def test_separate_corporate_marker_words(form):
+    cells = [c for c in synthetic_cells(form) if not (c[0] == 65 and c[1] in YS)]
+    for i, y in enumerate(YS):
+        left, right = ("(유)", NAME) if i % 2 else (NAME, "(유)")
+        cells.extend([(65, y, left), (73, y, right)])
+    result = extract([coordinate_page(cells)])
+    assert all(row.management_reliable for row in result.rows)
+    assert [row.workplace_name for row in result.rows] == [NAME + "(유)", "(유)" + NAME] * 2
+    assert not result.warnings
+
+
+@pytest.mark.parametrize("different", [
+    NAME, NAME + "(주)", OTHER + "(유)", "(유)" + NAME + "지점",
+    "(유)" + NAME + "(유)", "가상(유)솔빛상사", NAME + "(유",
+])
+def test_corporate_position_does_not_hide_third_name_conflict(form, different):
+    result = extract(synthetic_pages(form, ["(유)" + NAME, NAME + "(유)", different, NAME + "(유)"]))
+    assert contract.name_review(flat(result))
+    assert result.warnings == [contract.REASON]
+
+
 def test_A_comparison_is_nfc_and_collapsed_whitespace_only():
     assert contract.comparison_key(" 가상  솔빛 ") == "가상 솔빛"
     assert contract.comparison_key(unicodedata.normalize("NFD", NAME)) == NAME

@@ -21,6 +21,15 @@ def converted(form="government24", conflict=True):
 
 
 @pytest.mark.parametrize("form", ["government24", "portal"])
+def test_legal_marker_position_alone_needs_no_review(form):
+    pages = synthetic_pages(form, [NAME + "(유)", "(유)" + NAME] * 2)
+    ocr = _from_insurance4(extract(pages), pages)
+    result = check_document(req(), ocr, identity=Identity(PERSON, date(1990, 1, 1)))
+    assert result.status == "PASS"
+    assert not result.codes
+
+
+@pytest.mark.parametrize("form", ["government24", "portal"])
 def test_B_name_only_review_is_typed_without_generic_confidence_damage(form):
     normal, uncertain = converted(form, False), converted(form)
     result = check_document(req(), uncertain, identity=Identity(PERSON, date(1990, 1, 1)))
