@@ -151,3 +151,35 @@ def test_shared_person_header_allows_merged_label_and_value_without_residue():
     result = qualification.extract([coordinate_page(cells)])
     assert result.structure_complete is True
     assert result.fields["생년월일"].value == "1990-01-01"
+
+
+def _government():
+    return [(12, 4, "문서확인번호:0000-0000-0000-00000"), (10, 7, "2026/03/03"), (32, 7, "12:00:00"),
+            *[cell for cell in qualification_cells() if cell[1] not in (4, 14)]]
+
+
+@pytest.mark.parametrize("marker,ok", [("", True), ("1/1", True), ("1/2", False), ("1/", False)])
+@pytest.mark.parametrize("y", [9, 96])
+def test_government_confirmation_uses_its_own_number_and_optional_pagination(marker, ok, y):
+    cells = _government() + ([(80, y, marker)] if marker else [])
+    result = qualification.extract([coordinate_page(cells)])
+    assert result.structure_complete is ok
+    assert ("가구원목록" in result.fields) is ok
+    assert "0000-0000" not in repr(result)
+
+
+@pytest.mark.parametrize("damage", ["number", "duplicate", "mixed", "member", "end", "extra"])
+def test_government_confirmation_rejects_ambiguous_or_incomplete_evidence(damage):
+    cells = _government()
+    if damage == "duplicate":
+        cells.append((12, 6, cells[0][2]))
+    elif damage == "mixed":
+        cells.append((10, 14, "통보번호 : 0-0000-20260301-000000"))
+    elif damage == "extra":
+        cells.append((10, 57, "가짜누락"))
+    else:
+        drop = {"number": (12, 4), "end": (49, 55), "member": (10, 47)}[damage]
+        cells = [c for c in cells if c[:2] != drop]
+    result = qualification.extract([coordinate_page(cells)])
+    assert not result.structure_complete
+    assert "가구원목록" not in result.fields

@@ -7,7 +7,7 @@ import { officerDestination, officerLabel } from './officer-modern-model.ts'
 import { useReviewDraft } from './useReviewDraft.ts'
 import { reviewSaveError } from './review-save.ts'
 import ReviewSaveStatus from './ReviewSaveStatus.tsx'
-import { ocrFieldCaution, sourceReviewStatus } from './ocr-field-caution.ts'
+import { ocrFieldCaution, ocrSourceNote, sourceReviewStatus } from './ocr-field-caution.ts'
 import { fieldDisplay } from './reason-labels.ts'
 import './ocr-field-caution.css'
 import './generic-review.css'
@@ -64,7 +64,7 @@ function GenericReviewContent({ postingId, applicationId, onBack, onReject }: Pr
                 {item.ocr_engine && <p>판독 방식: {officerLabel(item.ocr_engine, '기타 판독 방식')}</p>}
                 {item.ocr_quality_note && <p>{item.ocr_quality_note}</p>}
                 {caution ? <p className="ocr-field-caution" role="note" data-ocr-field-caution>{caution}</p>
-                  : item.ocr_fallback_reason === 'PDF_RENDER_MATCH_V1' ? <p>PDF 글자층과 화면에서 읽은 심사 항목이 일치합니다.</p>
+                  : ocrSourceNote(item.ocr_fallback_reason) ? <p>{ocrSourceNote(item.ocr_fallback_reason)}</p>
                   : item.ocr_fallback_reason && <p>{/[가-힣]/.test(item.ocr_fallback_reason) ? item.ocr_fallback_reason : '보조 판독 경로를 사용했습니다.'}</p>}
                 {Object.keys(item.extracted).length > 0 && <>
                   <button type="button" className="generic-review__doc-link" onClick={() => setActive(item.document_id)}>{item.label} 원본 보기</button>

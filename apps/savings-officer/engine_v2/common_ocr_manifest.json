@@ -1,11 +1,11 @@
 {
  "files": {
-  "demo/backend/ocr/__init__.py": "831f2c0d29b97c1f333a773d2b6c064e25f16e7b6dddb3e9c518c16ed785a390",
+  "demo/backend/ocr/__init__.py": "b71c5ea52d494a1aa6eb0cec21a8cae159340d35be5d6f643b14c1ac8bc1ea85",
   "demo/backend/ocr/base.py": "25c391e91717e97d3e87b1ccbc09f5d507637a777611a80dc6b60a8429711233",
   "demo/backend/ocr/file_evidence.py": "d0c9a09ed240e238782db4d97584724fc2795752cc36b668b03d52982b8bcbde",
   "demo/backend/ocr/fixture.py": "45ad43cf9f7ac09acf1c7a4cd3d0d3c6e4de41b625db81c740be24013953ada6",
   "demo/backend/ocr/jbai.py": "4fbd0760d3756b4ece88830bf8794e9a417996f79563dc8b632ed5d1586d61ae",
-  "demo/backend/ocr/render_match.py": "fc7bd76c391dde884c9b39960ae15b8ea34db07c5ec9349c550c48c836708b50",
+  "demo/backend/ocr/render_match.py": "96a9c3f6aef34d734430892adcaa2044db16c11db92c6ece4ba08fffe1e3366f",
   "demo/backend/ocr/upstage.py": "d693a55bf3efda2209f884f3dc227ba3bfd617a9ee8d8eda9abe15e34ba9df7b",
   "demo/backend/ocr_gate.py": "cf0780c0fa08013a8ae9b0b4da9b7d792acf0af1801c0e864d7ce71de3cb1766",
   "demo/backend/ocr_worker.py": "2a00533766fe37e9289ba58f3d151e711084b7c21d689c18e998b04b22c0bb31",
@@ -24,7 +24,7 @@
   "engine_v2/pipeline/preprocess.py": "b86e7796773bd8f3c2bd015101da9a54d5eacf254df62aef9e2f3be3bbf27773",
   "engine_v2/pipeline/privacy.py": "cd0c3644de42759639d83922422f2c7c879d74696a34648c6370abd7dbfa8da8",
   "engine_v2/pipeline/resident_title.py": "48e606ee5a11f740bece7af908e4168a66d9b7fc0990e9a6c9730fedd51adcbe",
-  "engine_v2/pipeline/text_layer_trust.py": "49f4a31c269e305b630b0137e21d8eb584e8b8e64f51972f3f67f4c61c959058",
+  "engine_v2/pipeline/text_layer_trust.py": "c3eeca87e68f2f504ac333753bdd400940441fabb8a66e1722d12b19c4eb16cb",
   "engine_v2/tools/common_ocr_parity.py": "0ac4437421440729043e5ab6b922c115935946a17598a83e1ccee337336ce6d3",
   "engine_v2/tools/fetch_own_models.py": "9400665a8521325a97da4f63ea130b2167828455349b7854ec2747eb74c9e748"
  },
@@ -33,11 +33,11 @@
    "blocks": {
     "ENGINE_ENV": "aa4a996aff11740bb18697aa5fdc520956184f5a0de02b9d6047b238dbf7f13e",
     "GENERIC_CONFIDENCE_CAP": "298a41c7c64f3bed3f220c27aa3ee7d2025214dab4698052bbae437d8b536bd6",
-    "LocalOcr": "d2c2245524702f3b9ee1cd43668791f0978cd0357129f015b8b5459fbabd60e9",
+    "LocalOcr": "a776e73f1e5dd7877a57bfe0d525a76176035b2d8e85b6ba888c14b776c8140f",
     "NAME": "3df6491815fe08d9490f6c6e0d896c4c58c16e2aa521d43757ed7a6ebcb09c6a",
     "RENDER_RETRY_DPI": "46d5ae50821257faf4094d45f7ac865892f7661d0ef01bfac08222989acf9c24",
     "RETRY_CODES": "27bd582e3b8df619df3feee8adcc5868790ee5f385fa084634d4c04979ffa7de",
-    "SCAN_ABSTRACT_REVIEW_GUARD": "759d3b0ecb1bbb32f6281b1eea37b61183b2ef5ce2f872491335eb81f93a063d",
+    "SCAN_ABSTRACT_REVIEW_GUARD": "f4fa2727acbf922a5520c40874128f275c1fbf8bb6047d7c833f4b2bc814ee20",
     "SHOWN_TEXT_CHECK_DPI": "9a07c6b6cfc195f6e2b2debda3d7e803497a410a67cbbaa6bbd8b1d0923295a7",
     "TEXT_NOT_SHOWN": "92105b35a213d94ce938c295eb67f6082b19332a6f6ba56a5b459ae0d714b807",
     "TEXT_RETRY_CODES": "3b49e3ea74a589cced49c742628e915d7d549d0190483b19bde383d2932a2501",
@@ -62,7 +62,7 @@
     "_entry_bbox": "f05068ba0f9f94192074dcfe7d3e39a0973d6bfe2bc5e56b9bb24aa188e7f650",
     "_from_business_proof": "de468c3348fc7addeb9ea6090ce8c3207b3c699989ba1c6dea63fe19a7f2bc81",
     "_from_job_doc": "5ead8463ab9335056eead7e7d19c7ddbf9e5e106d2e8e3aa73e1141c7d3bc957",
-    "_from_resident": "729c936d52376fbd9b2f30943e8cd174d76991da3f17016a257f01978c83c2e6",
+    "_from_resident": "23ae5965b20ceb652f20b90c5c27a6a0394bfc82f33c3d5ca2841c3e32a4454e",
     "_generic": "60a73ef23d65724c6137661dc07c2e8e5134d66d4dc10374e3042cf6c57ada78",
     "_history_end_label": "076167eafaaceef4ab747133c468d2873f5a62a579824586fa4cbd97c94c6148",
     "_identity_source_confidence": "137f96a0a6f1905de61d7e229f0a8809ae26ac62684b0f708417230297e83eba",
@@ -75,6 +75,7 @@
     "_number_column_ordinals": "10ea26e186f6ef8b1d9d64ac869739184f50580c21f5dbbdccbb3342e77bf2e2",
     "_page_draw_kinds": "e1a8b7d355c1c5b8d885836d10b3bea865fc3adebccc3b60618430fd26edbfbc",
     "_pages_engine": "1e3526d42151e97dfbfef95a9fc286301dd96987bab69307ed8746d197dd8ecc",
+    "_print_decoration": "990b62612adc17d2f8011d19f28eda34c505a4c7ac21d2b61e91fa8a9e636267",
     "_quality": "efee8c6f0b8f85b1d5ccb3c0fb228431b5872c52bab6ce6e033a8ffb5212b081",
     "_read_pages": "4bf9d410622b6e4c9e26cbc20702b2e39b29f1e80614dd2a09110b71dc433847",
     "_readable": "436fab70f6ab35c0f516ae32e45faf174ef538c5904a4a606a46c765e4edc37f",
@@ -93,9 +94,9 @@
     "page_has_hidden_text": "565f75f065692f130654ef668d9254e5a7034fc266d58e8837e4bed806abe043",
     "preload_own": "77429cec333d68d2902c448ab139c7d8b9eb5d676ffc657a676135b540c248eb",
     "raster_content_pages": "0ea7e03a080694a80b4ecee978c021bd6dabd6f8099866403ffbd0d2aad9e7aa",
-    "render_pages": "994a1089f13ff45b4b10b32d8b6dae2d2453e5f58ca0d501cb624cf2406d0c98",
-    "rendered_ocr_pages": "016e723e5b62e24e5e351ae0ffc92f9ae03902c1b255a411bcf1d19d37375978",
-    "unshown_text_pages": "b15cb697341d324bb51084aead40d982ae31bcfddd6ddf366b22d3699cbf9ae4",
+    "render_pages": "9f6edc660736ff3172a13c8e762cfe36384a2d677f0d8dd7c99c652fef90efe7",
+    "rendered_ocr_pages": "63e6890e93e3621ee75b334e668e8d6343607ed99f52c42920dfa19f59b39684",
+    "unshown_text_pages": "0158711453c76d00649989543dac6466558bcfe0832fd148d5fb2dfa8e3393f4",
     "workload_message": "6f5883b4d413278cda7601f5bed272e7901419785732fc133d1edb23619886eb"
    },
    "excluded": [
@@ -154,12 +155,12 @@
    "blocks": {
     "CODE_PAGE_IMAGE_SHARED": "ec006a0d94606515b0020ec0de3e58dd4aff3d54599e762ea546f54a9c2f106d",
     "CODE_RESIDENT_ABSTRACT_MANUAL_REVIEW": "54e7a18c01cad8e61571158b2c73e97e9512b94131542f721e1f335f163116fc",
-    "RESIDENT_ABSTRACT_AUTO_PASS_HOLD": "65a471f32ab32c0de8f9217e36a8dde7d945e29be5ddf3f00a5fad9b65aa31d8",
+    "RESIDENT_ABSTRACT_AUTO_PASS_HOLD": "789d1dc9796f2b8d20f8340215e3d320ea64eb99e11779cde45f4dedaa092e3f",
     "RESIDENT_ABSTRACT_HOLD_DETAIL": "42ee1ac4eadc09d3ad09e2c0637381ff81f432da2b0a000a0b0cd8979bed503b",
     "RESIDENT_HISTORY_REASON_LEGEND": "32ec2d8299549ac663effa5720d97b811ecf278f1632942fbec518e751ab2487",
     "_check_resident_pages": "e32c3e5f05014ccc9f5b03a3e8962e8b5c87e3f311dd3a542e742fb27e784351",
     "_repeats_from_shared_image": "4de8c54a10df555f01002a79b570cacb576919a7447d3bfe863497abd049e41b",
-    "_resident_abstract_hold": "6bdd6293d6b2f2bda9876e62b9b3660eb88341586addee5d6b9d5dfedd1f1c96"
+    "_resident_abstract_hold": "cb08a5747bc9b0f09052d6b3b1dbd5233a9cd00bd62e3e68845a331f8822d8f9"
    },
    "excluded": "all blocks not listed"
   }

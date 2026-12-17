@@ -1106,8 +1106,8 @@ def _image_quality_basis(ocr: OcrResult) -> str:
     return basis
 
 
-#: D10 — leave uncorroborated reads on hold. Only a fresh full-page render match
-#: can clear the source hold. Independent failures and other review reasons remain.
+#: Only corroborated text or supported print scans can clear this source
+#: hold. Independent failures and other review reasons remain.
 RESIDENT_ABSTRACT_AUTO_PASS_HOLD = True
 CODE_RESIDENT_ABSTRACT_MANUAL_REVIEW = "RESIDENT_ABSTRACT_MANUAL_REVIEW"
 RESIDENT_ABSTRACT_HOLD_DETAIL = (
@@ -1126,8 +1126,10 @@ def _resident_abstract_hold(req, ocr, result):
     if not RESIDENT_ABSTRACT_AUTO_PASS_HOLD or result.status == "FAIL" or ocr.tier == "fixture":
         return result
     abstract_read = ocr.detected_doc_type is DocType.RESIDENT_ABSTRACT
-    from engine_v2.pipeline.text_layer_trust import render_matched
-    if (abstract_read and render_matched(ocr.tier, ocr.engine, ocr.fallback_reason)
+    from engine_v2.pipeline.text_layer_trust import SCAN_MATCH, render_matched
+    matched_scan = (ocr.tier == "localocr" and ocr.engine == "own" and ocr.fallback_reason == SCAN_MATCH
+                    and not ocr.fields.get("주소이력상태") and not ocr.fields.get("판독검증실패"))
+    if (abstract_read and (matched_scan or render_matched(ocr.tier, ocr.engine, ocr.fallback_reason))
             and ocr.confidence >= engine_config.OCR_CONFIDENCE_THRESHOLD):
         return result
     abstract_slot = req.accepts(DocType.RESIDENT_ABSTRACT)

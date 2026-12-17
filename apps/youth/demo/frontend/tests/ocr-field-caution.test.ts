@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ocrFieldCaution, sourceReviewStatus, storedReviewStatus } from '../src/pages/officer/ocr-field-caution.ts'
+import { ocrFieldCaution, ocrSourceNote, sourceReviewStatus, storedReviewStatus } from '../src/pages/officer/ocr-field-caution.ts'
 
 test('visibility reasons stay explicit even for historical high-confidence rows', () => {
   assert.match(ocrFieldCaution('FIXTURE_DISABLED / TEXT_NOT_SHOWN:2', 0.99)!, /원본 화면에서 보이지 않는 글자/)
@@ -49,4 +49,11 @@ test('API historical evidence flag qualifies only stored PASS, preserving indepe
   assert.equal(storedReviewStatus('NEEDS_REVIEW', true), 'NEEDS_REVIEW')
   assert.equal(storedReviewStatus(null, true), null)
   assert.equal(storedReviewStatus('PENDING', true), 'PENDING')
+})
+
+test('describe only exact OCR source markers', () => {
+  assert.match(ocrSourceNote('RESIDENT_PRINT_SCAN_MATCH_V1')!, /주소이력이 일치/)
+  assert.match(ocrSourceNote('PDF_RASTER_ONLY')!, /글자층이 없는/)
+  assert.equal(ocrSourceNote('RESIDENT_PRINT_SCAN_MATCH_V1 / TEXT_NOT_SHOWN:1'), null)
+  assert.equal(sourceReviewStatus('NEEDS_REVIEW', 'RESIDENT_PRINT_SCAN_MATCH_V1', .95), 'NEEDS_REVIEW')
 })

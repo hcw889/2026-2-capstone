@@ -105,7 +105,11 @@ def person_table_header(page, result, anchor: str) -> common.PageHeader:
         return common.PageHeader(page.page)
     anchor_words = anchors[0][1]
     anchor_y = sum(w.cy for w in anchor_words) / len(anchor_words)
-    headings = [row for row in lines if label_hits([row], ("성명",)) and
+    # A compact qualification form can put the household heading inside
+    # the four-line search radius. Only the subscriber table precedes the section.
+    sections = label_hits(lines, ("자격확인내역",)) if anchor == "가입자" else []
+    limit = min(w.cy for w in sections[0][1]) if len(sections) == 1 else 100
+    headings = [row for row in lines if row[0].cy < limit and label_hits([row], ("성명",)) and
                 label_hits([row], ("주민등록번호",))]
     headings = [row for row in headings if abs(row[0].cy - anchor_y) <=
                 4 * max(w.y1 - w.y0 for w in row)]

@@ -299,3 +299,192 @@ def test_four_insurance_rows_must_precede_footer_without_bullet():
     assert _portal_body(rows[:-1] + [footer], 30) == rows[:-1] + [footer]
     ordinary = [SimpleNamespace(text="보험료 기준 변경", cy=60)]
     assert _portal_body(rows + [ordinary], 30) == rows + [ordinary]
+
+
+def _print_pages():
+    from engine_v2.tests.p2_resident_samples import resident
+    pages = resident()
+    for page, read in pages:
+        for word in read.words:
+            word.confidence = .99
+    return pages
+
+
+@pytest.mark.parametrize("defect", ["none", "missing", "ordinal", "address", "date", "tail", "gap",
+                                     "weak", "reordered", "duplicate", "source", "name"])
+def test_embedded_print_needs_complete_matching_composite(defect, tmp_path, monkeypatch):
+    from copy import deepcopy
+    from demo.backend.rules.doc_types import DocType
+    from demo.backend.rules.required_docs import DocRequirement
+    from engine_v2.schemas.models import DocType as Type
+    from engine_v2.pipeline.text_layer_trust import SCAN_MATCH
+    from engine_v2.tests.p2_resident_samples import damage
+
+    original = _print_pages()
+    visible = deepcopy(original)
+    for page, read in visible:
+        page.source = PageSource.RENDER
+    if defect == "missing":
+        visible.pop()
+    elif defect == "ordinal":
+        damage(visible, "middle")
+    elif defect == "reordered":
+        visible.reverse()
+    elif defect == "duplicate":
+        visible[-1] = visible[0]
+    elif defect == "source":
+        visible[0][0].source = PageSource.TEXT_LAYER
+    elif defect == "name":
+        for _, read in visible:
+            for w in read.words:
+                w.text = w.text.replace("가상인", "가상둘")
+    elif defect in ("address", "date"):
+        for w in visible[0][1].words:
+            w.text = (w.text.replace("효자동", "가상동") if defect == "address"
+                      else w.text.replace("2015-02-20", "2015-02-21"))
+    elif defect in ("weak", "tail", "gap"):
+        for pages in (original, visible):
+            words = pages[-1][1].words
+            marker = next(w for w in words if "여백" in w.text)
+            if defect == "tail":
+                words.remove(marker)
+            elif defect == "gap":
+                x, y, right, bottom = marker.bbox_px
+                marker.bbox_px = (x, y + 140, right, bottom + 140)
+            else:
+                marker.confidence = .4
+    monkeypatch.setattr(render_match, "_print_scan", lambda path, pages: True)
+    monkeypatch.setattr(localocr, "rendered_ocr_pages", lambda *args, **kwargs: visible)
+    first = localocr._from_resident(resident_abstract.extract(original), original, resident_abstract,
+                                    Type, DocType.RESIDENT_ABSTRACT)
+    first.engine = "own"
+    result = render_match.corroborate_scan(first, tmp_path / "FAKE.pdf", original)
+    req = DocRequirement("resident_abstract", DocType.RESIDENT_ABSTRACT, "초본", check_declared_date=False)
+    verdict = check_document(req, result)
+    assert first.fields["전입일"] == "불확실"
+    if defect == "none":
+        assert result.fallback_reason == SCAN_MATCH
+        assert result.fields["전입일"] == "2023-08-30"
+        assert verdict.status == "PASS"
+    else:
+        assert result is first and verdict.status != "PASS"
+
+
+@pytest.mark.parametrize("extra,blocked", [("", False), ("123", True), ("210mmx297m", True)])
+def test_paper_size_exception_excludes_no_other_hidden_text(tmp_path, extra, blocked):
+    import pymupdf
+    path = tmp_path / "FAKE-print.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((475, 800), "210mmx297mm", fontsize=8, color=(1, 1, 1))
+        if extra:
+            page.insert_text((475, 818), extra, fontsize=8, color=(1, 1, 1))
+        doc.save(path)
+    assert localocr.unshown_text_pages(path) == [0]
+    assert bool(localocr.unshown_text_pages(path, matched_form=render_match.DocType.NHIS_PAYMENT)) is blocked
+
+
+def test_raster_only_low_confidence_is_not_a_missing_pdf_source(tmp_path):
+    import pymupdf
+    from demo.backend.ocr.base import OcrResult
+    from demo.backend.rules.doc_types import DocType
+    from demo.backend.rules.ocr_trust import unverified_ocr
+    from engine_v2.pipeline.text_layer_trust import mark_text_pdf, RASTER_ONLY
+    path = tmp_path / "FAKE-raster.pdf"
+    with pymupdf.open() as doc:
+        doc.new_page()
+        doc.save(path)
+    r = OcrResult(detected_doc_type=DocType.NHIS_QUALIFICATION, engine="own", tier="localocr", confidence=.4)
+    mark_text_pdf(r, path)
+    assert r.fallback_reason == RASTER_ONLY
+    assert unverified_ocr(r.confidence, r.fallback_reason)
+
+
+def _calendar():
+    from engine_v2.tests.nhis_form_samples import coordinate_page
+    cells = [(5, 10, "사업장명칭 납부자번호"), (5, 16, "월별 고지금액 납부금액"),
+             (10, 22, "보수외 소득월액 " * 4)]
+    for n in range(1, 15):
+        y = 30 + 2 * n
+        label = f"{n}월" if n <= 12 else "연말정산" if n == 13 else "합계"
+        cells.append((10, y, label))
+        for col in range(4 if n == 13 else 8):
+            value = (100 if n == 12 or n == 14 else 0) if col in (0, 4) else 0
+            cells.append((20 + 9 * col, y, str(value)))
+    return [coordinate_page(cells)]
+
+
+@pytest.mark.parametrize("damage", ["month", "amount", "missing", "total", "settlement", "weak", "zero"])
+def test_printed_calendar_checks_every_cell_and_sum(damage):
+    pages = _calendar()
+    words = pages[0][1].words
+    first = next(i for i, w in enumerate(words) if w.text == "1월")
+    if damage == "month":
+        words[first].text = "2월"
+    elif damage == "amount":
+        words[first+1].text = "7"
+    elif damage == "missing":
+        words.pop(first+1)
+    elif damage == "total":
+        words[-1].text = "1"
+    elif damage == "settlement":
+        words[-10].text = "1"
+    elif damage == "weak":
+        words[-9+1].confidence = .4
+    else:
+        words[first+1].text = "O"
+    assert render_match._annual_table(pages, visible=False) is None
+    visible = render_match._annual_table(pages, visible=True)
+    if damage == "zero":
+        assert visible[0] == render_match._annual_table(_calendar(), visible=False)[0]
+        assert visible[1] == {words[first+1].bbox_px}
+    else:
+        assert visible is None
+
+
+@pytest.mark.parametrize("label,char,y,allowed", [
+    ("국민건강보험공단", "단", 637, True), ("가상지사장", "장", 649, True),
+    ("가상지사장", "상", 649, False), ("이가상", "상", 637, False),
+    ("가상사업장", "장", 637, False), ("2026.01.01", ".", 614, False),
+    ("가나다라마바사아자차.", ".", 614, True), ("가나다라마바사아자차.", "차", 614, False),
+    ("이사장", "장", 550, False), ("100,000", "0", 637, False),
+])
+def test_seal_exceptions_require_matched_form_and_issuer_position(label, char, y, allowed):
+    import pymupdf
+    page = SimpleNamespace(rect=pymupdf.Rect(0, 0, 595, 842), rotation=0)
+    seals = [pymupdf.Rect(x, 623, x + 45, 668) for x in (112, 242, 375, 507)]
+    box = pymupdf.Rect(280, y, 288, y + 11)
+    span = {"chars": [{"c": c} for c in label]}
+    kind = render_match.DocType.INSURANCE_4
+    assert localocr._print_decoration(kind, page, span, char, box, seals) is allowed
+    assert not localocr._print_decoration(None, page, span, char, box, seals)
+    assert not localocr._print_decoration(kind, page, span, char, box, seals[:3])
+    assert not localocr._print_decoration(kind, page, span, char, box + (35, 0, 35, 0), seals)
+
+
+@pytest.mark.parametrize("defect", ["none", "complete", "name", "date", "members", "second", "weak"])
+def test_qualification_retry_requires_incomplete_first_read_and_full_second_match(monkeypatch, defect):
+    from dataclasses import replace
+    from demo.backend.ocr.base import OcrResult
+    fields = {"성명": "가상인", "가구원수": "1", "양식판독상태": "완전"}
+    text = OcrResult(detected_doc_type=render_match.DocType.NHIS_QUALIFICATION, confidence=.95,
+                     issue_date=date(2026, 3, 3), fields=fields)
+    initial = replace(text, fields={"성명": "가상인", "양식판독상태": "불완전"})
+    second = replace(text, fields=dict(fields))
+    if defect == "complete":
+        initial.fields["양식판독상태"] = "완전"
+    elif defect == "name":
+        initial.fields["성명"] = "가상둘"
+    elif defect == "date":
+        initial.issue_date = date(2026, 3, 4)
+    elif defect == "members":
+        initial.fields["가구원수"] = "3"
+    elif defect == "second":
+        second.fields["가구원수"] = "2"
+    elif defect == "weak":
+        second.confidence = .4
+    pages = [(SimpleNamespace(page=0, source=PageSource.RENDER),
+              SimpleNamespace(engine="own", words=[1], error=None))]
+    monkeypatch.setattr(render_match, "_nhis_print", lambda *_: pages)
+    monkeypatch.setattr(localocr.LocalOcr, "_from_ocr_pages", lambda *args, **kwargs: second)
+    assert render_match._retry_nhis(text, None, initial) is (second if defect == "none" else None)

@@ -11,7 +11,7 @@ import { selectOfficerDocument } from './list-model.ts'
 import { useReviewDraft } from './useReviewDraft.ts'
 import { reviewSaveError } from './review-save.ts'
 import ReviewSaveStatus from './ReviewSaveStatus.tsx'
-import { ocrFieldCaution, sourceReviewStatus } from './ocr-field-caution.ts'
+import { ocrFieldCaution, ocrSourceNote, sourceReviewStatus } from './ocr-field-caution.ts'
 import './ocr-field-caution.css'
 import { tiebreakParts } from './tiebreak.ts'
 import { primaryReason, reasonView, type ReasonLike } from './reason-view.ts'
@@ -205,7 +205,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
                 {finding.link && /^https?:\/\//.test(finding.link) && <a href={finding.link} target="_blank" rel="noreferrer">기존 안내 보기</a>}
               </li>)}</ul> : <p className="muted">이 서류에 저장된 확인 사유가 없습니다.</p>}
               {activeDoc.ocr_quality_note && <p className="ocr-note">{activeDoc.ocr_quality_note}</p>}
-              {activeDoc.ocr_fallback_reason && <p className="ocr-note">{activeDoc.ocr_fallback_reason === 'PDF_RENDER_MATCH_V1' ? 'PDF 글자층과 화면에서 읽은 심사 항목이 일치합니다.' : activeDoc.ocr_fallback_reason}</p>}
+              {activeDoc.ocr_fallback_reason && <p className="ocr-note">{ocrSourceNote(activeDoc.ocr_fallback_reason) ?? activeDoc.ocr_fallback_reason}</p>}
               {fieldCaution && <p className="ocr-field-caution" role="note" data-ocr-field-caution>{fieldCaution}</p>}
               {Object.entries(activeDoc.extracted).some(([key, value]) => formatField(key, value).kind !== 'hidden' && editableField(key, value))
                 && <p className="field-fix__note">값이 원본과 다르면 '수정'을 눌러 고칠 수 있습니다. 고친 값은 역할·시각과 함께 기록으로 남고, 원래 판독값과 자동 판정·점수는 바뀌지 않습니다.</p>}

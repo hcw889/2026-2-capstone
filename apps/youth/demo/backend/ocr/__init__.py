@@ -117,7 +117,7 @@ def isolated_file_check(check, file_path: str, unknown: dict) -> dict:
 UNSHOWN_TEXT_CONFIDENCE_CAP = 0.4
 
 
-def _cap_unshown_text(result: OcrResult, file_path: str) -> None:
+def _cap_unshown_text(result: OcrResult, file_path: str, *, matched_form: DocType | None = None) -> None:
     """11-29 (RC 후속): 판정에 쓴 글자가 사람이 보는 쪽과 다를 수 있는 PDF는 자동 적합을 내지 않는다.
 
     모든 판독 계층이 지난 뒤 한 번 본다(PdfText·글자층 단어·글자층 초본 쪽표기 등 글자층을 읽는 길이 여러 곳이다).
@@ -145,7 +145,8 @@ def _cap_unshown_text(result: OcrResult, file_path: str) -> None:
     from .localocr import TEXT_NOT_SHOWN, TEXT_SHOWN_UNCHECKED, unshown_text_pages
 
     try:
-        pages = unshown_text_pages(Path(file_path))
+        pages = (unshown_text_pages(Path(file_path), matched_form=matched_form)
+                 if matched_form is not None else unshown_text_pages(Path(file_path)))
         reason = f"{TEXT_NOT_SHOWN}:{len(pages)}" if pages else ""
     except OcrWorkloadExceeded as exc:
         reason = f"{TEXT_SHOWN_UNCHECKED}:{exc.code}"
@@ -206,10 +207,19 @@ def read_document(file_path: str, expected: DocType | None = None) -> OcrResult:
         # LocalOcr 안의 렌더링 대체 판독 사유는 앞 계층 사유 뒤에 이어 둔다.
         result.fallback_reason = " / ".join([*fallback_reasons, result.fallback_reason])
 
-    _cap_unshown_text(result, file_path)
-    from engine_v2.pipeline.text_layer_trust import mark_text_pdf
+    from engine_v2.pipeline.text_layer_trust import mark_text_pdf, render_matched
     from .render_match import corroborate
-    result = corroborate(result, file_path)
+    # The print exceptions require an independent complete render match.
+    # Retain the original read and cap it if any other hidden text remains.
+    if result.detected_doc_type in (DocType.NHIS_PAYMENT, DocType.INSURANCE_4):
+        checked = corroborate(result, file_path)
+        matched = render_matched(checked.tier, checked.engine, checked.fallback_reason)
+        _cap_unshown_text(result, file_path, matched_form=checked.detected_doc_type if matched else None)
+        if result.confidence > UNSHOWN_TEXT_CONFIDENCE_CAP:
+            result = checked
+    else:
+        _cap_unshown_text(result, file_path)
+        result = corroborate(result, file_path)
     mark_text_pdf(result, file_path)
 
     # 모든 OCR 계층이 공통으로 지난 뒤 추출값이 머리표만으로 구성됐는지 확인한다.

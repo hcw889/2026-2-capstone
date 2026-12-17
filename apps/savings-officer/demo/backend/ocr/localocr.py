@@ -55,8 +55,8 @@ ENGINE_ENV = "ENGINE_V2_OCR"
 #: 서류 내부 검증이 없는 서류는 엔진 임계값(0.85) 아래로 묶어 담당자 확인으로 보낸다.
 GENERIC_CONFIDENCE_CAP = 0.8
 
-#: 11-26 임시 안전장치 (Phase 1). OCR로 읽은(글자층이 아닌 쪽이 하나라도 있는) 주민등록초본은 자동 적합(PASS)을
-#: 내지 않는다. 마지막 이력까지 빠짐없이 읽었는지(문서 완결성)를 독립적으로 확인할 검증된 기준이 아직 없기 때문이다:
+#: OCR로 읽은 주민등록초본은 기본적으로 보류한다. 예외는 render_match.corroborate_scan에서
+#: 인쇄 본문·전체 화면·마지막 행과 끝 표시까지 대조한 경우뿐이다. 마지막 이력까지 빠짐없이 읽었는지(문서 완결성)를 독립적으로 확인할 검증된 기준이 아직 없기 때문이다:
 #: 이미지에서 마지막 이력 줄들이 빠지고 '이하 여백'만 남은 초본은 순번·끝 표시만으로는 정상 초본과 구분되지 않는다.
 #: 적용 범위: 이 모듈 _from_resident가 만드는 초본 결과 중 OCR 쪽이 있는 것 → 주소이력불확실사유 SCAN_UNVERIFIED
 #: (→ doc_check ADDRESS_HISTORY_INCOMPLETE, 확인필요; 전입일·현주소시도·주소변동내역은 '불확실'로 두어 자동 판정에 쓰지 않는다).
@@ -213,7 +213,29 @@ def _reader_chars(page, pymupdf) -> list:
     return out
 
 
-def unshown_text_pages(path: Path) -> list[int]:
+def _print_decoration(kind, page, span, char, box, seals):
+    """Only non-decision glyphs on a print independently matched to its render."""
+    if kind is None or page.rotation or len(span["chars"]) > 16:
+        return False
+    label = "".join(c["c"] for c in span["chars"])
+    width, height = page.rect.width, page.rect.height
+    if kind == DocType.NHIS_PAYMENT:
+        return (span["bbox"][1] > height * .92 and span["bbox"][0] > width * .75
+                and label == "210mmx297mm")
+    if kind != DocType.INSURANCE_4 or len(seals) != 4 or not .72 * height < box.y0 < .8 * height:
+        return False
+    # The full stops just above the four seals sometimes touch their frames.
+    if char == "." and re.fullmatch(r"[가-힣]{10}\.", label):
+        return any(rect.x0 <= box.x0 <= rect.x1 and 0 < rect.y0 - box.y0 < height * .02
+                   for rect in seals)
+    if not any(rect.intersects(box) for rect in seals):
+        return False
+    if label in {"국민연금공단", "국민건강보험공단", "근로복지공단", "이사장"}:
+        return True
+    return bool(re.fullmatch(r"[가-힣]{2,5}지사장", label) and char in "지사장")
+
+
+def unshown_text_pages(path: Path, *, matched_form=None) -> list[int]:
     """11-29 (RC 후속): 글자층이 판독기에 주는 글자 가운데 사람이 보는 렌더링에는 그 자리에 아무것도 보이지 않는 글자가 있는 쪽 번호(0부터).
 
     PdfText·글자층 단어는 글자의 색·투명도·위에 덮인 것을 보지 않는다. 그래서 보이는 쪽에는 옛 발급일만 있고 흰 글자·흰 상자
@@ -272,7 +294,17 @@ def unshown_text_pages(path: Path) -> list[int]:
                 raise ValueError("RENDER_SIZE")
             a, b, width, height = shown.samples_mv, blank.samples_mv, shown.width, shown.height
             to_pixels = page.rotation_matrix * scale
-            for _, _, box in chars:
+            seals = []
+            if matched_form == DocType.INSURANCE_4:
+                seals = [pymupdf.Rect(item["bbox"]) for item in page.get_image_info()]
+                seals = [r for r in seals if .73 < r.y0 / page.rect.height < .76 and
+                         .06 < r.width / page.rect.width < .09 and .045 < r.height / page.rect.height < .065]
+                # The four issuer marks run from left to right in distinct columns.
+                if sorted(int(4 * r.x0 / page.rect.width) for r in seals) != [0, 1, 2, 3]:
+                    seals = []
+            for span, char, box in chars:
+                if _print_decoration(matched_form, page, span, char, box, seals):
+                    continue
                 pixels = box * to_pixels
                 x0, y0 = max(0, int(pixels.x0)), max(0, int(pixels.y0))
                 x1, y1 = min(width, int(pixels.x1) + 1), min(height, int(pixels.y1) + 1)
@@ -291,8 +323,8 @@ def exception_code(exc: BaseException) -> str:
 
 
 @contextmanager
-def render_pages(path: Path):
-    """모든 쪽을 300dpi로 렌더링해 읽을 준비를 한다 (engine_v2.tools.batch_assess._inspect와 같은 렌더링).
+def render_pages(path: Path, *, dpi=RENDER_RETRY_DPI):
+    """모든 쪽을 지정 해상도(기본 300dpi)로 렌더링해 읽을 준비를 한다 (engine_v2.tools.batch_assess._inspect와 같은 렌더링).
 
     ``(쪽 목록, 쪽 그림을 만드는 함수 목록)``을 내준다. 11-27 자원 보호: 쪽 그림은 미리 만들지 않고, 그 쪽을 읽을
     차례에 함수가 만들어 ``(png, 화소 크기)``로 돌려준다(run_ocr_pages가 작업 수만큼만 앞서 부른다). 그림은 쪽
@@ -312,13 +344,13 @@ def render_pages(path: Path):
         workload = OcrWorkload()
         pages = []
         for index, page in enumerate(document):
-            workload.add(page.rect.width * RENDER_RETRY_DPI / 72, page.rect.height * RENDER_RETRY_DPI / 72)
+            workload.add(page.rect.width * dpi / 72, page.rect.height * dpi / 72)
             check_page_images(page)  # 렌더링은 쪽의 그림을 펼친다: 그림 크기도 미리 확인한다.
-            pages.append(PageImage(index, PageSource.RENDER, (page.rect.width, page.rect.height), dpi=RENDER_RETRY_DPI))
+            pages.append(PageImage(index, PageSource.RENDER, (page.rect.width, page.rect.height), dpi=dpi))
 
         def loader(image):
             def load():
-                pix = document[image.page].get_pixmap(dpi=RENDER_RETRY_DPI, colorspace=pymupdf.csRGB, alpha=False)
+                pix = document[image.page].get_pixmap(dpi=dpi, colorspace=pymupdf.csRGB, alpha=False)
                 image.pixel_size = (pix.width, pix.height)
                 png = encode_png(pix)  # 11-28: GIL을 놓는 인코더(화소는 같다)
                 del pix
@@ -329,11 +361,11 @@ def render_pages(path: Path):
         yield pages, [loader(image) for image in pages]
 
 
-def rendered_ocr_pages(path: Path, engine: str) -> list:
+def rendered_ocr_pages(path: Path, engine: str, *, dpi=RENDER_RETRY_DPI) -> list:
     """Read every rendered page or return no evidence. Never use embedded text or a partial read."""
     run_ocr = _import_v2()[3]
     # 11-27: 쪽 그림은 읽을 차례에 만들고 읽은 뒤 놓는다(render_pages). 문서는 모든 쪽을 읽을 때까지 열어 둔다.
-    with render_pages(path) as (page_images, loaders):
+    with render_pages(path, dpi=dpi) as (page_images, loaders):
         if not page_images:
             return []
         pages = []
@@ -513,7 +545,7 @@ def _history_end_label(ex) -> str:
     return "확인되지 않음" if ex.history else "이력 없음"
 
 
-def _from_resident(ex, pages, ra, v2types, final_type: DocType | None = None) -> OcrResult:
+def _from_resident(ex, pages, ra, v2types, final_type: DocType | None = None, *, scan_matched=False) -> OcrResult:
     """engine_v2 초본 추출 결과 → 데모 OcrResult (필드 이름은 데모 규칙이 쓰는 그대로).
 
     final_type: 호출자가 결과에 매길 최종 서류 종류(본문 분류). 11-27: 추출기 머리 제목 판별이 초본을 못 찾아도
@@ -599,7 +631,7 @@ def _from_resident(ex, pages, ra, v2types, final_type: DocType | None = None) ->
             # 11-26: 마지막 건 바로 아래 단독 '이하 여백'으로 이력 끝을 확인하지 못함 (끝 이력 누락·하단 잘림 가능).
             ("END_UNCONFIRMED", scanned and bool(ex.history)
              and getattr(ex, "history_end", "NONE") not in ("BLANK_MARKER", "NEXT_SECTION")),
-            ("SCAN_UNVERIFIED", scanned and SCAN_ABSTRACT_REVIEW_GUARD),
+            ("SCAN_UNVERIFIED", scanned and SCAN_ABSTRACT_REVIEW_GUARD and not scan_matched),
         ) if hit]
         # 담당자 감사·진단용 끝 근거: 근거 종류와 쪽 번호만 남긴다 (값 없음).
         fields["주소이력끝근거"] = _history_end_label(ex)
@@ -1669,6 +1701,9 @@ class LocalOcr:
         if detected in (DocType.RESIDENT_ABSTRACT, DocType.RESIDENT_CERTIFICATE):
             ex = ra.extract(pages)
             result = _from_resident(ex, pages, ra, v2types, detected)
+            if detected == DocType.RESIDENT_ABSTRACT and retry and engine == "own":
+                from .render_match import corroborate_scan
+                result = corroborate_scan(result, path, pages)
             result.detected_doc_type = detected
             result.classification_evidence = evidence
             result.classification_confidence = 0.95
