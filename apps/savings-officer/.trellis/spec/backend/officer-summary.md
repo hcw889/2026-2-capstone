@@ -115,3 +115,18 @@ history/original-review meaning, independent FAIL and ordinary dates/amounts. Th
 officer API, original warning/history and stored rows keep their identifiers;
 only summary/provider projection is minimized. No external call is needed for
 regression: inspect `summary_payload` and `build_messages` before provider use.
+
+## Household overlap guidance
+
+Officer responses compare the verified name and birth date on linked applications
+in both directions. Matching values suggest a possible repeat application.
+Different values indicate shared household entries across applicant identities.
+Missing or invalid identity evidence requires manual comparison. Never infer
+family relationships, use contact details or change a stored decision. Keep
+unverified qualification evidence on the historical review path.
+
+The summary uses fixed labels and descriptions per overlap code. Combine all
+matches before limiting the number of reasons so a mixed set cannot be described
+as a single type. Related application numbers stay in the officer detail.
+Version 7 refreshes summaries after the projection and prompt change. Synthetic
+coverage lives in `test_review_status_priority.py`.

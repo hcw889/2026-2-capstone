@@ -31,6 +31,7 @@ from ..models import transactional_write
 from ..review_revision import update_review, require_revision, MAX_EXPECTED_REVISION
 from pydantic import StrictInt
 from ..officer_form_view import application_form_view
+from ..officer_household import OVERLAP, RECHECK, household_notice
 from ..officer_summary import readable_reason, summarize
 from ..officer_corrections import (
     MAX_ENTRIES as CORRECTION_MAX_ENTRIES,
@@ -968,6 +969,25 @@ def read_authored_form(application_id: int, form_no: str) -> Response:
         raise
 
 
+def _outgoing_household_notices(app: Application, reasons: list[dict[str, Any]]) -> None:
+    """담당자 응답의 연관 사유에만 안내를 붙인다. 과거 신청은 Review가 없을 수도 있다."""
+    links = [row for row in reasons if row.get("code") == OVERLAP]
+    if not links:
+        return
+    ids = {r["related_application_id"] for r in links if type(r.get("related_application_id")) is int}
+    with get_session() as session:
+        rows = session.exec(select(Application.id, Application.identity_json, Application.created_at)
+                            .where(Application.id.in_(ids), Application.id != app.id,
+                                   Application.program_code == app.program_code,
+                                   Application.status.in_(SUBMITTED_STATUSES))).all()
+    identities = {key: identity for key, identity, created in rows if created.year == app.created_at.year}
+    for row in links:
+        key = row.get("related_application_id")
+        related = identities.get(key) if type(key) is int else None
+        row.setdefault("origin", {"code": OVERLAP, "message": row.get("message")})
+        row.update(household_notice(app.identity_json, related, row.get("related_application_no")))
+
+
 def _incoming_household_warnings(app: Application) -> list[dict[str, Any]]:
     """Project persisted incoming links; never reopen or rewrite an old Review.
 
@@ -998,12 +1018,9 @@ def _incoming_household_warnings(app: Application) -> list[dict[str, Any]]:
                     "unverified_ocr_source": True, "related_application_id": source.id,
                 })
                 continue
-            warnings.append({
-                "code": "HEALTH_INSURANCE_HOUSEHOLD_RECHECK",
-                "message": f"연관 신청 {source.application_no}에서 가구원 중복이 확인되었습니다. "
-                           "기존 결정과 메모는 보존되어 있습니다. 관련 신청을 확인하고 담당자가 재검토해 주세요.",
-                "related_application_id": source.id,
-            })
+            notice = household_notice(app.identity_json, source.identity_json, source.application_no)
+            notice["message"] += " 기존 결정과 메모는 그대로 유지됩니다."
+            warnings.append({"code": RECHECK, **notice, "related_application_id": source.id})
     return warnings
 
 
@@ -1055,6 +1072,7 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
     current_reasons = project_historical_reasons(
         project_reasons([readable_reason(r) for r in payload.get("reasons", [])], documents)
         + _incoming_household_warnings(app), eligibility, documents)
+    _outgoing_household_notices(app, current_reasons)
     # 과거 심사는 변경하지 않고 담당자 조회 시 대조 누락을 알린다.
     if entry.program.selection == "scored":
         from ..rules.household import household_source_warning, missing_household_source

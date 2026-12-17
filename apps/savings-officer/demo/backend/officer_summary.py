@@ -34,9 +34,10 @@ from engine_v2.pipeline.privacy import mask_rrn
 
 from .llm_client import TextProvider, configured_provider
 from .models import ReviewSummary, get_session
+from .officer_household import OVERLAP, RECHECK, UNKNOWN, summary_reasons
 
 #: 프롬프트·투영 규칙이 바뀌면 올린다. 해시에 들어가 기존 캐시가 다시 생성된다.
-SUMMARY_VERSION = 6
+SUMMARY_VERSION = 7
 LABEL = "AI 종합의견(참고용)"
 MAX_CHECK_POINTS = 4
 #: 같은 입력으로 방금 실패했다면 이 시간 동안은 다시 부르지 않는다(화면 반복 열기 대비).
@@ -252,14 +253,15 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
                               "label": scrub.text(label, 60) if label else code_label(code, about_text)}
 
     reasons = []
-    for reason in (ai.get("reasons") or [])[:30]:
+    for reason in summary_reasons(ai.get("reasons") or [])[:30]:
         if "income" in unverified_score_keys and reason.get("code") in {
                 "INCOME_OVER_THRESHOLD", "INCOME_UNDETERMINED", "INCOME_SCORE_UNAVAILABLE",
                 "HEALTH_INSURANCE_HOUSEHOLD_SIZE_UNCONFIRMED", "APPLICATION_HOUSEHOLD_SIZE_DIFFERS"}:
             continue  # Historical income assertion depends on unverified source evidence.
         reasons.append({"code": reason.get("code"), "doc_type": reason.get("doc_type"),
                         "message": scrub.text(reason.get("message"))})
-        add_evidence(reason.get("code"), reason.get("message"), label=_projected_title(reason))
+        title = reason["title"] if reason.get("code") in (OVERLAP, RECHECK) else _projected_title(reason)
+        add_evidence(reason.get("code"), reason.get("message"), label=title)
 
     if "income" in unverified_score_keys and "HISTORICAL_INCOME_SOURCE_REVIEW" not in evidence:
         reason = {"code": "HISTORICAL_INCOME_SOURCE_REVIEW", "doc_type": None,
@@ -503,7 +505,8 @@ CODE_LABELS: dict[str, str] = {
     "EXCEEDED_SUPPORT_COUNT": "지원 횟수 초과",
     "OTHER_PROGRAM_CONFLICT": "유사 사업 중복 수혜",
     "CONFLICTING_BENEFIT_PROGRAMS": "유사 사업 중복 수혜",
-    "HEALTH_INSURANCE_HOUSEHOLD_OVERLAP": "같은 건강보험 가구의 다른 신청 있음",
+    OVERLAP: UNKNOWN,
+    RECHECK: UNKNOWN,
     "HEALTH_INSURANCE_HOUSEHOLD_SIZE_UNCONFIRMED": "건강보험 가구원 수 확인 불가",
     "APPLICATION_HOUSEHOLD_SIZE_DIFFERS": "신청서 가구원 수와 서류가 다름",
     "WORK_CONTINUITY_NOT_MET": "계속 근로 요건 미충족",
@@ -593,7 +596,8 @@ SYSTEM_PROMPT = """당신은 전북특별자치도 '전북청년 함께 두배�
 4. check_points는 담당자가 원본에서 직접 확인해야 할 것만 중요한 순서로 최대 4개입니다. codes에는 evidence_codes의 코드를 1개 이상 넣으세요. 같은 서류의 같은 문제는 한 항목으로 묶으세요. 근거 코드를 댈 수 없는 관찰은 document_notes에 쓰세요. 확인할 것이 없으면 빈 배열입니다.
 5. kind가 auto인 근거는 저장값끼리의 자동 대조일 뿐 규칙 엔진 판정이 아닙니다. 확인이 필요하다고만 쓰고 부적합이라고 단정하지 마세요.
 6. slot_key에는 documents에 있는 slot_key 또는 null만 쓰세요.
-7. 아주 짧게 쓰세요. headline은 40자 이내 명사형 한 줄(예: "초본 판독 불확실·전입일 불일치로 확인필요"), title은 15자 이내 명사형(예: "전입일 불일치"), detail은 50자 이내 한 문장으로 원본에서 무엇을 볼지, status_explanation은 90자 이내 한 문장, note는 40자 이내, score_note는 60자 이내입니다.
+7. 가구원 정보가 겹치면 본인 중복 신청 가능성과 다른 신청자의 가구원 겹침을 근거에 따라 구분하세요. 중복 신청이나 가족관계를 확정하지 마세요.
+8. 아주 짧게 쓰세요. headline은 40자 이내 명사형 한 줄(예: "초본 판독 불확실·전입일 불일치로 확인필요"), title은 15자 이내 명사형(예: "전입일 불일치"), detail은 50자 이내 한 문장으로 원본에서 무엇을 볼지, status_explanation은 90자 이내 한 문장, note는 40자 이내, score_note는 60자 이내입니다.
 
 출력은 아래 형식의 JSON 객체 하나입니다.
 {"headline": "한 줄 결론",
@@ -733,6 +737,7 @@ def rule_summary(payload: Mapping[str, Any]) -> dict[str, Any]:
         add(slot, title, f"원본의 {fields}을 신청서와 대조해 주세요.", [i["code"] for i in items])
 
     if (ai.get("final_status") == "PASS" and not ai.get("evidence_review_required")
+            and RECHECK not in evidence and OVERLAP not in evidence
             and score.get("facts_status") != "UNVERIFIED_OCR"):
         headline = "모든 서류 적합 · 자격요건 충족" + (f" · {total}" if total else "")
     elif points:
@@ -746,6 +751,9 @@ def rule_summary(payload: Mapping[str, Any]) -> dict[str, Any]:
     explanation = (f"서류 확인 {ai.get('document_check_label', '판정 없음')}, 자격 확인 "
                    f"{ai.get('eligibility_check_label', '판정 없음')}" + (f"이며 {cause} 때문에 {label}입니다." if cause
                                                                          else f"으로 {label}입니다."))
+
+    if reasons and reasons[0].get("code") == RECHECK:
+        explanation = f"저장된 판정은 {label}입니다. 이후 접수된 연관 신청을 별도로 확인해 주세요."
 
     notes = []
     for doc in docs:
