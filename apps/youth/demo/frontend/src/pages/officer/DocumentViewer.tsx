@@ -1,10 +1,13 @@
 /**
  * 원본 뷰어 — 분할 심사 뷰의 좌측 55% (R4.1/R4.2/R4.3).
  *
- * 별도 파일 저장 버튼이나 blob 저장 링크를 제공하지 않는다.
  * pdf.js가 권한 검사된 `/api/files/{id}`의 바이트를 받아 브라우저에서 그린다.
  * 응답은 inline/no-store지만, 이것이 기기로 바이트가 전송되지 않거나 사용자가
  * 내용을 보관할 수 없다는 보장은 아니다. 기관의 보관·접근 정책은 별도로 정한다.
+ *
+ * 12-17 사용자 결정(기관 결정 D20 전 기본값): 도구줄의 '내려받기' 링크 하나로 보고 있는
+ * 원본을 이 PC에 저장할 수 있다. 같은 inline 주소를 브라우저 download 속성으로 받을 뿐이라
+ * 새 서버 경로나 blob 저장은 없다(P4 `OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST`, R4.1의 유일한 예외).
  *
  * bbox 하이라이트는 판독값 좌표를 화면 좌표로 옮겨 얹는다. 좌표계는 PyMuPDF와
  * 같은 **좌상단 원점 PDF 포인트**이므로 y를 뒤집지 않는다. 회전은 오버레이에서
@@ -201,10 +204,19 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
         >
           ↻
         </button>
-        {/* 저장 버튼을 두지 않는 것이 이 화면의 요구사항이다 (R4.1). */}
-        <span className="viewer__inline-badge" title="원본은 브라우저 안에서만 열립니다">
-          브라우저 인라인 열람
-        </span>
+        {/* R4.1의 예외(12-17 사용자 결정, D20 전 기본값): 보고 있는 원본을 같은 inline 주소로 저장한다.
+            Chrome·Edge는 download 속성대로 저장하고, inline을 앞세우는 브라우저는 새 탭에서 연다. */}
+        <a
+          className="viewer__save"
+          href={doc.file_url}
+          download={doc.file_name}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="이 원본 파일을 이 PC에 저장합니다. 보관·파기는 기관 기준을 따릅니다."
+          aria-label={`${doc.label} 원본 내려받기`}
+        >
+          내려받기
+        </a>
       </div>
 
       {isPdf && !pdf && !error && <p role="status">원본을 불러오고 있습니다.</p>}

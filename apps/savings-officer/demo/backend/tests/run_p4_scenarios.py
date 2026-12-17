@@ -660,6 +660,13 @@ OFFICER_ARREARS_ALLOWLIST = {
     "frontend/src/pages/officer/ArrearsSheetButton.tsx": "적립금 납입 확인 결과 표(xlsx)를 이 PC에 저장 — 원본 없음, 정한 열만(연락처·계좌번호 없음), 시군·도 역할",
 }
 
+#: 담당자 원본 내려받기(12-17 사용자 결정, 기관 결정 D20 전 기본값). '담당자는 원본 서류를 화면에서만 본다'(R4.1)를
+#: 원본 뷰어의 '내려받기' 링크 하나에 한해서만 넓힌다. 서버는 그대로다 — 새 주소나 attachment 응답 없이, 권한 검사된
+#: inline 주소(`documents[].file_url`)를 브라우저의 download 속성으로 받는다. 원본 응답의 inline 검사([6])는 그대로 둔다.
+OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST = {
+    "frontend/src/pages/officer/DocumentViewer.tsx": "담당자 원본 뷰어의 '내려받기' 링크 — 같은 inline 주소, 새 서버 경로 없음",
+}
+
 FORBIDDEN_TOKENS = ("attachment", "download")
 CODE_SUFFIXES = (".py", ".ts", ".tsx", ".css")
 DOWNLOAD_API_SYMBOLS = {
@@ -679,7 +686,7 @@ def _scan(root: Path) -> list[str]:
             continue
         relative = path.relative_to(DEMO_ROOT).as_posix()
         if relative in APPLICANT_FORM_FILE_ALLOWLIST or relative in OFFICER_SHEET_ALLOWLIST \
-                or relative in OFFICER_ARREARS_ALLOWLIST:
+                or relative in OFFICER_ARREARS_ALLOWLIST or relative in OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST:
             continue
         text = path.read_text(encoding="utf-8").lower()
         for token in FORBIDDEN_TOKENS:
@@ -742,6 +749,12 @@ def test_no_download_in_source() -> None:
     print("\n[7] 담당자 심사 화면·원본 서류 API에 파일 저장 경로가 없다")
     check("허용 목록 밖의 소스 attachment/download 사용", _scan(DEMO_ROOT), [])
     check("담당자 코드의 신청자 서식 저장 기능 import", _download_feature_imports(), [])
+    viewer = (DEMO_ROOT / "frontend/src/pages/officer/DocumentViewer.tsx").read_text(encoding="utf-8")
+    check(
+        "담당자 원본 내려받기는 뷰어의 inline 주소를 그대로 쓴다",
+        "href={doc.file_url}" in viewer and "download={doc.file_name}" in viewer and "createObjectURL" not in viewer,
+        True,
+    )
 
 
 def test_applicant_form_archive_access(client, ids) -> None:
