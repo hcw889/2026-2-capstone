@@ -881,6 +881,28 @@ def _watermarked_calendar(path, original, cleaned, defect):
                         cv2.ellipse(image, (x, y + dy), (7, 7), 0, 0, 360, 0, 2)
                     continue
             cv2.ellipse(image, (x, y), (7, 12), 0, 0, 360, 0, 2)
+        if n == 3 and defect.startswith("wash"):
+            # The first read finds a detached digit between two amounts.
+            # Simulate a broad light stroke spanning its entire detector box.
+            x = 510 + 225 * 3 - 95
+            box = (x - 18, y - 18, x + 18, y + 18)
+            image[y-20:y+21, x-20:x+21] = 255
+            if defect not in ("wash_blank", "wash_faint_digit"):
+                cv2.line(image, (x-18, y-18), (x+18, y+18), 226, 21)
+            if defect == "wash_faint_digit":
+                cv2.putText(image, "7", (x-9, y+10), cv2.FONT_HERSHEY_SIMPLEX, .9, 221, 3)
+            if defect == "wash_contained":
+                # Even a broad pale mark must extend past the detector box.
+                image[y-24:y+25, x-24:x+25] = 255
+                cv2.circle(image, (x, y), 17, 226, -1)
+                cv2.circle(image, (x, y), 6, 255, -1)
+            if defect == "wash_ink":
+                cv2.line(image, (x, y-8), (x, y+8), 183, 2)
+            if defect == "wash_aligned":
+                box = words[start + 4].bbox_px
+            if defect == "wash_second":
+                words.append(OcrWord("2", .98, (x+225-18, y-18, x+225+18, y+18)))
+            words.append(OcrWord("41" if defect == "wash_multi" else "4", .99, box))
         if n in (3, 4):
             words.pop(start + 2)  # no box detected for the care cell
         elif n == 5:
@@ -902,6 +924,8 @@ def _watermarked_calendar(path, original, cleaned, defect):
 
 @pytest.mark.parametrize("defect", [
     "none", "letters", "weak", "unpaired", "blank", "different", "bad_crop",
+    "grid_wash", "grid_wash_blank", "grid_wash_ink", "grid_wash_contained", "grid_wash_faint_digit", "grid_wash_multi",
+    "grid_wash_aligned", "grid_wash_second", "grid_wash_bad_crop",
     "grid_ok", "grid_blank", "grid_extra", "grid_eight", "grid_shift", "grid_aligned", "grid_strong", "grid_bad_crop",
 ])
 def test_care_omission_can_suppress_a_legible_zero_in_the_same_month(tmp_path, monkeypatch, defect):
@@ -960,6 +984,8 @@ def test_care_omission_can_suppress_a_legible_zero_in_the_same_month(tmp_path, m
         assert check.stage == "3월 장기요양보험료 고지 칸 원본 대조"
     if defect == "grid_strong":
         assert check.stage == "5월 원본 행의 숫자 모양 대조"
-    assert recovered is (defect in ("none", "letters", "grid_ok"))
+    if defect.startswith("grid_wash_") and defect != "grid_wash_bad_crop":
+        assert check.stage == "3월 원본 행의 숫자 모양 대조"
+    assert recovered is (defect in ("none", "letters", "grid_ok", "grid_wash"))
     if recovered:
         assert len(crops) == 8
