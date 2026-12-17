@@ -166,6 +166,22 @@ def _header_columns(words, expected=HEADERS):
     return clusters if _headers_match(clusters, expected) else None
 
 
+def _tilted_headers(groups, band):
+    """Recover clipped subheadings only when the two group labels show a small tilt."""
+    if not groups or any(len(group) != 1 for group in groups):
+        return None
+    left, right = (group[0] for group in groups)
+    if not .12 <= abs(left.cy - right.cy) <= .6:
+        return None
+    # A single horizontal cutoff can discard the higher side of a tilted table.
+    # Retain the original coordinates and require all nine headings verbatim.
+    cutoff = max(left.y1, right.y1) - min(.4, HEADER_BAND_SLACK + abs(left.cy - right.cy))
+    words = [word for word in band if word.y0 > cutoff]
+    if any(not .85 <= word.conf <= 1 for word in [left, right, *words]):
+        return None
+    return _header_columns(words)
+
+
 def _separate_headers(views, body):
     """Recover one fused pair only with unique labels and observed body corridors."""
     candidates = {}
@@ -269,6 +285,8 @@ def _monthly_table(lines, *, allow_correction, metadata_bottom):
     views = [header_words]
     if headers is None and group_ok and months and sums:
         headers = _separate_headers(views, body)
+        if headers is None and months_ok:
+            headers = _tilted_headers(groups, header_band)
     alignment = headers is not None and all(
         min(word.x0 for word in headers[start]) < sum((word.x0 + word.x1) / 2 for word in group) / len(group)
         < max(word.x1 for word in headers[end])
@@ -384,6 +402,8 @@ def _billed_health_header(lines, metadata_bottom):
         sum_height = max(word.y1 - word.y0 for word in sums)
         headers = _separate_headers([header_words], [word for word in words
                                                      if first_y <= word.cy <= sum_y + sum_height * .8])
+        if headers is None:
+            headers = _tilted_headers(groups, header_band)
     return headers[1] if headers else None
 
 

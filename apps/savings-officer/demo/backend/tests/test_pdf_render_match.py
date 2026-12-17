@@ -311,7 +311,7 @@ def _print_pages():
 
 
 @pytest.mark.parametrize("defect", ["none", "missing", "ordinal", "address", "date", "tail", "gap",
-                                     "weak", "reordered", "duplicate", "source", "name"])
+                                     "weak", "reordered", "duplicate", "source", "name", "unsupported"])
 def test_embedded_print_needs_complete_matching_composite(defect, tmp_path, monkeypatch):
     from copy import deepcopy
     from demo.backend.rules.doc_types import DocType
@@ -353,7 +353,7 @@ def test_embedded_print_needs_complete_matching_composite(defect, tmp_path, monk
                 marker.bbox_px = (x, y + 140, right, bottom + 140)
             else:
                 marker.confidence = .4
-    monkeypatch.setattr(render_match, "_print_scan", lambda path, pages: True)
+    monkeypatch.setattr(render_match, "_print_scan", lambda path, pages: defect != "unsupported")
     monkeypatch.setattr(localocr, "rendered_ocr_pages", lambda *args, **kwargs: visible)
     first = localocr._from_resident(resident_abstract.extract(original), original, resident_abstract,
                                     Type, DocType.RESIDENT_ABSTRACT)
@@ -368,6 +368,11 @@ def test_embedded_print_needs_complete_matching_composite(defect, tmp_path, monk
         assert verdict.status == "PASS"
     else:
         assert result is first and verdict.status != "PASS"
+        if defect in ("missing", "address", "unsupported"):
+            assert "초본 대조 중" in result.quality_note
+            assert "효자동" not in result.quality_note and "가상동" not in result.quality_note
+        if defect == "unsupported":
+            assert "인쇄 형식" in result.quality_note
 
 
 @pytest.mark.parametrize("extra,blocked", [("", False), ("123", True), ("210mmx297m", True)])
@@ -599,6 +604,8 @@ def test_no_raster_payment_retry_without_both_proofs(proof, tmp_path, monkeypatc
     "padded_zero", "crop_letter",
     "crop_nonzero", "crop_error", "different_name", "missing_row", "month_label", "changed_care",
     "low_amount_guard", "wrong_period", "extra_failure", "header", "strong_digit", "weak_digit",
+    "multi_letters", "multi_blank", "multi_digit", "multi_crop", "multi_shift", "multi_limit",
+    "multi_care", "multi_outside", "multi_outside_conflict",
 ])
 def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatch, tmp_path):
     import json
@@ -626,6 +633,9 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
     result = OcrResult(render_match.DocType.NHIS_PAYMENT, confidence=.9, issue_date=date(2026, 3, 3),
                        fields=fields, tier="localocr", engine="own")
     billed.pop(months[-1] if defect == "nonzero" else months[0])
+    if defect.startswith("multi_"):
+        for month in months[1:7 if defect == "multi_limit" else 6]:
+            billed.pop(month)
     if defect == "two_missing":
         billed.pop(months[1])
     if defect == "conflict":
@@ -644,6 +654,22 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
     index = next(i for i, w in enumerate(original[0][1].words) if w.text == "1월")
     words = original[0][1].words
     words[index+1].text = "o"
+    if defect.startswith("multi_"):
+        for n in range(1, 7 if defect == "multi_limit" else 6):
+            words[index + n * 9 + 1].text = "O"
+        target = words[index+10]
+        if defect == "multi_blank":
+            words.remove(target)
+        if defect == "multi_digit":
+            target.text, target.confidence = "2", .3
+        if defect == "multi_shift":
+            x, y, right, bottom = target.bbox_px
+            target.bbox_px = (x+20, y, right+20, bottom)
+        if defect in ("multi_care", "multi_outside", "multi_outside_conflict"):
+            care = defect == "multi_care"
+            key = "월별장기요양보험료" if care else "월별보수외소득월액_건강"
+            first.fields[key] = json.dumps(dict.fromkeys(months[1:], "0"))
+            words[index + (2 if care else 3)].text = "7" if defect == "multi_outside_conflict" else "o"
     if defect == "weak_cell":
         cleaned[0][1].words[index+1].confidence = .4
     elif defect == "different_name":
@@ -671,6 +697,8 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
     def crop(page, box):
         assert page.number == 0 and not box.is_empty
         crops.append(box)
+        if defect == "multi_crop" and len(crops) == 6:
+            return "9", .99
         if defect == "padded_zero":
             return ("0", .7) if len(crops) == 1 else ("0", .99)
         if defect == "crop_error":
@@ -685,7 +713,10 @@ def test_recover_one_billing_zero_only_after_both_reads_agree(defect, monkeypatc
     monkeypatch.setattr(render_match, "_read_clip", crop)
     monkeypatch.setattr(payment_completeness, "confirmed", lambda *args: True)
     checked = render_match.retry_raster_nhis(first, path, original)
-    recovered = defect in {"none", "padded_zero", "embedded_zero", "paid_ok"}
+    recovered = defect in {"none", "padded_zero", "embedded_zero", "paid_ok",
+                           "multi_letters", "multi_care", "multi_outside"}
+    if recovered and defect.startswith("multi_"):
+        assert len(crops) == (6 if defect == "multi_letters" else 7)
     assert checked is (result if recovered else first)
     assert len(json.loads(first.fields["월별고지금액"])) < 12
     assert ("0원" in checked.quality_note) is recovered

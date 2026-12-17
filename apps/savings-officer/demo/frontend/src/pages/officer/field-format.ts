@@ -91,6 +91,7 @@ const CHECKS: Record<string, string> = {
   history_numbers_sequential: '주소 이력 순번 연속',
   history_tables_readable: '주소 이력 표 판독',
   household_rows_read: '가구원 표 판독',
+  household_acquisition_dates_valid: '가구원 자격취득일이 생년월일과 발급일 사이인지',
   insurance_names_recognized: '보험 이름 인식',
   insurance_type_found: '보험 구분 판독',
   interview_date_found: '면접일 판독',

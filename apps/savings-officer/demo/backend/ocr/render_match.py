@@ -265,24 +265,24 @@ def corroborate_scan(first, path, pages):
         from engine_v2.schemas.models import DocType as Type
         from engine_v2.pipeline.text_layer_trust import SCAN_MATCH
         if not _print_scan(path, pages):
-            return first
+            raise _ResidentReview("본문과 전체 화면을 대조할 수 있는 인쇄 형식인지")
         original, facts = _scan_facts(ra, pages, first)
         applicant = localocr._identity_source_confidence(original, pages, only_keys=_RESIDENT_KEYS[:2])
         visible = localocr.rendered_ocr_pages(path, "own", dpi=300 if applicant < MIN_CONFIDENCE else 250)
         if not _all_pages_read(first, visible):
-            return first
+            raise _ResidentReview("전체 쪽을 다시 판독했는지")
         other, comparison = _scan_facts(ra, visible, first)
         if facts != comparison:
-            return first
+            raise _ResidentReview("문서번호와 쪽별 주소이력이 두 판독에서 일치하는지")
         for a, b in zip(original.history, other.history):
             # Require a clear reading of each ordinal and date in addition
             # to exact agreement of both complete address histories.
             clear = [w for row in (a, b) for w in row.words if MIN_CONFIDENCE <= w.conf <= 1]
             if not any(w.x0 < ra.COL_NO_MAX_X and ra.ordinal_text(w) == str(a.no) for w in clear):
-                return first
+                raise _ResidentReview("주소이력 순번을 선명하게", a.page + 1)
             for (left, right), value in ((ra.COL_REPORT_X, a.reported), (ra.COL_OCCUR_X, a.occurred)):
                 if value and not any(left <= w.x0 < right and ra._history_date(w.text) == value for w in clear):
-                    return first
+                    raise _ResidentReview("주소이력 날짜를 선명하게", a.page + 1)
         result = localocr._from_resident(original, pages, ra, Type, DocType.RESIDENT_ABSTRACT,
                                          scan_matched=True)
         if not _complete(result) or result.fields.get("주소이력상태"):
@@ -293,6 +293,9 @@ def corroborate_scan(first, path, pages):
             result.quality_note = ("과거 이력 중 발생일보다 신고일이 앞선 행이 있습니다. 두 날짜를 원문대로 읽었으며 "
                                    "같은 시도 안의 이력으로 연속 거주 시작일에 영향이 없습니다.")
         return result
+    except _ResidentReview as review:
+        first.quality_note = " ".join(filter(None, (first.quality_note, review.note)))
+        return first
     except Exception:
         # Failure to collect additional evidence must retain the guarded read.
         return first
@@ -611,34 +614,39 @@ def _legacy_payment_match(text, path, pages):
     return result
 
 
-def _printed_billing_zero(path, raw, clean):
-    """Read the missed billing cell on the untouched page, never infer a zero from totals."""
+def _printed_zero(page, raw, clean, col, *, require_glyph):
+    """Check a single cell in the unmodified PDF, never infer a zero from sums."""
     import pymupdf
     from engine_v2.pipeline.layout import squash
 
-    cell = clean[1]
+    previous, cell, following = clean[col:col + 3]
     if (squash(cell.text) != "0" or not MIN_CONFIDENCE <= cell.conf <= 1
-            or not MIN_CONFIDENCE <= raw[0].conf <= 1 or not 0 < cell.x0 < clean[2].x0):
+            or not MIN_CONFIDENCE <= raw[0].conf <= 1
+            or not previous.x1 < cell.x0 < cell.x1 < following.x0):
         return False
-    # Never replace an observed nonzero in this column, even a weak one.
-    limit = (cell.x1 + clean[2].x0) / 2
-    if any(w.x0 < limit and re.search(r"[1-9]", w.text) for w in raw[1:]):
-        return False
-    with pymupdf.open(path) as doc:
-        if len(doc) != 1 or doc[0].rotation:
+    left = (previous.x1 + cell.x0) / 2
+    right = (cell.x1 + following.x0) / 2
+    if require_glyph:
+        # Several discrepancies require an explicit O/o on the original read
+        # for each one. A blank, another digit or a shifted neighbour cannot qualify.
+        hits = [w for w in raw[1:] if w.x1 > left and w.x0 < right]
+        if (len(hits) != 1 or squash(hits[0].text) not in ("O", "o")
+                or abs(hits[0].x0 - cell.x0) >= 1 or abs(hits[0].cy - cell.cy) >= .5):
             return False
-        box = pymupdf.Rect(cell.px) / (localocr.RENDER_RETRY_DPI / 72)
-        token, score = _read_clip(doc[0], box)
-        # A tight detector box can clip the edge of the zero. Retry only a
-        # weak literal zero, never a conflicting digit, letter or empty cell.
+    if any(w.x0 < right and (not col or w.x1 > left) and re.search(r"[1-9]", w.text) for w in raw[1:]):
+        return False
+    box = pymupdf.Rect(cell.px) / (localocr.RENDER_RETRY_DPI / 72)
+    token, score = _read_clip(page, box)
+    # A tight detector box can clip the edge of the zero. Retry only a
+    # weak literal zero, never a conflicting digit, letter or empty cell.
+    if token.strip() == "0" and 0 <= score < MIN_CONFIDENCE:
+        padded = box + (-.5, -.5, .5, .5)
+        if padded.x0 <= previous.px[2] * 72 / localocr.RENDER_RETRY_DPI or (
+                padded.x1 >= following.px[0] * 72 / localocr.RENDER_RETRY_DPI):
+            return False
+        token, score = _read_clip(page, padded)
         if token.strip() == "0" and 0 <= score < MIN_CONFIDENCE:
-            padded = box + (-.5, -.5, .5, .5)
-            if padded.x0 <= clean[0].px[2] * 72 / localocr.RENDER_RETRY_DPI or (
-                    padded.x1 >= clean[2].px[0] * 72 / localocr.RENDER_RETRY_DPI):
-                return False
-            token, score = _read_clip(doc[0], padded)
-            if token.strip() == "0" and 0 <= score < MIN_CONFIDENCE:
-                token, score = _inset_zero(doc[0], box)
+            token, score = _inset_zero(page, box)
     return token.strip() == "0" and MIN_CONFIDENCE <= score <= 1
 
 
@@ -666,17 +674,21 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
     months = sorted(right["월별고지금액"])
     if len(months) != 12 or months != [f"{months[0][:4]}-{i:02}" for i in range(1, 13)]:
         return False
-    # A missing value is different from a missing month row. Only the former
-    # can be recovered, for one otherwise empty row with a legible printed zero.
-    missing = set(months) - left["월별고지금액"].keys()
-    expected_missing = 1 if "monthly_amounts_numeric" in first.fields.get("판독검증실패", "") else 0
-    if len(missing) != expected_missing:
-        return False
+    # Keep every original amount. Missing values need direct evidence from
+    # the exact same cells. Never repair a missing row or a partial year.
+    missing = []
     for col, key in enumerate(("월별고지금액", "월별장기요양보험료", "월별보수외소득월액_건강")):
-        expected = {m: v for m, v in right[key].items() if col or m not in missing}
-        if left.get(key) != expected or any(
-                int(right[key][m]) != row[col] for m, row in zip(months, table[0])):
+        observed = left.get(key)
+        if (not isinstance(observed, dict) or not observed or set(right[key]) != set(months)
+                or not observed.items() <= right[key].items()
+                or any(int(right[key][m]) != row[col] for m, row in zip(months, table[0]))):
             return False
+        missing.append(set(months) - observed.keys())
+    failed = "monthly_amounts_numeric" in first.fields.get("판독검증실패", "")
+    if bool(missing[0]) != failed or len(missing[0]) > 6 or (not failed and any(missing)):
+        return False
+    multiple = sum(map(len, missing)) > 1
+    checks = []
     # Reject a changed or removed legible payment, including a conflicting
     # printed total. Watermark fragments need not be present on both reads.
     rows = [nhis_common.page_lines(*p[0]) for p in (original, cleaned)]
@@ -685,20 +697,34 @@ def _scan_payment_agrees(first, result, original, cleaned, *, path=None):
         return False
 
     def nonzero(line):
-        return [w for w in line[1:] if w.conf >= MIN_CONFIDENCE and re.search(r"[1-9]", squash(w.text))]
+        return [w for w in line[1:] if (multiple or w.conf >= MIN_CONFIDENCE) and re.search(r"[1-9]", squash(w.text))]
 
     for n in range(14):
         raw, clean = [lines[s[0] + n] for lines, s in zip(rows, starts)]
         if squash(raw[0].text) != squash(clean[0].text):
             return False
-        if n < 12 and months[n] in missing:
-            if (path is None or any(table[0][n]) or not _printed_billing_zero(path, raw, clean)):
+        if n < 12:
+            if months[n] in missing[0] and any(table[0][n]):
                 return False
+            for col, absent in enumerate(missing):
+                if months[n] in absent:
+                    checks.append((raw, clean, col))
         before, after = nonzero(raw), nonzero(clean)
         if len(before) != len(after) or any(
                 abs(w.x0 - v.x0) >= 1 or squash(w.text) != squash(v.text) for w, v in zip(before, after)):
             return False
-    return True
+    if not checks:
+        return True
+    if path is None:
+        return False
+    import pymupdf
+
+    with pymupdf.open(path) as doc:
+        if len(doc) != 1 or doc[0].rotation:
+            return False
+        page = doc[0]
+        return all(_printed_zero(page, raw, clean, col, require_glyph=multiple)
+                   for raw, clean, col in checks)
 
 
 def _scan_acquisition_agrees(original, cleaned, issue_date):
@@ -748,7 +774,7 @@ def retry_raster_nhis(first, path, pages):
                 billed = json.loads(first.fields.get("월별고지금액", ""))
             except (TypeError, ValueError):
                 return first
-            if not isinstance(billed, dict) or len(billed) != 11:
+            if not isinstance(billed, dict) or not 6 <= len(billed) <= 11:
                 return first
     elif (first.fields.get("양식판독상태") != "불완전" or not failures <= {
             "발급일_consistent", "nhis_issue_location_unique", "nhis_history_cells_read", "nhis_blank_marker",
@@ -777,7 +803,7 @@ def retry_raster_nhis(first, path, pages):
             return first
         candidate.quality_note = "배경 무늬를 줄여 다시 읽고 원래 화면의 판독값과 대조했습니다."
         if payment and "monthly_amounts_numeric" in failures:
-            candidate.quality_note += " 첫 판독에서 빠진 고지금액 한 칸은 원본과 월별 표에서 각각 0원으로 확인했습니다."
+            candidate.quality_note += " 첫 판독에서 빠진 금액은 각 칸을 원본과 월별 표에서 대조해 0원으로 확인했습니다."
         candidate.image_quality = min(first.image_quality, candidate.image_quality)
         return candidate
     except Exception:
