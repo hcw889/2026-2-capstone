@@ -323,7 +323,29 @@ def _save_row(
     source_file_path: str | None = None,
 ) -> Document:
     _require_writable(app.id or 0)
-    row = Document(
+    row = build_document(app, req, slot_key, path, ocr, declared, findings, status,
+                         page_index=page_index, source_file_path=source_file_path)
+    with get_session() as s:
+        s.add(row)
+        s.commit()
+        s.refresh(row)
+        return row
+
+
+def build_document(
+    app: Application,
+    req: DocRequirement | None,
+    slot_key: str,
+    path: Path,
+    ocr: OcrResult,
+    declared: date | None,
+    findings: list[dict[str, str]],
+    status: str,
+    *,
+    page_index: int | None = None,
+    source_file_path: str | None = None,
+) -> Document:
+    return Document(
         application_id=app.id or 0,
         slot_key=slot_key,
         doc_type=str(ocr.detected_doc_type) if ocr.detected_doc_type else None,
@@ -337,11 +359,6 @@ def _save_row(
         page_index=page_index,
         source_file_path=source_file_path,
     )
-    with get_session() as s:
-        s.add(row)
-        s.commit()
-        s.refresh(row)
-        return row
 
 
 @serialized_application_write
@@ -349,6 +366,11 @@ def _save_row(
 def _refresh_nhis_identity(application_id: int, app: Application, checklist: list[DocRequirement]) -> None:
     """건강보험 납부·자격확인서는 짝 서류가 도착할 때마다 함께 다시 대조한다."""
     _require_writable(application_id)
+    refresh_insurance_pair(application_id, app, checklist)
+
+
+def refresh_insurance_pair(application_id: int, app: Application, checklist: list[DocRequirement]) -> None:
+    """호출자가 쓰기 권한을 확인하고 트랜잭션 안에서 새 서류를 모두 저장한 뒤 실행한다."""
     all_rows = _list_documents(application_id)
     for row, result in assess_nhis_identity(identity_of(app.identity_json), checklist, all_rows):
         with get_session() as session:

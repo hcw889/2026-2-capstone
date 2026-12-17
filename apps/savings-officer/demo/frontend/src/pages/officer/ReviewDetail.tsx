@@ -243,7 +243,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
             {detail.supplement_policy?.can_request && <SupplementRequestForm key={`${applicationId}-${detail.revision}`}
               applicationId={applicationId} role={role} revision={detail.revision} policy={detail.supplement_policy}
               disabled={saving || draft.needsCheck}
-              onRequested={(previousRevision) => editor.adoptOwnWrite(previousRevision, '보완 요청을 보냈습니다. 신청자에게 대상 서류와 사유가 안내됩니다.')} />}
+              onRequested={(previousRevision) => editor.adoptOwnWrite(previousRevision, '보완 요청을 보냈습니다. 신청자 마이페이지에서 메시지 확인과 보완 제출이 가능합니다.')} />}
           </section>
         </section>
       </div>

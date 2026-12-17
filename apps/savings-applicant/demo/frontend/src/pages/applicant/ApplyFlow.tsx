@@ -855,13 +855,13 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
               </div>
 
               {submitted.supplement?.state === 'open' && <Notice tone="warning" title="보완 요청이 있습니다">
-                {formatDateTime(submitted.supplement.deadline)}까지 마이페이지에서 요청받은 서류를 제출해 주세요.
+                {formatDateTime(submitted.supplement.deadline)}까지 마이페이지에서 요청 내용을 확인하고 보완해 주세요.
               </Notice>}
               {submitted.notice && <Notice tone="neutral">{submitted.notice}</Notice>}
 
               <div className="receipt__actions">
                 <button type="button" className="btn btn--primary" onClick={() => void openMyPage()}>
-                  {submitted.supplement?.state === 'open' ? '마이페이지에서 보완 서류 제출하기' : '마이페이지에서 진행 상황 보기'}
+                  {submitted.supplement?.state === 'open' ? '마이페이지에서 보완하기' : '마이페이지에서 진행 상황 보기'}
                 </button>
                 <ApplicantFormsBulkMenu applicationId={appId} refreshKey={1} />
                 <button type="button" className="btn btn--quiet" onClick={() => window.print()}>

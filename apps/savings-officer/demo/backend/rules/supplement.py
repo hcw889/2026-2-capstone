@@ -35,11 +35,20 @@ MAX_TARGETS = 10
 MAX_REASON_LENGTH = 300
 
 
+def message_request(rows: Any) -> dict[str, Any] | None:
+    """메시지 요청은 파일 슬롯이 없는 단일 항목이다. 이전 서류 지정 요청과 섞지 않는다."""
+    if isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict):
+        row = rows[0]
+        if not row.get("slot_key") and isinstance(row.get("message"), str) and row["message"].strip():
+            return row
+    return None
+
+
 def supplement_state(review: Any, now: datetime | None = None) -> str:
     """Review의 보완 칸 → none·open·expired·submitted. Review가 없으면 none이다."""
     if review is None or getattr(review, "supplement_requested_at", None) is None:
         return STATE_NONE
-    if not review.supplement_deadline or not stored_targets(review):
+    if not review.supplement_deadline or not (stored_targets(review) or message_request(getattr(review, "supplement_targets_json", None))):
         return STATE_NONE
     if getattr(review, "supplement_submitted_at", None) is not None:
         return STATE_SUBMITTED
@@ -86,6 +95,7 @@ def applicant_supplement_view(review: Any, policy: dict[str, Any]) -> dict[str, 
     state = supplement_state(review, now)
     if state == STATE_NONE or not policy["allowed"]:
         return None
+    message = message_request(review.supplement_targets_json)
     targets = [{key: target[key] for key in ("slot_key", "label", "reason")}
                for target in stored_targets(review)]
     return {
@@ -95,12 +105,22 @@ def applicant_supplement_view(review: Any, policy: dict[str, Any]) -> dict[str, 
         "requested_at": review.supplement_requested_at.isoformat(timespec="microseconds"),
         "submitted_at": _iso(review.supplement_submitted_at),
         "targets": targets,
+        **({"message": message["message"]} if message else {}),
         "notice": {
+            STATE_OPEN: "신청서를 수정하거나 필요한 서류만 교체한 뒤 보완 제출을 눌러 주세요.",
+            STATE_EXPIRED: "보완 기한이 지나 수정할 수 없습니다.",
+            STATE_SUBMITTED: "보완 내용이 접수되었습니다.",
+        }[state] if message else {
             STATE_OPEN: "기한 안에 아래 서류를 모두 올린 뒤 보완 제출을 눌러 주세요. 최초 제출 서류는 그대로 보관됩니다.",
             STATE_EXPIRED: "보완 기한이 지나 서류를 제출할 수 없습니다.",
             STATE_SUBMITTED: "보완 서류가 접수되었습니다.",
         }[state],
     }
+
+
+def _officer_changes(row: dict[str, Any]) -> dict[str, Any]:
+    # 이전 심사 원문·파일 경로 등 보관용 자료는 내보내지 않는다.
+    return {key: row[key] for key in ("message", "changes", "previous", "rejudged") if key in row}
 
 
 def officer_supplement_view(review: Any, policy: dict[str, Any], now: datetime | None = None) -> dict[str, Any] | None:
@@ -111,6 +131,12 @@ def officer_supplement_view(review: Any, policy: dict[str, Any], now: datetime |
     deadline = review.supplement_deadline
     timing = countdown(deadline, now) if deadline else {"deadline": None, "days_left": 0, "hours_left": 0, "expired": False}
     targets = stored_targets(review)
+    message = message_request(review.supplement_targets_json)
+    history = []
+    for entry in getattr(review, "supplement_history_json", None) or []:
+        if isinstance(entry, dict) and (old := message_request(entry.get("targets"))):
+            history.append({**_officer_changes(old), "requested_at": entry.get("requested_at"),
+                            "submitted_at": entry.get("submitted_at")})
     if state == STATE_SUBMITTED:
         files = {row["slot_key"]: row["file_id"] for row in review.supplement_targets_json
                  if isinstance(row, dict) and row.get("slot_key") and row.get("file_id")}
@@ -127,7 +153,10 @@ def officer_supplement_view(review: Any, policy: dict[str, Any], now: datetime |
     return {
         "days": days,
         **timing,
-        "notice": notice,
+        **(_officer_changes(message) if message else {}),
+        **({"history": history} if history else {}),
+        "notice": "보완 내용에 따라 다시 심사했습니다. 변경 내역을 확인해 주세요."
+                  if message and state == STATE_SUBMITTED else notice,
         "state": state,
         "targets": targets,
         "requested_at": _iso(review.supplement_requested_at),
