@@ -868,13 +868,13 @@ _worker_log = logging.getLogger("demo.backend.summary_worker")
 
 
 def _queue() -> list[int]:
-    """요약 대상: 제출된 두배적금 신청을 접수 순서(submitted_at, id)대로."""
-    from .models import STATUS_DRAFT, Application
+    """요약 대상: 제출된 두배적금 신청을 접수 순서(submitted_at, id)대로. 신청자가 취소한 신청은 만들지 않는다."""
+    from .models import SUBMITTED_STATUSES, Application
     from .rules.programs import DOUBLE_SAVINGS
 
     with get_session() as s:
         rows = s.exec(select(Application.id, Application.submitted_at).where(
-            Application.status != STATUS_DRAFT, Application.program_code == DOUBLE_SAVINGS)).all()
+            Application.status.in_(SUBMITTED_STATUSES), Application.program_code == DOUBLE_SAVINGS)).all()
     return [app_id for app_id, _ in sorted(rows, key=lambda r: (r[1] is None, r[1] or datetime.min, r[0]))]
 
 

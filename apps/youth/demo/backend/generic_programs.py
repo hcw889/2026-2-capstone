@@ -375,13 +375,18 @@ def submit(app:Application) -> dict[str,Any]:
 
 def status(app:Application) -> dict[str,Any]:
     from .api.common import document_dict,list_documents
+    from .api.review import CANCELLED_NOTICE, cancel_state
+    from .models import STATUS_CANCELLED
     info=program_info(app)
-    current=-1 if app.status=='draft' else 2 if app.status=='decided' else 1
+    cancelled=app.status==STATUS_CANCELLED
+    # 취소한 신청은 진행 단계를 모두 '아직'으로 둔다(심사하지 않는다).
+    current=-1 if app.status=='draft' or cancelled else 2 if app.status=='decided' else 1
     labels=['접수','서류검토','결과 안내']
     return {'application_no':app.application_no,'program_code':app.program_code,'program_name':info['name'],'status':app.status,
+        **cancel_state(app),
         'eligibility_blockers':[],'submitted_at':app.submitted_at.isoformat(timespec='seconds') if app.submitted_at else None,
         'progress':[{'label':label,'state':'todo' if current<0 or index>current else 'current' if index==current else 'done'} for index,label in enumerate(labels)],
-        'result_notice':'최종 선정 여부는 담당자 확인 후 안내됩니다.','first_come':None,'supplement':None,'subsidy':None,
+        'result_notice':CANCELLED_NOTICE if cancelled else '최종 선정 여부는 담당자 확인 후 안내됩니다.','first_come':None,'supplement':None,'subsidy':None,
         'documents':[document_dict(row) for row in list_documents(app.id or 0)],'consents':[],'call_center':'',
         'rejection':_rejection(app)}
 

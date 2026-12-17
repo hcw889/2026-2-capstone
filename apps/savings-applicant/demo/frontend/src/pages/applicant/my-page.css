@@ -316,3 +316,8 @@
 @media (max-width: 600px) {
   .mypage__doc-actions { flex-direction: row; flex-wrap: wrap; }
 }
+
+/* 신청 취소(12-17). 취소한 뒤 안내로 포커스를 옮기는 틀과, 맨 아래 취소 칸. */
+.mypage__cancelled:focus { outline: none; }
+.mypage__cancelled .btn { margin-top: var(--sp-3); }
+.mypage__cancel p { margin: 0; color: var(--color-text-subtle); }

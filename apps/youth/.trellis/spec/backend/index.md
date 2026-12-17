@@ -37,6 +37,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Upload journal and crash recovery](./upload-recovery.md) | 11-28 what a forced kill leaves in storage and DB, and the startup recovery that removes only verified leftovers (journal entry of a dead server process + no referencing row in the same DB); everything undecidable is kept and counted | Active |
 | [Stored paths never leave the server](./stored-path-exposure.md) | 11-28 response-time scrubbing of storage paths kept in legacy rows, applicant/officer projections, hidden SQL parameters, bounded stored file names | Active |
 | [Officer reason projection](./officer-reason-projection.md) | 11-27 response-time mapping of stored stage1 reasons to each document's actual review reason; scan completeness vs OCR confidence; audit origin | Active |
+| [Applicant self-cancellation](./applicant-cancel.md) | 12-17 My Page cancel: status `cancelled` instead of deletion (Review, files and consents kept), allowed until approve/reject, idempotent; hidden from every officer list, detail, decision, household and first-come path; `SUBMITTED_STATUSES` positive list | Active |
 
 ---
 

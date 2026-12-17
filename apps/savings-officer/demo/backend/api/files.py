@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from ..document_version import document_version
-from ..models import Document, get_session
+from ..models import STATUS_CANCELLED, Application, Document, get_session
 from .common import STORAGE
 
 router = APIRouter(prefix="/api/files", tags=["files"])
@@ -72,6 +72,12 @@ def stream_document(document_id: int, request: Request = None, version: str | No
         if authorized is not None and row.application_id != authorized:
             # 접근 검사의 거절과 같은 응답(없는 서류·남의 서류를 구별해 드러내지 않는다).
             raise HTTPException(403, "신청자 본인만 접근할 수 있습니다.", headers={"Cache-Control": "private, no-store"})
+        if authorized is None:
+            # 담당자 열람: 신청자가 취소한 신청은 담당자 화면에서 숨긴다(api/officer.py의 _require_visible).
+            # 신청자 본인(authorized가 있음)은 마이페이지에서 자기 원본을 계속 본다.
+            application = s.get(Application, row.application_id)
+            if application is not None and application.status == STATUS_CANCELLED:
+                raise HTTPException(404, "신청자가 취소한 신청입니다.", headers={"Cache-Control": "private, no-store"})
         if version is not None and version != document_version(row):
             raise HTTPException(404, "원본 서류가 변경되었습니다. 목록을 다시 확인해 주세요.",
                                 headers={"Cache-Control": "private, no-store"})

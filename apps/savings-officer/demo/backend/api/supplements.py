@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from sqlmodel import select
 
-from ..models import Application, Review, STATUS_REVIEWING, STATUS_SUBMITTED, SupplementFile, get_session, transactional_write
+from ..models import Application, Review, STATUS_REVIEWING, STATUS_SUBMITTED, SUBMITTED_STATUSES, SupplementFile, get_session, transactional_write
 from ..rules.criteria import supplement_for_application
 from ..review_revision import update_review
 from ..rules.programs import DOUBLE_SAVINGS
@@ -91,6 +91,10 @@ def view_supplement(application_id: int, document_id: str):
     with get_session() as session:
         original = session.get(SupplementFile, document_id)
         if not original or original.application_id != application_id:
+            raise HTTPException(404, "보완 서류를 찾지 못했습니다.")
+        app = session.get(Application, application_id)
+        if app is None or app.status not in SUBMITTED_STATUSES:
+            # 신청자가 취소한 신청은 담당자 화면에서 숨긴다(api/officer.py의 _require_visible과 같은 규칙).
             raise HTTPException(404, "보완 서류를 찾지 못했습니다.")
         return Response(original.payload, media_type=original.media_type, headers={
             "Content-Disposition": "inline", "Cache-Control": "private, no-store",

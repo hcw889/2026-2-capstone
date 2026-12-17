@@ -17,7 +17,7 @@ from typing import Any
 
 from sqlmodel import select
 
-from .models import STATUS_DRAFT, Application
+from .models import STATUS_CANCELLED, STATUS_DRAFT, Application
 
 KEY_VERSION = "savings-identity-v1"
 
@@ -37,9 +37,12 @@ def _same_person(identity: dict[str, Any], key: str, name: str, birth_iso: str, 
 
 def find_existing(session, program_code: str, key: str, *, name: str, birth_iso: str, masked_phone: str,
                   exclude_id: int | None) -> Application | None:
-    """같은 사람의 다른 신청. 제출(심사·결정 포함)한 신청을 먼저, 없으면 가장 최근에 고친 작성 중 신청."""
+    """같은 사람의 다른 신청. 제출(심사·결정 포함)한 신청을 먼저, 없으면 가장 최근에 고친 작성 중 신청.
+
+    신청자가 취소한 신청(cancelled)은 잇지 않는다. 취소한 사람이 다시 본인인증하면 새 신청에서 처음부터 쓴다.
+    """
     rows = session.exec(select(Application).where(Application.program_code == program_code)).all()
-    matches = [row for row in rows if row.id != exclude_id and row.identity_json
+    matches = [row for row in rows if row.id != exclude_id and row.identity_json and row.status != STATUS_CANCELLED
                and _same_person(row.identity_json, key, name, birth_iso, masked_phone)]
     if not matches:
         return None

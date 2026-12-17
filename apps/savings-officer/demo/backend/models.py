@@ -51,7 +51,7 @@ class Application(SQLModel, table=True):
     program_code: str = Field(index=True)
     #: 신청서 생성 시 고정된 사업 기준 버전. 수정하지 않는다.
     criteria_version: Optional[int] = Field(default=None, index=True)
-    #: draft | submitted | reviewing | decided
+    #: draft | submitted | reviewing | decided | cancelled (신청자 취소, 아래 STATUS_CANCELLED)
     status: str = Field(default="draft", index=True)
     #: 서식1 입력값 전체
     form1_json: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
@@ -68,6 +68,8 @@ class Application(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.now)
     updated_at: datetime = Field(default_factory=datetime.now)
     submitted_at: Optional[datetime] = None
+    #: 신청자가 마이페이지에서 취소한 때. 취소하지 않았으면 비어 있다(`api/review.py`의 `cancel`).
+    cancelled_at: Optional[datetime] = None
     #: Applicant-only credentials and immutable submitted-form archive metadata.
     applicant_access_hash: Optional[str] = None
     written_forms_archive_path: Optional[str] = None
@@ -324,6 +326,13 @@ STATUS_DRAFT = "draft"
 STATUS_SUBMITTED = "submitted"
 STATUS_REVIEWING = "reviewing"
 STATUS_DECIDED = "decided"
+#: 신청자가 마이페이지에서 취소한 신청. 지우지 않고 서류·동의·심사 기록을 남기며, 담당자에게는 보이지 않는다.
+STATUS_CANCELLED = "cancelled"
+#: 담당자에게 보이는 '제출된 신청'의 상태. 작성 중(draft)과 신청자 취소(cancelled)는 들어가지 않는다.
+#: 담당자 목록·상세·엑셀·AI 종합의견·가구 중복 대조·선착순 순번은 이 상태만 본다.
+SUBMITTED_STATUSES = (STATUS_SUBMITTED, STATUS_REVIEWING, STATUS_DECIDED)
+#: 신청자가 스스로 취소할 수 있는 상태. 담당자가 승인·반려를 저장하면(decided) 취소할 수 없다(보류는 reviewing).
+CANCELLABLE_STATUSES = (STATUS_DRAFT, STATUS_SUBMITTED, STATUS_REVIEWING)
 
 
 def init_db() -> None:

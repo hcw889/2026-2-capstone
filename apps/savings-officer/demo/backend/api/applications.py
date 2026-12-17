@@ -18,7 +18,7 @@ from sqlmodel import select
 
 from ..owner_cookie import migrate_owner, set_owner
 from ..models import transactional_write, preserve_file_on_rollback
-from ..models import STATUS_DRAFT, Application, Consent, Document, SubsidyItem, get_session
+from ..models import STATUS_CANCELLED, STATUS_DRAFT, Application, Consent, Document, SubsidyItem, get_session
 from ..identity_match import find_existing, match_key
 from ..forms.signature_scan import signature_scan_paths
 from ..forms.email import is_valid_email, normalize_email
@@ -192,6 +192,8 @@ def _load(application_id: int) -> Application:
 
 
 def _require_draft(app: Application) -> None:
+    if app.status == STATUS_CANCELLED:
+        raise HTTPException(409, "취소한 신청은 수정할 수 없습니다. 다시 신청하려면 처음부터 새로 작성해 주세요.")
     if app.status != STATUS_DRAFT:
         raise HTTPException(409, "제출한 신청서는 수정할 수 없습니다.")
 

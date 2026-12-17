@@ -10,6 +10,8 @@ export function reviewSaveError(error: unknown): string {
     if (error.status === 500) return '서버 오류로 저장 결과를 확인하지 못했습니다 (500). 입력한 메모는 유지됩니다. 서버 상태를 확인한 뒤 다시 시도해 주세요.'
     if (error.status === 401) return '담당자 세션이 만료되었습니다. 다시 로그인해 주세요.'
     if (error.status === 403) return '이 신청을 처리할 권한이 없습니다 (403). 입력한 메모는 유지됩니다.'
+    // 12-17 신청 취소: 신청자가 취소한 신청은 담당자 화면에서 숨기고 판단 저장도 404다. 다시 시도해도 저장되지 않는다.
+    if (error.status === 404) return '신청자가 취소했거나 더 이상 심사할 수 없는 신청이라 저장하지 않았습니다 (404). 신청 목록을 새로고침해 주세요.'
     return `처리 결과를 저장하지 못했습니다 (${error.status}). 입력한 메모를 확인한 뒤 다시 시도해 주세요.`
   }
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {

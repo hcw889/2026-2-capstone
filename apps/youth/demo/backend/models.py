@@ -42,7 +42,7 @@ class Application(SQLModel, table=True):
     program_code: str = Field(index=True)
     #: 신청서 생성 시 고정된 사업 기준 버전. 수정하지 않는다.
     criteria_version: Optional[int] = Field(default=None, index=True)
-    #: draft | submitted | reviewing | decided
+    #: draft | submitted | reviewing | decided | cancelled(신청자가 마이페이지에서 취소)
     status: str = Field(default="draft", index=True)
     #: 서식1 입력값 전체
     form1_json: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
@@ -63,6 +63,9 @@ class Application(SQLModel, table=True):
     applicant_access_hash: Optional[str] = None
     written_forms_archive_path: Optional[str] = None
     written_forms_archive_count: Optional[int] = None
+    #: 신청자가 스스로 취소한 시각. 취소해도 심사 행·서류·동의·서식 원본은 지우지 않는다(api/review.py `cancel`).
+    #: 예전 DB에는 기동할 때 `_add_missing_columns`가 이 칸을 붙인다.
+    cancelled_at: Optional[datetime] = None
 
 
 class ProgramCriteriaVersion(SQLModel, table=True):
@@ -351,6 +354,14 @@ STATUS_DRAFT = "draft"
 STATUS_SUBMITTED = "submitted"
 STATUS_REVIEWING = "reviewing"
 STATUS_DECIDED = "decided"
+#: 신청자가 마이페이지에서 스스로 취소한 신청. 기록은 남기고 담당자 화면(목록·상세·판단·대조)에서는 숨긴다.
+STATUS_CANCELLED = "cancelled"
+#: 담당자에게 보이는 '제출된' 신청 상태. 작성 중(draft)과 취소(cancelled)는 여기에 없다.
+SUBMITTED_STATUSES = (STATUS_SUBMITTED, STATUS_REVIEWING, STATUS_DECIDED)
+#: 신청자가 스스로 취소할 수 있는 상태. 담당자가 승인·반려를 저장하면(decided) 취소할 수 없다. 보류(reviewing)는 된다.
+CANCELLABLE_STATUSES = (STATUS_DRAFT, STATUS_SUBMITTED, STATUS_REVIEWING)
+#: 담당자 경로가 취소된 신청에 돌려주는 안내(404).
+CANCELLED_OFFICER_MESSAGE = "신청자가 취소한 신청입니다."
 
 #: 사업(`ProgramPosting`) 상태. 작성 중 → 게시 → 마감, 마감한 사업은 다시 게시할 수 있다.
 POSTING_DRAFT = "draft"

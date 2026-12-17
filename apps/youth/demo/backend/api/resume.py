@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import select
 
 from ..owner_cookie import COOKIE_PATTERN, is_owner, migrate_owner
-from ..models import Application, STATUS_DECIDED, STATUS_REVIEWING, STATUS_SUBMITTED, get_session
+from ..models import Application, SUBMITTED_STATUSES, get_session
 from ..rules.programs import JOB_PACKAGE
 
 router = APIRouter(prefix="/api/applicant", tags=["applications"])
@@ -28,7 +28,8 @@ def _submitted(request: Request, response: Response) -> list[Application]:
     with get_session() as session:
         rows = session.exec(select(Application).where(
             Application.id.in_(ids), Application.program_code == JOB_PACKAGE,
-            Application.status.in_([STATUS_SUBMITTED, STATUS_REVIEWING, STATUS_DECIDED]),
+            # 제출한 신청만 다시 연다. 작성 중·신청자가 취소한 신청은 여기서 찾지 않는다.
+            Application.status.in_(SUBMITTED_STATUSES),
         ).order_by(Application.submitted_at.desc(), Application.id.desc()))
         return [row for row in rows if is_owner(row, request)]
 

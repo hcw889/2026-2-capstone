@@ -123,6 +123,8 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
   const saveFailed = useRef(false)
 
   const [submitted, setSubmitted] = useState<SubmitResult | null>(null)
+  /** 신청자가 마이페이지에서 취소한 신청. 마이페이지만 보이고 작성 단계로 돌아가지 않는다. */
+  const [cancelled, setCancelled] = useState(false)
   /** 지원 항목이 바뀌면 업로드 화면의 체크리스트를 다시 읽게 하는 키. */
   const [checklistKey, setChecklistKey] = useState(0)
   const [selectedSubsidyTypes, setSelectedSubsidyTypes] = useState(0)
@@ -195,10 +197,12 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
           return item ? CONSENT_OPTIONS[item.agreed ? 0 : 1] : ''
         }
         setConsent({ privacy: consentValue('privacy'), thirdParty: consentValue('third_party') })
-        if (status.status !== 'draft') setSubmitted(receiptFromStatus(application.id, status))
+        const isCancelled = status.status === 'cancelled'
+        if (isCancelled) setCancelled(true)
+        else if (status.status !== 'draft') setSubmitted(receiptFromStatus(application.id, status))
         const requestedStage = restored && initialPage ? initialPage.stage : 'identity'
-        // 제출을 마친 신청은 서류 업로드 화면(자동 판독 결과가 보이는 곳)을 열지 않고 접수증으로 보낸다.
-        setStage(requestedStage === 'complete' && status.status === 'draft' ? 'final'
+        // 제출을 마친 신청은 서류 업로드 화면(자동 판독 결과가 보이는 곳)을 열지 않고 접수증으로 보낸다. 취소한 신청은 마이페이지만 연다.
+        setStage(isCancelled ? 'mypage' : requestedStage === 'complete' && status.status === 'draft' ? 'final'
           : status.rejection && requestedStage !== 'mypage' ? 'complete'
           : requestedStage === 'upload' && status.status !== 'draft' ? 'complete' : requestedStage)
         setStageBeforeMypage(restored && initialPage ? initialPage.previous : 'identity')
@@ -235,9 +239,21 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
   }, [])
   const syncReceipt = useCallback((status: ApplicationStatus) => {
     if (appId === null || status.status === 'draft') return
+    if (status.status === 'cancelled') {
+      // 접수증·단계 표시는 접수된 신청의 것이다. 취소한 신청은 마이페이지에 머문다.
+      setCancelled(true)
+      setSubmitted(null)
+      setStage('mypage')
+      return
+    }
     setSubmitted(receiptFromStatus(appId, status))
     if (status.rejection) setStageBeforeMypage('complete')
   }, [appId])
+  /** 취소한 신청의 '새로 신청하기': 이 탭의 진행 중인 신청 번호를 지우고 본인인증부터 다시 연다. */
+  const restartApplication = useCallback(() => {
+    try { window.sessionStorage.removeItem(ACTIVE_APPLICATION_KEY) } catch { /* 저장소를 못 쓰면 새로 연 화면이 본인인증부터 시작한다. */ }
+    window.location.assign('/apply/identity')
+  }, [])
 
   const save = (body: { form1?: unknown; self_check?: unknown }, targetId = appId): Promise<void> => {
     if (targetId === null) return Promise.resolve()
@@ -406,7 +422,9 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
           <button type="button" className="btn btn--small" onClick={openMyPage} disabled={stage === 'mypage' || uploadPending}>마이페이지</button>
         </div>, headerHost,
       )}
-      <div className="headband"><div className="flow__overview">
+      {/* 취소한 신청은 단계 표시 없이 마이페이지만 보인다. 화면 제목은 그대로 둔다. */}
+      {cancelled && <h1 ref={stageHeading} tabIndex={-1} className="sr-only">{program.name} 신청 · {stageNames[stage]}</h1>}
+      {!cancelled && <div className="headband"><div className="flow__overview">
         <header className="flow__head flow__head--compact">
           {/* 화면에는 보이지 않는 제목. 단계가 바뀌면 여기로 포커스가 와서 화면 읽기 프로그램이 읽는다. */}
           <h1 ref={stageHeading} tabIndex={-1} className="sr-only">{program.name} 신청 · {stageNames[stage]}</h1>
@@ -443,7 +461,7 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
             )
           })}
         </ol>
-      </div></div>
+      </div></div>}
       <div className="flow__body">
 
       {/* ── 본인인증 (데모) ── */}
@@ -595,10 +613,11 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
 
       {stage === 'mypage' && appId !== null && (
         <>
-          <div className="flow__mypage-return">
+          {/* 취소한 신청은 작성 단계로 돌아가지 않는다(새 신청은 마이페이지의 '새로 신청하기'). */}
+          {!cancelled && <div className="flow__mypage-return">
             <button type="button" className="btn" onClick={() => setStage(stageBeforeMypage)}>신청 화면으로 돌아가기</button>
-          </div>
-          <MyPage applicationId={appId} onStatus={syncReceipt} />
+          </div>}
+          <MyPage applicationId={appId} onStatus={syncReceipt} onRestart={restartApplication} />
         </>
       )}
       </div>

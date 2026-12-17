@@ -41,3 +41,7 @@
 .mypage__supplement > .btn { justify-self: start; }
 .mypage__supplement .mypage__countdown { flex-wrap: wrap; }
 .mypage__supplement p { margin: 0; }
+/* 신청 취소: 되돌릴 수 없는 동작이라 맨 아래 따로 두고, 버튼은 위험 모양(.btn--danger)이다. */
+.mypage__cancel p { margin: 0 0 var(--sp-4); color: var(--color-text-subtle); font-size: var(--fs-15); line-height: 1.6; }
+.mypage__cancelled p { margin: 0; }
+.mypage__cancelled .btn { margin-top: var(--sp-3); }

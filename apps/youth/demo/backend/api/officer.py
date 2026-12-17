@@ -33,9 +33,12 @@ from pydantic import StrictInt
 from .. import generic_programs as generic
 from ..generic_review import validate_decision, validate_bulk_decisions
 from ..models import (
+    CANCELLED_OFFICER_MESSAGE,
+    STATUS_CANCELLED,
     STATUS_DECIDED,
     STATUS_DRAFT,
     STATUS_REVIEWING,
+    SUBMITTED_STATUSES,
     UNASSIGNED_SLOT,
     Application,
     Document,
@@ -224,11 +227,19 @@ class Entry:
         return self.review.officer_decision if self.review else None
 
 
+def require_officer_visible(app: Application) -> None:
+    """신청별 담당자 경로의 공통 확인. 취소한 신청은 숨기고(404), 작성 중인 신청은 아직 없는 것으로 본다."""
+    if app.status == STATUS_CANCELLED:
+        raise HTTPException(404, CANCELLED_OFFICER_MESSAGE)
+    if app.status == STATUS_DRAFT:
+        raise HTTPException(404, "아직 제출되지 않은 신청 건입니다.")
+
+
 def _load_entries() -> list[Entry]:
-    """제출된 신청 건 전부. 임시저장(draft)은 담당자에게 보이지 않는다."""
+    """제출된 신청 건 전부. 임시저장(draft)과 신청자가 취소한 건(cancelled)은 담당자에게 보이지 않는다."""
     with get_session() as s:
         apps = list(
-            s.exec(select(Application).where(Application.status != STATUS_DRAFT)).all()
+            s.exec(select(Application).where(Application.status.in_(SUBMITTED_STATUSES))).all()
         )
         reviews = {r.application_id: r for r in s.exec(select(Review)).all()}
     return [Entry(a, reviews.get(a.id or 0)) for a in apps]
@@ -963,7 +974,7 @@ def _incoming_household_warnings(app: Application) -> list[dict[str, Any]]:
         sources = session.exec(
             select(Application, Review).join(Review, Review.application_id == Application.id)
             .where(Application.program_code == app.program_code,
-                   Application.status != STATUS_DRAFT, Application.id != app.id)
+                   Application.status.in_(SUBMITTED_STATUSES), Application.id != app.id)
         ).all()
     warnings = []
     for source, source_review in sources:
@@ -1006,10 +1017,11 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
         raise HTTPException(400, str(exc)) from None
 
     app = load_application(application_id)
+    if app.status == STATUS_CANCELLED:
+        raise HTTPException(404, CANCELLED_OFFICER_MESSAGE)
     if generic.is_generic(app.program_code):
         raise HTTPException(409, "이 사업은 신청 목록의 규칙 결과로 확인해 주세요.")
-    if app.status == STATUS_DRAFT:
-        raise HTTPException(404, "아직 제출되지 않은 신청 건입니다.")
+    require_officer_visible(app)
 
     with get_session() as s:
         review = s.exec(
@@ -1155,8 +1167,7 @@ def review_reasons(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dic
         raise HTTPException(404, "신청 건을 찾을 수 없습니다.")
 
     app = load_application(application_id)
-    if app.status == STATUS_DRAFT:
-        raise HTTPException(404, "아직 제출되지 않은 신청 건입니다.")
+    require_officer_visible(app)
 
     with get_session() as s:
         review = s.exec(
@@ -1242,6 +1253,9 @@ def _apply_decision(
 ) -> dict[str, Any]:
     with get_session() as s:
         app = s.get(Application, application_id)
+        if app is not None and app.status == STATUS_CANCELLED:
+            # 신청자 취소와 같은 쓰기 예약 안에서 본다. 먼저 취소됐으면 판단이 취소를 덮어쓰지 않는다.
+            raise HTTPException(404, CANCELLED_OFFICER_MESSAGE)
         if app is None or app.status == STATUS_DRAFT:
             raise HTTPException(404, "심사할 수 있는 신청 건이 아닙니다.")
         review = s.exec(
@@ -1310,7 +1324,7 @@ def _unchecked_numbers(application_ids: list[int]) -> list[str]:
     return [
         app.application_no or str(app.id)
         for app in apps
-        if app.status != STATUS_DRAFT
+        if app.status in SUBMITTED_STATUSES
         and queue_of(Entry(app, reviews.get(app.id or 0))) == QUEUE_NEEDS_CHECK
     ]
 
@@ -1428,6 +1442,8 @@ def _apply_supplement_request(
 ) -> dict[str, Any]:
     with get_session() as s:
         app = s.get(Application, application_id)
+        if app is not None and app.status == STATUS_CANCELLED:
+            raise HTTPException(404, CANCELLED_OFFICER_MESSAGE)
         if app is None or app.status == STATUS_DRAFT:
             raise HTTPException(404, "심사할 수 있는 신청 건이 아닙니다.")
         review = s.exec(select(Review).where(Review.application_id == application_id)).first()

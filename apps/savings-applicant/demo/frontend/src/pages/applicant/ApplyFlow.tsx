@@ -196,6 +196,8 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
   const [paperForms, setPaperForms] = useState<Record<string, boolean>>({})
 
   const [submitted, setSubmitted] = useState<SubmitResult | null>(null)
+  // 신청자가 취소한 신청(12-17). 마이페이지만 열고, 작성 단계·단계 표시·접수 안내는 보이지 않는다.
+  const [cancelled, setCancelled] = useState(false)
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
   const [formContinuing, setFormContinuing] = useState(false)
   const [formError, setFormError] = useState('')
@@ -266,7 +268,9 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
         return item ? CONSENT_OPTIONS[item.agreed ? 0 : 1] : ''
       }
       setConsent({ privacy: consentValue('privacy'), uniqueId: consentValue('unique_id'), thirdParty: consentValue('third_party') })
-      if (status.status !== 'draft') {
+      const wasCancelled = status.status === 'cancelled'
+      setCancelled(wasCancelled)
+      if (status.status !== 'draft' && !wasCancelled) {
         setSubmitted({
           application_no: status.application_no, submitted_at: status.submitted_at,
           status: status.status, message: '신청이 완료되었습니다.', next_steps: [],
@@ -275,9 +279,10 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
         })
       }
       const restoredStage = restored && initialPage ? initialPage.stage : 'identity'
-      setStage(restoredStage === 'complete' && status.status === 'draft' ? 'final' : restoredStage)
+      setStage(wasCancelled ? 'mypage' : restoredStage === 'complete' && status.status === 'draft' ? 'final' : restoredStage)
       const restoredPrevious = restored && initialPage ? initialPage.previous : 'identity'
-      setStageBeforeMypage(restoredPrevious === 'complete' && status.status === 'draft' ? 'final' : restoredPrevious)
+      setStageBeforeMypage(wasCancelled ? 'identity'
+        : restoredPrevious === 'complete' && status.status === 'draft' ? 'final' : restoredPrevious)
     }
     // Defer the work so StrictMode's first cleanup happens before initialization.
     initialization.current ??= Promise.resolve().then(initialize)
@@ -292,7 +297,7 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
   }, [initialPage, attempt])
 
   useEffect(() => {
-    if (!intake || restoring || submitted || error) return
+    if (!intake || restoring || submitted || cancelled || error) return
     let active = true
     let pending = false
     const refresh = async () => {
@@ -311,7 +316,7 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
     let timer = window.setTimeout(refresh, intake.refresh_ms)
     window.addEventListener('focus', refresh)
     return () => { active = false; window.clearTimeout(timer); window.removeEventListener('focus', refresh) }
-  }, [intake, appId, restoring, submitted, error])
+  }, [intake, appId, restoring, submitted, cancelled, error])
 
   useEffect(() => {
     if (stage !== 'complete' || !appId) return
@@ -347,7 +352,7 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
     setUploadProgress({ completed, total })
   }, [])
 
-  const hasProgress = identity !== null && submitted === null
+  const hasProgress = identity !== null && submitted === null && !cancelled
   useEffect(() => {
     onProgressChange?.(hasProgress)
   }, [hasProgress, onProgressChange])
@@ -636,7 +641,7 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
       <div className="flow__head">
         {/* 화면에는 보이지 않는 제목. 화면 읽기 프로그램이 페이지 이름으로 읽는다. */}
         <h1 className="sr-only">{program.name} 신청</h1>
-        <ol className="flow__stages" aria-label="신청 단계">
+        {!cancelled && <ol className="flow__stages" aria-label="신청 단계">
           {APPLY_STEPS.map(({ key, label }, i) => {
             const complete = submittedDone || (i < currentIndex && !(i === 0 && identityMissing)) || (i === 2 && uploadComplete)
             const current = i === currentIndex
@@ -679,11 +684,11 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
               </li>
             )
           })}
-        </ol>
+        </ol>}
       </div>
 
-      {!submittedDone && intake?.enabled && <IntakeNotice intake={intake} />}
-      {!submittedDone && intakeFailed && <Notice tone="warning">현재 접수 상태를 다시 확인하고 있습니다.</Notice>}
+      {!submittedDone && !cancelled && intake?.enabled && <IntakeNotice intake={intake} />}
+      {!submittedDone && !cancelled && intakeFailed && <Notice tone="warning">현재 접수 상태를 다시 확인하고 있습니다.</Notice>}
       {stage !== 'forms' && navigation.error && <Notice tone="danger" role="alert">{navigation.error}</Notice>}
       {resumedNotice && stage === resumedNotice.stage && (
         <Notice tone="info" role="status">
@@ -870,13 +875,15 @@ export default function ApplyFlow({ headerHost, footerHost, onProgressChange, on
 
         {stage === 'mypage' && appId !== null && (
           <>
-            <div className="flow__back">
-              <button type="button" className="btn btn--small" onClick={leaveMyPage}>
-                <Icon name="chevronLeft" size={18} />
-                신청 화면으로 돌아가기
-              </button>
-            </div>
-            <MyPage applicationId={appId} />
+            {!cancelled && (
+              <div className="flow__back">
+                <button type="button" className="btn btn--small" onClick={leaveMyPage}>
+                  <Icon name="chevronLeft" size={18} />
+                  신청 화면으로 돌아가기
+                </button>
+              </div>
+            )}
+            <MyPage applicationId={appId} onRestart={restartIdentity} onCancelled={() => setCancelled(true)} />
           </>
         )}
       </div>

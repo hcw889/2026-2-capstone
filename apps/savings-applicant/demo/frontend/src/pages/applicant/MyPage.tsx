@@ -4,6 +4,7 @@
  *   · 진행 상태 5단계: 접수 → 서류검토 → 자격심사 → 선정심사 → 결과발표
  *   · 올린 서류의 상태, 미리보기와 다운로드 (자동 판독 내용은 보이지 않는다)
  *   · 동의 이력 (수기 서명 없이도 '누가 언제 무엇에 동의했는지'가 남는다)
+ *   · 신청 취소 (12-17): 담당자가 승인·반려를 저장하기 전까지. 지우지 않고 '취소'로 남기며 담당자 화면에서 빠진다.
  *
  * 주의: **심사 점수를 표시하지 않는다** (R5.3 / 공고문 "평가결과는 공개하지 않음").
  *    서버 응답(`/status`)에 애초에 점수가 없고, 이 화면도 점수를 계산하지 않는다.
@@ -15,9 +16,10 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 
 import {
-  ApiError, fetchChecklist, fetchStatus, submitSupplement, uploadDocumentWithProgress,
+  ApiError, cancelApplication, fetchChecklist, fetchStatus, submitSupplement, uploadDocumentWithProgress,
   type ApplicationStatus, type DocRequirementRow, type SupplementInfo, type UploadedDocument,
 } from '../../api.ts'
+import ConfirmDialog from '../../components/ConfirmDialog.tsx'
 import DownloadLink from '../../components/DownloadLink.tsx'
 import FileLink from '../../components/FileLink.tsx'
 import Icon from '../../components/Icon.tsx'
@@ -31,6 +33,10 @@ import { formatBytes, formatDateTime } from '../../lib/format.ts'
 import { DateTriple } from '../../forms/FormSheet.tsx'
 import { EMPTY_YMD, isCompleteYMD, ymdToISO, type YMD } from '../../forms/ymd.ts'
 import { REUPLOAD_GUIDANCE, reuploadFindings } from './reupload-guidance.ts'
+import {
+  CANCEL_BUSY, CANCEL_BUTTON, CANCEL_DIALOG_TITLE, CANCEL_ERROR_COPY, CANCEL_GUIDE, CANCEL_KEEP, CANCEL_SECTION_TITLE,
+  CANCELLED_TITLE, RESTART_BUTTON, canCancel, cancelDialogText, cancelledText, isCancelled,
+} from './cancel-model.ts'
 import {
   REPLACE_WARNING, deadlineText, landedDocument, pickProblem, progressText, resubmissionOpen, resubmitSlots,
   type SendPhase,
@@ -48,7 +54,13 @@ const PROGRESS_STATE: Record<ProgressState, { marker: 'complete' | 'current' | '
   todo: { marker: 'waiting', text: '' },
 }
 
-export default function MyPage({ applicationId }: { applicationId: number }) {
+export default function MyPage({ applicationId, onRestart, onCancelled }: {
+  applicationId: number
+  /** 취소한 뒤 '새로 신청하기': 새 신청으로 처음부터(머리줄 '처음으로'와 같다). */
+  onRestart?: () => void
+  /** 이 화면에서 신청을 취소했을 때. 신청 화면이 작성 단계로 돌아가는 길을 닫는다. */
+  onCancelled?: () => void
+}) {
   const [data, setData] = useState<ApplicationStatus | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -56,7 +68,7 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
 
   // 접수 후 다른 창에서 요청이 오면 이미 열린 마이페이지에서도 제출 칸을 연다.
   useEffect(() => {
-    if (!data || data.status === 'draft' || data.status === 'decided') return
+    if (!data || data.status === 'draft' || data.status === 'decided' || isCancelled(data)) return
     let active = true
     let pending = false
     const refresh = async () => {
@@ -98,6 +110,36 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
   }
 
   const draft = data?.status === 'draft'
+  const cancelled = isCancelled(data)
+
+  // 신청 취소(12-17). 실패 안내는 버튼이 사라져도(담당자 결정이 먼저 저장된 경우) 남도록 이 화면이 갖는다.
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
+  const [cancelBusy, setCancelBusy] = useState(false)
+  const [cancelError, setCancelError] = useState('')
+  const [justCancelled, setJustCancelled] = useState(false)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  const cancelledNotice = useRef<HTMLDivElement>(null)
+  const confirmCancel = async () => {
+    if (cancelBusy) return
+    setConfirmingCancel(false)
+    setCancelBusy(true)
+    setCancelError('')
+    try {
+      await cancelApplication(applicationId)
+      setJustCancelled(true)
+      onCancelled?.()
+      retry()
+    } catch (e) {
+      setCancelError(friendlyError(e, CANCEL_ERROR_COPY))
+      // 409: 그사이 담당자 결정이 저장됐다. 최신 상태로 다시 그린다(취소 버튼이 사라진다).
+      if (e instanceof ApiError && e.status === 409) retry()
+    } finally {
+      setCancelBusy(false)
+    }
+  }
+  useEffect(() => {
+    if (justCancelled && cancelled) cancelledNotice.current?.focus()
+  }, [justCancelled, cancelled])
 
   // 신청 기간 안 다시 올리기(묶음 A4): 서버가 열어 줄 때만 칸 정보(발급일 입력 여부·이름)를 읽는다.
   const canResubmit = resubmissionOpen(data?.resubmission)
@@ -171,13 +213,24 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
 
       {data && (
         <>
+          {cancelled && (
+            <div ref={cancelledNotice} tabIndex={-1} className="mypage__cancelled">
+              <Notice tone="neutral" role="status" title={CANCELLED_TITLE}>
+                <p>{cancelledText(data.cancelled_at)}</p>
+                {onRestart && (
+                  <button type="button" className="btn btn--primary btn--small" onClick={onRestart}>{RESTART_BUTTON}</button>
+                )}
+              </Notice>
+            </div>
+          )}
+
           {draft && (
             <Notice tone="info" title="아직 제출하지 않은 신청입니다.">
               신청 화면으로 돌아가 서식 작성과 서류 업로드를 마친 뒤 제출해 주세요. 제출하면 이곳에서 진행 상황을 확인할 수 있습니다.
             </Notice>
           )}
 
-          <section className="card mypage__section" aria-labelledby="mypage-progress-title">
+          {!cancelled && <section className="card mypage__section" aria-labelledby="mypage-progress-title">
             <h3 id="mypage-progress-title">진행 상황</h3>
             <ol className="mypage__progress">
               {data.progress.map((step, index) => {
@@ -196,13 +249,13 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
               })}
             </ol>
             {data.result_notice && <Notice tone="neutral">{data.result_notice}</Notice>}
-          </section>
+          </section>}
 
           {data.supplement && <SupplementPanel key={data.supplement.requested_at + data.supplement.state}
             request={data.supplement} applicationId={applicationId} refresh={retry} />}
 
           <section className="card mypage__section" aria-labelledby="mypage-docs-title">
-            <h3 id="mypage-docs-title">{draft ? '올린 서류' : '제출한 서류'}</h3>
+            <h3 id="mypage-docs-title">{draft || !data.submitted_at ? '올린 서류' : '제출한 서류'}</h3>
             {canResubmit && (
               <Notice tone="info" title="신청 기간 안에는 서류를 다시 올릴 수 있습니다.">
                 <p>{deadlineText(data.resubmission?.ends_at)} 다시 올린 서류가 최종 제출 서류가 되고, 이전 서류는 지워집니다.</p>
@@ -307,6 +360,28 @@ export default function MyPage({ applicationId }: { applicationId: number }) {
               </ul>
             )}
           </section>
+
+          {(canCancel(data) || cancelError) && (
+            <section className="card mypage__section mypage__cancel" aria-labelledby="mypage-cancel-title">
+              <h3 id="mypage-cancel-title">{CANCEL_SECTION_TITLE}</h3>
+              {canCancel(data) && <p>{CANCEL_GUIDE}</p>}
+              {cancelError && <Notice tone="danger" role="alert">{cancelError}</Notice>}
+              {canCancel(data) && (
+                <div>
+                  <button ref={cancelButton} type="button" className="btn" disabled={cancelBusy}
+                    onClick={() => setConfirmingCancel(true)}>
+                    {cancelBusy ? CANCEL_BUSY : CANCEL_BUTTON}
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+          {confirmingCancel && (
+            <ConfirmDialog title={CANCEL_DIALOG_TITLE} description={cancelDialogText(data.application_no)}
+              confirmLabel={CANCEL_BUTTON} cancelLabel={CANCEL_KEEP} tone="danger"
+              onConfirm={() => void confirmCancel()} onCancel={() => setConfirmingCancel(false)}
+              returnFocus={() => cancelButton.current} />
+          )}
         </>
       )}
     </div>

@@ -37,6 +37,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Officer supplement requests](./officer-supplement.md) | 12-15 두배적금 officer supplement request (bundle B1): Review columns, criteria trigger, CAS endpoint, derived states, applicant-side contract | Active |
 | [Officer list sheet export](./officer-sheet-export.md) | 12-15 두배적금 officer list as a standard-library xlsx (bundle B3): list scope reuse, default columns without originals or form values, city/province only, two-file P4 allowlist | Active |
 | [Officer arrears check](./officer-arrears.md) | 12-17 두배적금 monthly deposit check (bundle B4): roster file × bank deposit file (xlsx/CSV only), aside-worker reading, match order account → name+birth → name, statuses, no storage, sheet in the response, own P4 allowlist | Active |
+| [Applicant cancellation](./applicant-cancel.md) | 12-17 applicant cancels from 마이페이지 until an officer saves approve/reject: status `cancelled` + `cancelled_at`, nothing deleted, hidden from every officer path via `SUBMITTED_STATUSES`, A3 re-verification starts a new application | Active |
 | [Synthetic officer seeding](./officer-demo-seeding.md) | Fixed samples, demo-only ownership, idempotence and safe cleanup | Active |
 | [Demo stage-two seeding](./seed-application.md) | Guarded developer CLI, shared validation, ownership cleanup and same-tab upload restoration | Active |
 | [Private case verification](./verify-cases.md) | Shared upload assessments, ignored manifests, value-free snapshots and signed regression differences | Active |
