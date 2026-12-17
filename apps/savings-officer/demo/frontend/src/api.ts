@@ -3,6 +3,7 @@ import { HttpError } from './lib/http-error.ts'
 import { officerSessionResponse } from './officer-session.ts'
 import { mockBulkDecision, mockDecision, mockOfficerList, mockOfficerSummary, mockReviewDetail, mockRoles } from './pages/officer/mock-data.ts'
 import { sheetFileName } from './pages/officer/sheet-file.ts'
+import type { ArrearsResult, ArrearsRules } from './pages/officer/arrears-model.ts'
 
 export type DocStatus = 'PASS' | 'FAIL' | 'NEEDS_REVIEW'
 export type DecisionKey = 'approve' | 'reject' | 'hold'
@@ -311,6 +312,35 @@ export async function fetchOfficerSheet(query: OfficerListQuery, shown: OfficerR
   if (!response.ok) throw await HttpError.fromResponse(response, `신청 목록 표를 만들지 못했습니다 (${response.status})`)
   return { blob: await response.blob(), name: sheetFileName(response.headers.get('content-disposition')) }
 }
+
+/**
+ * 적립금 납입 확인(묶음 B4). 참여자 명부와 입금 내역 파일(xlsx·CSV)을 보내 대조 결과와 결과 표(xlsx, base64)를 받는다.
+ * 올린 파일과 결과는 서버에 남지 않는다. 400·403·503은 서버가 만든 안내 문장(어느 파일의 무엇이 문제인지)을 그대로 보인다.
+ */
+export async function postArrearsCheck(input: {
+  role: RoleKey; region?: string; month: string; dueDay: number; roster: File; deposits: File
+}): Promise<ArrearsResult> {
+  const params = new URLSearchParams({ role: input.role })
+  if (input.role === 'city' && input.region) params.set('region', input.region)
+  const path = `/api/officer/arrears/check?${params}`
+  const form = new FormData()
+  form.set('month', input.month)
+  form.set('due_day', String(input.dueDay))
+  form.set('roster', input.roster)
+  form.set('deposits', input.deposits)
+  const response = await fetch(path, { method: 'POST', body: form, cache: 'no-store', signal: AbortSignal.timeout(90000) })
+  officerSessionResponse(path, response)
+  if (!response.ok) {
+    if ([400, 403, 503].includes(response.status)) {
+      const body = await response.clone().json().catch(() => null) as { detail?: unknown } | null
+      if (typeof body?.detail === 'string' && body.detail) throw new HttpError(response.status, body.detail)
+    }
+    throw await HttpError.fromResponse(response, `대조하지 못했습니다 (${response.status})`)
+  }
+  return response.json() as Promise<ArrearsResult>
+}
+export const fetchArrearsRules = (role: RoleKey): Promise<ArrearsRules> =>
+  json(`/api/officer/arrears/rules?role=${role}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) })
 
 // 목업은 명시한 미리보기에서만 사용한다. 빈 DB와 서버 오류는 그대로 표시한다.
 export const isOfficerMockActive = () => new URLSearchParams(window.location.search).get('mock') === '1'

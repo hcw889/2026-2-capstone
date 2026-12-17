@@ -11,6 +11,8 @@ import ReviewDetail from './ReviewDetail.tsx'
 import IntakeControl from './IntakeControl.tsx'
 import SupplementSettings from './SupplementSettings.tsx'
 import SheetExportButton from './SheetExportButton.tsx'
+import ArrearsCheck from './ArrearsCheck.tsx'
+import { arrearsUrl, canUseArrears, isArrearsPath } from './arrears-model.ts'
 import { collectOfficerList, firstDocument } from './list-model.ts'
 import { canSaveSheet } from './sheet-file.ts'
 import './officer.css'
@@ -27,6 +29,8 @@ function readRole(): RoleKey {
 
 export default function OfficerConsole() {
   const [page, setPage] = useState(() => readOfficerPage(new URL(window.location.href)))
+  // 목록 보기와 적립금 납입 확인 보기(묶음 B4). 신청 상세를 연 동안에는 상세가 보인다.
+  const [view, setView] = useState<'list' | 'arrears'>(() => isArrearsPath(window.location.pathname) ? 'arrears' : 'list')
   const [roles, setRoles] = useState<OfficerRole[]>([])
   const [roleKey, setRoleKey] = useState<RoleKey>(readRole)
   const [scope, setScope] = useState<{ region?: string; town?: string }>({})
@@ -40,14 +44,18 @@ export default function OfficerConsole() {
   const mock = isOfficerMockActive()
 
   useEffect(() => {
-    const onHistory = (event: PopStateEvent) => { if (!handleOfficerHistory(event)) setPage(readOfficerPage(new URL(window.location.href))) }
+    const onHistory = (event: PopStateEvent) => {
+      if (handleOfficerHistory(event)) return
+      setPage(readOfficerPage(new URL(window.location.href)))
+      setView(isArrearsPath(window.location.pathname) ? 'arrears' : 'list')
+    }
     window.addEventListener('popstate', onHistory)
     return () => window.removeEventListener('popstate', onHistory)
   }, [])
   useEffect(() => {
-    const url = officerPageUrl(page, mock)
+    const url = view === 'arrears' && !mock && page.applicationId === null ? arrearsUrl(false) : officerPageUrl(page, mock)
     if (`${window.location.pathname}${window.location.search}` !== url) window.history.replaceState({ ...window.history.state, officerIndex: Number(window.history.state?.officerIndex ?? 0) }, '', url)
-  }, [page, mock])
+  }, [page, mock, view])
   useEffect(() => {
     let active = true
     fetchOfficerRoles().then((data) => { if (active) setRoles(data) }).catch(() => { /* 역할 이름은 목록 응답으로도 알 수 있다 */ })
@@ -78,6 +86,12 @@ export default function OfficerConsole() {
     window.dispatchEvent(new Event('officer:route'))
     window.scrollTo({ top: 0 })
   }
+  const switchView = (next: 'list' | 'arrears') => {
+    if (next === view) return
+    window.history.pushState({ ...window.history.state, officerIndex: Number(window.history.state?.officerIndex ?? 0) + 1 }, '', next === 'arrears' ? arrearsUrl(mock) : officerPageUrl({ applicationId: null, documentId: null, slotKey: null }, mock))
+    setView(next)
+    window.scrollTo({ top: 0 })
+  }
   const switchRole = (next: RoleKey) => {
     if (next === roleKey || !confirmOfficerLeave()) return
     try { window.sessionStorage.setItem(ROLE_STORAGE, next) } catch { /* 저장 못 해도 전환은 된다 */ }
@@ -98,6 +112,7 @@ export default function OfficerConsole() {
   }
 
   const activeRole = list?.role?.key === roleKey ? list.role : roles.find((role) => role.key === roleKey) ?? null
+  const arrearsView = view === 'arrears' && !mock
   const roleOptions = roles.length ? roles : activeRole ? [activeRole] : []
 
   return <main className="officer">
@@ -121,6 +136,12 @@ export default function OfficerConsole() {
       onSelect={(documentId, slotKey) => navigate({ ...page, documentId, slotKey })}
     /> : null}
     <div hidden={page.applicationId !== null} inert={page.applicationId !== null}>
+      {!mock && canUseArrears(roleKey) && <nav className="officer__views" aria-label="담당자 화면 고르기">
+        <button type="button" aria-pressed={!arrearsView} className={arrearsView ? 'officer__view' : 'officer__view officer__view--on'}
+          onClick={() => switchView('list')}>신청 심사</button>
+        <button type="button" aria-pressed={arrearsView} className={arrearsView ? 'officer__view officer__view--on' : 'officer__view'}
+          onClick={() => switchView('arrears')}>적립금 납입 확인</button>
+      </nav>}
       <div className="officer__role-bar" ref={setRoleBar}>
         <div className="officer__roles" role="group" aria-label="역할 전환">
           {roleOptions.map((role) => <button key={role.key} type="button" aria-pressed={role.key === roleKey}
@@ -129,9 +150,11 @@ export default function OfficerConsole() {
         </div>
         {activeRole && <p className="officer__scope">
           <strong>{activeRole.stage ?? activeRole.name}</strong>{activeRole.scope && <> · 보이는 범위: {activeRole.scope}</>}
-          {list?.scope?.region && activeRole.requires_region && <> · {list.scope.region}{activeRole.requires_town && list.scope.town ? ` ${list.scope.town}` : ''}</>}
+          {list?.scope?.region && activeRole.requires_region && !arrearsView && <> · {list.scope.region}{activeRole.requires_town && list.scope.town ? ` ${list.scope.town}` : ''}</>}
         </p>}
       </div>
+      {arrearsView ? <ArrearsCheck key={roleKey} role={roleKey} regions={list?.scope?.regions ?? []}
+        defaultRegion={list?.scope?.region || undefined} onBack={() => switchView('list')} /> : <>
       <p className="officer__desc">{activeRole?.notes?.length ? activeRole.notes.join(' ') : '두배적금 신청 서류와 심사표 점수를 확인합니다.'}</p>
 
       {error ? <p className="officer__error" role="alert">
@@ -157,6 +180,7 @@ export default function OfficerConsole() {
           }}
         />
       </div>}
+      </>}
     </div>
   </main>
 }

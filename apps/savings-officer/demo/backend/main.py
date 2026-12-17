@@ -15,7 +15,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import applications, criteria, documents, files, forms, intake, officer, officer_export, review, subsidy, supplements
+from .api import applications, arrears, criteria, documents, files, forms, intake, officer, officer_export, review, subsidy, supplements
 from .applicant_access import ApplicantAccess
 from . import ocr_gate, upload_journal
 from .api import common, resume
@@ -98,6 +98,8 @@ app.include_router(officer_auth_router)
 app.include_router(officer.router)
 # 담당자 신청 목록 표 저장(묶음 B3). P4 허용 목록의 이유와 범위는 api/officer_export.py 머리 주석에 있다.
 app.include_router(officer_export.router)
+# 적립금 납입 확인(묶음 B4): 명부·입금 내역 파일 대조, 저장하지 않음
+app.include_router(arrears.router)
 app.include_router(files.router)
 
 

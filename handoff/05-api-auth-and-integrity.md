@@ -118,3 +118,10 @@ API 목록은 서버를 띄운 뒤 `http://127.0.0.1:8000/docs`(youth 8010)에�
 - P4 검사는 이 기능의 두 파일만 허용 목록(`OFFICER_SHEET_ALLOWLIST`)에 올리고, 원본 서류의 inline 응답 검사는 그대로 둡니다.
 - 저장한 파일은 시군 PC에 남으므로, 넣을 열과 저장할 수 있는 사람은 기관이 정합니다.
 - 설계: `apps/savings-officer/.trellis/spec/backend/officer-sheet-export.md`
+
+2026-12-17부터 두 번째 예외가 있습니다. 담당자 화면의 '적립금 납입 확인'(B4, [32](32-officer-arrears-list.md))은 담당자가 올린 참여자 명부와 은행 입금 내역 파일을 대조한 결과 표를 엑셀로 저장합니다.
+- `POST /api/officer/arrears/check`(시군·도 역할)는 결과 JSON에 xlsx를 base64로 함께 싣습니다. 올린 파일과 결과는 DB·storage·임시 파일에 남기지 않고, 응답은 `no-store`입니다.
+- 표에는 상태·성명·생년월일·시군·읍면동·명부 번호·대상 월·입금액·차이·맞춘 근거·확인할 점만 들어갑니다. 연락처·계좌번호와 원본 파일은 넣지 않습니다(응답에도 계좌번호는 뒤 4자리만).
+- 미납 안내에 성명이 필요해 B3와 달리 성명·생년월일이 들어갑니다. 저장한 파일은 시군 PC에 남으므로 넣을 열과 보관·파기는 기관이 정합니다(D19).
+- P4 검사는 저장 버튼 파일 하나만 새 목록(`OFFICER_ARREARS_ALLOWLIST`)에 올립니다.
+- 설계: `apps/savings-officer/.trellis/spec/backend/officer-arrears.md`
