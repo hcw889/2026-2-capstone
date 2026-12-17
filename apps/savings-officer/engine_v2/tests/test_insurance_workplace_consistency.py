@@ -204,8 +204,10 @@ def test_corporate_position_keeps_observed_names(form, prefix, suffix):
     names = [prefix + NAME, NAME + suffix] * 2
     result = extract(synthetic_pages(form, names))
     assert all(row.management_reliable for row in result.rows)
-    assert [row.workplace_name for row in result.rows] == names
-    assert json.loads(result.fields["사업장명칭목록"].value) == names[:2]
+    expected = [name.replace(" ", "") for name in names] if form == "portal" else names
+    assert [row.workplace_words[0].text for row in result.rows] == names
+    assert [row.workplace_name for row in result.rows] == expected
+    assert json.loads(result.fields["사업장명칭목록"].value) == expected[:2]
     assert not result.warnings and contract.STATE_FIELD not in result.fields
 
 
