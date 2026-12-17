@@ -161,3 +161,16 @@ def test_portal_duplicate_identity_header_erases_all_full_rrn_candidates():
     assert result.structure_complete is False
     assert "생년월일" not in result.fields
     assert fake_number not in raw.text
+
+
+@pytest.mark.parametrize("receipt,ok", [("(-)", True), (["(", "-", ")"], True),
+                                         ("(2020.01.02)", False), ("(-)가짜", False), ("(-)(-)", False)])
+def test_portal_inactive_acquisition_and_receipt_placeholder(receipt, ok):
+    cells = [(x, y, t) for x, y, t in insurance_portal_cells() if not (y in {44, 45} and x != 9)]
+    cells.extend((x, 44, "미가입") for x in (23, 34, 48, 65, 82))
+    parts = receipt if isinstance(receipt, list) else [receipt]
+    cells.extend((82 + i, 45, text) for i, text in enumerate(parts))
+    result = extract(cells)
+    assert result.structure_complete is ok
+    assert result.rows[2].status == "미가입"
+    assert result.rows[2].acquired is None and result.rows[2].received is None

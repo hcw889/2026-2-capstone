@@ -455,3 +455,17 @@ def test_government24_label_date_wins_and_conflicting_closing_stamp_date_is_unre
     unresolved = nhis_acquisition_loss.extract([conflicting])
     assert "발급일" not in unresolved.fields
     assert any("발급일" in warning and "확인" in warning for warning in unresolved.warnings)
+
+
+def test_annual_payment_care_average_uses_three_months_with_all_twelve_present():
+    words = person_header("건강보험료 납부확인서")
+    words += [wd(10, 30, "년월"), wd(30, 30, "건강보험료"), wd(48, 30, "고지금액"),
+              wd(60, 30, "장기요양보험료"), wd(72, 30, "고지금액"), wd(88, 30, "납부금액")]
+    for month in range(1, 13):
+        y = 32 + month * 2
+        words += [wd(10, y, f"2025.{month:02}", 12), wd(49, y, "100,000"),
+                  wd(73, y, f"{month * 1000:,}"), wd(89, y, "100,000")]
+    result = nhis_payment.extract([page(words)])
+    assert len(json.loads(result.fields["월별장기요양보험료"].value)) == 12
+    assert result.fields["장기요양보험료"].value == "11000"
+    assert result.fields["장기요양보험료"].confidence >= .85
