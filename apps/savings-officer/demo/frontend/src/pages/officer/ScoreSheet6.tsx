@@ -79,9 +79,12 @@ export default function ScoreSheet6({ sheet, activeKey, onSelect }: Props) {
 
   return (
     <div className="sheet6">
+      {sheet.ranking_pending && (
+        <p className="ocr-field-caution" role="note">기간 또는 관할 확인이 필요해 잠정 점수를 순위와 커트라인 계산에서 제외했습니다.</p>
+      )}
       {unverifiedHistory && (
         <p className="ocr-field-caution" role="note" data-historical-score-caution>
-          미확인 자료를 근거로 저장된 심사 기록입니다. 아래 점수와 구간은 확정 사실이 아니며 원본 대조가 필요합니다.
+          일부 판독값이 미확인 상태입니다. 점수와 구간을 확정하기 전에 원본을 대조해 주세요.
         </p>
       )}
       <FormSheet
@@ -89,7 +92,7 @@ export default function ScoreSheet6({ sheet, activeKey, onSelect }: Props) {
         title="「전북청년 함께 두배적금」 심사표"
         notices={[
           '○ 거주기간·근로기간은 공고일(‘26. 3. 3.) 기준으로 역산정합니다.',
-          unverifiedHistory ? '○ 미확인 자료가 포함된 저장 이력입니다. 원본 대조 전 현재 확정 판정으로 사용하지 않습니다.'
+          unverifiedHistory ? '○ 원본 대조가 필요한 항목은 아직 확정되지 않았습니다.'
             : '○ 음영 처리된 구간이 제출 서류에서 자동 판정된 결과이며, 아래 줄에 산출 근거를 함께 표기합니다.',
         ]}
       >
@@ -116,7 +119,7 @@ export default function ScoreSheet6({ sheet, activeKey, onSelect }: Props) {
           })}
 
           <tr className="sheet6__total">
-            <LabelCell span={2}>{unverifiedHistory ? '합 계 (저장 이력)' : '합 계'}</LabelCell>
+            <LabelCell span={2}>{unverifiedHistory || sheet.ranking_pending ? '합 계 (잠정)' : '합 계'}</LabelCell>
             <Cell center>{sheet.max_total}점 만점</Cell>
             <Cell center>
               <strong>{sheet.total}</strong> 점

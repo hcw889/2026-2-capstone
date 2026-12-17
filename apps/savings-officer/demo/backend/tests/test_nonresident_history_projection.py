@@ -55,3 +55,11 @@ def test_partial_historical_score_cannot_keep_income_metadata_without_income_ite
     assert result['income_status']=='UNDETERMINED' and result['income_percent'] is None
     assert result['income_over_limit'] is None and result['stored_income']['income_status']=='MET'
     assert result['income_unverified'] and score['income_status']=='MET'
+
+
+def test_pending_income_review_does_not_claim_a_previous_decision():
+    from demo.backend.rules.ocr_trust import project_historical_reasons
+    reason = {"code": "INCOME_UNDETERMINED", "message": "채점 보류"}
+    [item] = project_historical_reasons([reason], [{"key": "income", "unverified_ocr_source": True}])
+    assert "저장 이력" not in item["title"] and "원본" in item["message"]
+    assert item["unverified_ocr_source"] and item["origin"] == reason

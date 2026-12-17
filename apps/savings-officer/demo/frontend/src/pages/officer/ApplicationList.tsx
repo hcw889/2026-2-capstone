@@ -49,7 +49,7 @@ function formatDayTime(value: string | null | undefined): string {
 /** 심사표 총점(담당자 화면 전용). 점수가 없으면 대시. */
 function ScoreCell({ row }: { row: OfficerRow }) {
   if (typeof row.total_score !== 'number') return <td className="alist__score">–</td>
-  return <td className="alist__score">{row.total_score}{typeof row.max_total === 'number' && <small>/{row.max_total}</small>}</td>
+  return <td className="alist__score">{row.ranking_pending && <small>잠정 </small>}{row.total_score}{typeof row.max_total === 'number' && <small>/{row.max_total}</small>}</td>
 }
 
 /** 열 머리글 정렬 단추. 같은 열을 다시 누르면 방향이 바뀐다. */

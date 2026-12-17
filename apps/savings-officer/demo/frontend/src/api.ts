@@ -64,6 +64,7 @@ export interface OfficerRowDoc {
   required: boolean
 }
 export interface OfficerRow {
+  ranking_pending?: boolean
   revision?: number | null
   application_id: number
   application_no: string
@@ -122,6 +123,7 @@ export interface ScoreItemRow {
 }
 
 export interface ScoreSheetData {
+  ranking_pending?: boolean
   income_unverified?: boolean
   items: ScoreItemRow[]
   total: number

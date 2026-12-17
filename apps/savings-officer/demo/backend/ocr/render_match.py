@@ -583,6 +583,14 @@ def _printed_billing_zero(path, raw, clean):
             return False
         box = pymupdf.Rect(cell.px) / (localocr.RENDER_RETRY_DPI / 72)
         token, score = _read_clip(doc[0], box)
+        # A tight detector box can clip the edge of the zero. Retry only a
+        # weak literal zero, never a conflicting digit, letter or empty cell.
+        if token.strip() == "0" and 0 <= score < MIN_CONFIDENCE:
+            padded = box + (-.5, -.5, .5, .5)
+            if padded.x0 <= clean[0].px[2] * 72 / localocr.RENDER_RETRY_DPI or (
+                    padded.x1 >= clean[2].px[0] * 72 / localocr.RENDER_RETRY_DPI):
+                return False
+            token, score = _read_clip(doc[0], padded)
     return token.strip() == "0" and MIN_CONFIDENCE <= score <= 1
 
 
@@ -754,6 +762,35 @@ def _retry_nhis(text, path, original):
     return None
 
 
+def _same_form_fields(text, visible):
+    """Keep diagnostics on the OCR result, compare independently verified financial facts."""
+    left, right = _facts(text.fields), _facts(visible.fields)
+    if left == right:
+        return True
+    if (text.detected_doc_type != DocType.NHIS_PAYMENT or text.page_count != 1
+            or any("납부표완전성자료" not in data for data in (left, right))):
+        return False
+    # Only the savings government-form reader supplies the full eight-column proof.
+    from engine_v2.extractors import payment_paging, payment_completeness
+
+    for result, data in ((text, left), (visible, right)):
+        paging = data.get(payment_paging.FIELD)
+        if (data.get("양식판독상태") != "완전" or not data.get("성명") or not data.get("생년월일")
+                or len(data.get("월별납부내역", [])) != 12 or len(data.get("합계자료", [])) != 8
+                or not payment_paging.fallback_allowed(paging, result.page_count)
+                or (payment_paging.assess(paging) != "COMPLETE" and paging["status"] != "ABSENT")
+                or not payment_completeness.confirmed(json.loads(result.fields[payment_completeness.FIELD]),
+                                                      result.fields, result.issue_date, [])):
+            return False
+        # The marker values, months, every billed and paid cell, totals and the
+        # underlying proof still have to match. Never trust a correction in the text layer.
+        paging.pop("marker_confidences")
+    if "숫자형식교정" in left:
+        return False
+    right.pop("숫자형식교정", None)
+    return left == right
+
+
 def _match_form(text, path):
     pages = localocr.rendered_ocr_pages(path, "own")
     if not _all_pages_read(text, pages):
@@ -764,7 +801,7 @@ def _match_form(text, path):
             or result.issue_date != text.issue_date or result.page_count != text.page_count
             or not result.fields.get("성명")
             or (text.detected_doc_type in _FORMS and result.fields.get("양식판독상태") != "완전")
-            or _facts(text.fields) != _facts(result.fields)):
+            or not _same_form_fields(text, result)):
         return _retry_nhis(text, path, result)
     return result
 

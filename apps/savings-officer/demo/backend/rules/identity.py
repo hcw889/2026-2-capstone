@@ -84,15 +84,15 @@ def nhis_subscriber_assessment(
     """
     own_name = norm_name(fields.get("성명") or fields.get("가입자성명"))
     own_birth = fields.get("생년월일") or fields.get("가입자생년월일") or ""
-    if own_name == identity.name and own_birth:
-        try:
-            if date.fromisoformat(own_birth[:10]) == identity.birth:
-                return None
-        except ValueError:
-            pass
-    elif own_name == identity.name and not own_birth:
-        # Legacy 성명-only 결과의 본인 명의 인정은 유지한다. 일반 자격확인서의 현재 신원 추출 지원을 뜻하지 않는다.
+    if own_name == identity.name and own_birth == identity.birth.isoformat():
         return None
+    if own_name == identity.name and (not isinstance(own_birth, str) or
+                                      not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", own_birth)):
+        return (
+            "NHIS_SUBSCRIBER_UNVERIFIED", "NEEDS_REVIEW",
+            "가입자 생년월일을 담당자가 확인합니다.",
+            "동명이인 여부를 확인할 수 있도록 원본의 가입자 생년월일을 대조하세요.",
+        )
 
     if not own_name:
         return (
@@ -130,7 +130,7 @@ def nhis_subscriber_assessment(
     qualification_birth = qualification.get("생년월일") or qualification.get("가입자생년월일") or ""
     try:
         birth_differs = bool(payment_birth and qualification_birth and
-                             date.fromisoformat(payment_birth[:10]) != date.fromisoformat(qualification_birth[:10]))
+                             date.fromisoformat(payment_birth) != date.fromisoformat(qualification_birth))
     except (TypeError, ValueError):
         return (
             "NHIS_SUBSCRIBER_UNVERIFIED", "NEEDS_REVIEW",
@@ -164,7 +164,7 @@ def nhis_subscriber_assessment(
         member_name = norm_name(str(member.get("성명") or member.get("name") or ""))
         member_birth = str(member.get("생년월일") or member.get("birth") or "")
         try:
-            parsed_birth = date.fromisoformat(member_birth[:10])
+            parsed_birth = date.fromisoformat(member_birth)
         except ValueError:
             continue
         if member_name == identity.name and parsed_birth == identity.birth:

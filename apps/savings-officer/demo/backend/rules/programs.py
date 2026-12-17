@@ -294,7 +294,7 @@ DOUBLE_SAVINGS_REQUIRED_FIELDS: tuple[tuple[str, str], ...] = (
     ("birth", "생년월일"),
     ("address", "주소"),
     ("mobile", "연락처(휴대전화)"),
-    ("transferIn", "전북특별자치도 최종 전입일"),
+    ("transferIn", "전북 연속 거주 시작일"),
     ("householdSize", "가구원 수"),
     ("employedAt", "현 직장 취업일"),
     ("bankName", "입금 받을 계좌 — 은행명"),

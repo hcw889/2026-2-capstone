@@ -680,12 +680,21 @@ def _from_resident(ex, pages, ra, v2types, final_type: DocType | None = None, *,
         tier=NAME,
         classification_confidence=ex.type_confidence,
         classification_evidence=ex.classification_evidence,
-    ), "\n".join(r.text for _, r in pages))
+    ), "\n".join(r.text for _, r in pages), ex.history[-1].address_text if ex.history else "")
 
 
-def _business_resident_marks(result: OcrResult, text: str) -> OcrResult:
+def _business_resident_marks(result: OcrResult, text: str, current_address: str = "") -> OcrResult:
     """사업별 초본 표시 (공통 _from_resident 밖). 두배적금: 인쇄된 '열람용' 표시를 담당자 확인으로 남긴다 (11-18 S3)."""
     from .pdftext import mark_viewing_copy
+    from ..rules.facts import extract_region
+    from ..rules.programs import JEONBUK_REGIONS
+
+    if (result.detected_doc_type == DocType.RESIDENT_ABSTRACT and result.fields.get("현주소시도") == "전북"
+            and not result.fields.get("주소이력불확실사유")):
+        # Keep the municipality only. Do not persist another copy of the street address.
+        region = extract_region(current_address, JEONBUK_REGIONS)
+        if region:
+            result.fields["현주소시군"] = region
     return mark_viewing_copy(result, text)
 
 

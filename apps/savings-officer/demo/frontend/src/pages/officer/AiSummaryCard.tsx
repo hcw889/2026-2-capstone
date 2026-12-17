@@ -63,7 +63,7 @@ export default function AiSummaryCard({ applicationId, role, documents, finalSta
   }
 
   const band = verdictBand(storedReviewStatus(finalStatus, evidenceReviewRequired))
-  const action = evidenceReviewRequired ? <p className="ai-summary__action" role="note">과거 저장 판정의 일부 근거가 미확인입니다. 현재 판정의 확정 근거로 사용하지 말고 원본을 대조해 주세요.</p> : recommendedAction ? <p className="ai-summary__action"><b>AI 권고</b>{recommendedAction}</p> : null
+  const action = evidenceReviewRequired ? <p className="ai-summary__action" role="note">일부 판독 근거를 확인하지 못했습니다. 판정을 확정하기 전에 원본과 대조해 주세요.</p> : recommendedAction ? <p className="ai-summary__action"><b>AI 권고</b>{recommendedAction}</p> : null
 
   if (!summary) {
     return <section className="ai-summary" aria-label="AI 종합의견" aria-busy={busy}>

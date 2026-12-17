@@ -20,7 +20,10 @@ def test_confirmed_period_table_totals_and_issue_can_exclude_only_paging_review(
 def test_complete_marker_never_substitutes_for_complete_table(text,marker):
     _,verdict=assess(pages(marker,broken_table=True,text=text))
     assert verdict.status==('FAIL' if marker=='1/2' else 'NEEDS_REVIEW')
-    assert ('PAGES_INCOMPLETE' if marker=='1/2' else UNCERTAIN) in verdict.codes
+    expected = {'1/2': 'PAGES_INCOMPLETE', '1/1': 'NHIS_PAYMENT_TABLE_UNCERTAIN', None: UNCERTAIN}
+    assert expected[marker] in verdict.codes
+    if marker == '1/1':
+        assert UNCERTAIN not in verdict.codes
 
 @pytest.mark.parametrize('text',[False,True])
 def test_missing_final_issue_page_fails_when_counter_is_read(text):

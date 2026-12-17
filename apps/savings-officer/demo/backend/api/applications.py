@@ -108,8 +108,8 @@ def _normalize_form_values(values: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-def _validate_period_dates(values: dict[str, Any]) -> None:
-    """거주·근로 기간 산정 날짜는 오늘보다 미래일 수 없다."""
+def _validate_period_dates(values: dict[str, Any], birth: date | None = None) -> None:
+    """거주·근로 시작일은 본인인증 생년월일부터 오늘까지다."""
     from ..forms.values import today
 
     for key in ("transferIn", "employedAt"):
@@ -125,6 +125,8 @@ def _validate_period_dates(values: dict[str, Any]) -> None:
                 parsed = date.fromisoformat(str(raw))
         except (KeyError, TypeError, ValueError):
             raise HTTPException(400, "기간 산정 날짜 형식을 확인해 주세요.") from None
+        if birth and parsed < birth:
+            raise HTTPException(400, "전입일과 취업일은 생년월일보다 빠를 수 없습니다.")
         if parsed > today():
             raise HTTPException(400, "기간 산정 날짜는 오늘 이후일 수 없습니다.")
 
@@ -257,7 +259,8 @@ def patch(application_id: int, body: PatchRequest) -> dict[str, Any]:
             raise HTTPException(404, "신청 건을 찾을 수 없습니다.")
         _require_draft(app)
         if body.form1 is not None:
-            _validate_period_dates(body.form1)
+            from ..rules.facts import parse_ymd
+            _validate_period_dates(body.form1, parse_ymd((app.identity_json or {}).get("birth")))
             app.form1_json = _lock_identity(_normalize_form_values(body.form1), app.identity_json or {})
         if body.self_check is not None:
             app.self_check_json = body.self_check

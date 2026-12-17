@@ -22,7 +22,7 @@ def unverified_ocr(confidence: Any = _MISSING, fallback_reason: Any = "") -> boo
         return False
     try:
         return (isinstance(confidence, bool) or not math.isfinite(float(confidence)) or
-                float(confidence) < engine_config.OCR_CONFIDENCE_THRESHOLD)
+                not engine_config.OCR_CONFIDENCE_THRESHOLD <= float(confidence) <= 1)
     except (TypeError, ValueError, OverflowError):
         return True
 
@@ -44,7 +44,7 @@ def project_score_uncertainty(score, documents):
     Age comes from the application birth and has its own identity policy. Only
     document-derived residence/work/income items can carry the affected source.
     """
-    unverified = [doc for doc in documents
+    unverified = [doc for doc in documents if doc.get("slot_key") != "unassigned"
                   if unverified_document(doc, confidence_key="ocr_confidence", reason_key="ocr_fallback_reason")]
     ids = {doc.get("document_id") for doc in unverified if doc.get("document_id") is not None}
     slots = {doc.get("slot_key") for doc in unverified if doc.get("slot_key")}
@@ -62,8 +62,10 @@ def project_score_uncertainty(score, documents):
         # denominator comes from qualification; both are required dependencies.
         uncertain_source |= item.get("key") == "income" and qualification_unverified
         if uncertain_source and not item.get("unverified_ocr_source"):
+            prefix = ("원본 확인 전 채점 보류" if item.get("incomplete") else
+                      "미확인 보조값 기반 심사 기록 — 원본 재확인 필요")
             item = {**item, "unverified_ocr_source": True,
-                    "basis": "미확인 보조값 기반 심사 기록 — 원본 재확인 필요 · " + str(item.get("basis") or "")}
+                    "basis": prefix + " · " + str(item.get("basis") or "")}
         items.append(item)
     if "items" in score:
         projected["items"] = items
@@ -83,7 +85,7 @@ def project_score_uncertainty(score, documents):
 def project_eligibility_uncertainty(rows, documents):
     """Current evidence qualification only; retain historical conclusions explicitly."""
     from .doc_types import DocType
-    unverified = [d for d in documents if unverified_document(
+    unverified = [d for d in documents if d.get("slot_key") != "unassigned" and unverified_document(
         d, confidence_key="ocr_confidence", reason_key="ocr_fallback_reason")]
     work_types = {str(DocType.INSURANCE_4), str(DocType.DAILY_WORK_RECORD),
                   str(DocType.BIZ_REG_PROOF), str(DocType.NHIS_ACQUISITION_LOSS)}
@@ -99,7 +101,7 @@ def project_eligibility_uncertainty(rows, documents):
             row = {**row, "stored_ok": row.get("stored_ok", row.get("ok")),
                    "stored_basis": row.get("stored_basis", row.get("basis")),
                    "ok": None, "unverified_ocr_source": True,
-                   "basis": f"저장된 {label} 심사 근거가 미확인입니다. 원본 대조 후 담당자 확인이 필요합니다."}
+                   "basis": f"{label} 심사 근거가 미확인입니다. 원본 대조 후 담당자 확인이 필요합니다."}
         result.append(row)
     return result
 
@@ -109,8 +111,9 @@ def project_historical_reasons(reasons, eligibility, documents=()):
     uncertain = {row.get("key") for row in eligibility if row.get("unverified_ocr_source")}
     income_codes = {"INCOME_OVER_THRESHOLD", "INCOME_UNDETERMINED", "INCOME_SCORE_UNAVAILABLE",
                     "HEALTH_INSURANCE_HOUSEHOLD_SIZE_UNCONFIRMED", "APPLICATION_HOUSEHOLD_SIZE_DIFFERS"}
-    qualifiers = [d for d in documents if d.get("slot_key") == "nhis_qualification" or
-                  "건강보험자격확인서" in {d.get("detected_doc_type"), d.get("expected_doc_type")}]
+    qualifiers = [d for d in documents if d.get("slot_key") != "unassigned" and (
+                  d.get("slot_key") == "nhis_qualification" or
+                  "건강보험자격확인서" in {d.get("detected_doc_type"), d.get("expected_doc_type")})]
     household_unverified = not qualifiers or any(unverified_document(d,
         confidence_key="ocr_confidence", reason_key="ocr_fallback_reason") for d in qualifiers)
     household_codes = {"HEALTH_INSURANCE_HOUSEHOLD_OVERLAP", "HEALTH_INSURANCE_HOUSEHOLD_RECHECK"}
@@ -122,10 +125,14 @@ def project_historical_reasons(reasons, eligibility, documents=()):
                "income" if "income" in uncertain and code in income_codes else None)
         if key:
             label = {"work": "근로", "income": "소득", "household": "가구 연관"}[key]
-            message = f"저장된 {label} 심사 이력의 판독 근거가 미확인입니다. 원본을 재확인하세요."
+            pending = code in {"INCOME_UNDETERMINED", "INCOME_SCORE_UNAVAILABLE",
+                               "HEALTH_INSURANCE_HOUSEHOLD_SIZE_UNCONFIRMED", "WORK_CONTINUITY_UNDETERMINED"}
+            message = (f"{label} 심사에 필요한 판독값이 미확인입니다. 원본을 대조해 주세요." if pending else
+                       f"저장된 {label} 심사 이력의 판독 근거가 미확인입니다. 원본을 재확인하세요.")
             reason = {**reason, "origin": reason.get("origin") or dict(reason),
                       "code": f"HISTORICAL_{key.upper()}_SOURCE_REVIEW", "severity": "NEEDS_REVIEW",
-                      "title": f"저장 이력 · {label} 근거 재확인 필요", "message": message,
+                      "title": f"{label} 근거 확인 필요" if pending else f"저장 이력 · {label} 근거 재확인 필요",
+                      "message": message,
                       "explanation": message, "unverified_ocr_source": True}
         result.append(reason)
     return result

@@ -424,13 +424,17 @@ def _address_parts(address: str, known_regions: list[str]) -> tuple[str, str]:
         if text.startswith(name):
             province, text = short, text[len(name):].lstrip(" ,").lstrip()
             break
-        if text == short or re.match(short + r"\s", text):
-            province, text = short, text[len(short):].lstrip()
+        if (text == short or re.match(short + r"[\s,]", text)
+                or short == "전북" and any(text.startswith(short + region) for region in known_regions)):
+            province, text = short, text[len(short):].lstrip(" ,").lstrip()
             break
     for region in known_regions:
         # '전주로', '전주시민로' 같은 도로명과 붙지 않게 한다. 전주 두 구는 붙여 쓸 수 있다.
         if (re.match(re.escape(region) + r"(?=$|[\s,(\[])", text)
                 or (region == "전주시" and text.startswith(("전주시덕진구", "전주시완산구")))
+                # A compact province + municipality needs a bounded subdivision, never a road prefix.
+                or (province == "전북" and re.match(
+                    re.escape(region) + r"[가-힣]{1,10}[읍면동리](?=\s+[0-9])", text))
                 or (region.endswith(("시", "군")) and re.match(re.escape(region[:-1]) + r"(?=$|\s)", text))):
             return province, region
     return province, ""
@@ -457,6 +461,10 @@ def eligibility_region(address: str, known_regions: list[str], rows: list[DocFac
         if isinstance(printed, str):
             printed = SIDO.get(printed, printed)
             if printed in SIDO.values() and printed != (province or "전북"):
+                return ""
+            printed_region = (row.get("fields") or {}).get("현주소시군")
+            if (row.get("status") == "PASS" and printed == "전북" and
+                    printed_region in known_regions and printed_region != region):
                 return ""
     return province if outside else region
 

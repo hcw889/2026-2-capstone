@@ -207,3 +207,126 @@ def test_decomposed_and_invisible_characters_in_address():
     from demo.backend.rules.facts import extract_region
     addr = unicodedata.normalize("NFD", "전북특별자치도 전\u200b주시 덕진구 가상로")
     assert extract_region(addr, PROGRAMS[DOUBLE_SAVINGS].target_regions) == "전주시"
+
+
+@pytest.mark.parametrize("field", ["transferIn", "employedAt"])
+def test_prebirth_period_rejected_even_if_draft_predates_validation(client, field):
+    from demo.backend.api.review import _blockers
+    from demo.backend.tests.security_support import claim_synthetic_application
+
+    app = make_application(premium=0)
+    claim_synthetic_application(client, app.id)
+    form = {**app.form1_json, field: {"y": "1998", "m": "12", "d": "31"}}
+    assert client.patch(f"/api/applications/{app.id}", json={"form1": form}).status_code == 400
+    app.form1_json = form
+    assert any(i["target"] == field and "생년월일" in i["message"] for i in _blockers(app))
+
+
+@pytest.mark.parametrize("start,code", [
+    ("2020-01-01", None), ("2020-03-01", None),
+    ("2025-09-01", "EMPLOYMENT_BAND_MISMATCH"), ("2026-03-04", "EMPLOYMENT_PERIOD_UNCONFIRMED"),
+])
+def test_verified_work_and_claimed_period_are_independent(isolated_db, start, code):
+    from demo.backend.api.officer import Entry, _rank_by_region
+    app = make_application(premium=0)
+    app.form1_json = {**app.form1_json, "employedAt": start}
+    review = _run_review(app)
+    assert review.review_payload_json["work_continuity"]["status"] == "MET"
+    assert {row["code"] for row in review.review_payload_json["reasons"]} == ({code} if code else set())
+    entry = Entry(app, review)
+    assert _rank_by_region([entry]) == ({} if code else {app.id: 1})
+    assert review.final_status == ("NEEDS_REVIEW" if code else "PASS")
+    if code == "EMPLOYMENT_PERIOD_UNCONFIRMED":
+        assert review.tiebreak_json[3] == 0
+
+
+@pytest.mark.parametrize("city,moved,code", [
+    ("전주시", "2020-01-01", None), ("익산시", "2020-01-01", "REGION_UNCONFIRMED"),
+    ("전주시", "2026-03-04", "RESIDENCE_PERIOD_UNCONFIRMED"),
+])
+def test_verified_municipality_and_continuous_residence(isolated_db, city, moved, code):
+    from demo.backend.api.officer import Entry, _eligibility
+    app = make_application(premium=0)
+    app.form1_json = {**app.form1_json, "address": "전북전주시 가상동 0"}
+
+    def update(d):
+        d.ocr_json = {**d.ocr_json, "fields": {**d.ocr_json["fields"], "현주소시도": "전북",
+                                               "현주소시군": city, "전입일": moved}}
+
+    alter_document(app, DocType.RESIDENT_ABSTRACT, update)
+    review = _run_review(app)
+    entry = Entry(app, review)
+    assert {r["code"] for r in review.review_payload_json["reasons"]} == ({code} if code else set())
+    assert review.final_status == ("NEEDS_REVIEW" if code else "PASS")
+    assert entry.rankable is (not code)
+    assert entry.region == ("" if code == "REGION_UNCONFIRMED" else "전주시")
+    assert _eligibility(entry, {})[0]["ok"] is (None if code else True)
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_unassigned_qualification_cannot_create_or_hide_household_overlap(isolated_db, shared):
+    def members(name):
+        return json.dumps([{"성명": name, "생년월일": "1999-01-01"}])
+
+    def update(d):
+        d.ocr_json = {**d.ocr_json, "fields": {**d.ocr_json["fields"], "가구원목록": members("가상하나")}}
+
+    previous = make_application(premium=0)
+    alter_document(previous, DocType.NHIS_QUALIFICATION, update)
+    store_submitted(previous, _run_review(previous), "FAKE-PREVIOUS")
+    app = make_application(premium=0)
+    with models.get_session() as session:
+        original = session.exec(select(models.Document).where(
+            models.Document.application_id == app.id, models.Document.slot_key == "nhis_qualification")).one()
+        # Retain the older record as an unassigned page and insert the assigned form second.
+        current = models.Document(**original.model_dump(exclude={"id"}))
+        original.slot_key = models.UNASSIGNED_SLOT
+        original.ocr_json = {**original.ocr_json, "fields": {**original.ocr_json["fields"],
+            "가구원목록": members("가상다른" if shared else "가상하나")}}
+        current.ocr_json = {**current.ocr_json, "fields": {**current.ocr_json["fields"],
+            "가구원목록": members("가상하나" if shared else "가상다른")}}
+        session.add(original)
+        session.flush()
+        session.add(current)
+        session.commit()
+    review = _run_review(app)
+    _link_overlapping_households(app, review)
+    codes = {row["code"] for row in review.review_payload_json["reasons"]}
+    assert ("HEALTH_INSURANCE_HOUSEHOLD_OVERLAP" in codes) is shared
+    assert review.final_status == ("NEEDS_REVIEW" if shared else "PASS")
+
+
+@pytest.mark.parametrize("addr,expected", [
+    ("전북, 전주시 가상동 1", "전주시"),
+    ("전북특별자치도전주시가상동 1", "전주시"),
+    ("전북특별자치도전주시민로 1", ""),
+    ("전북전주시민로 1", ""),
+])
+def test_municipality_needs_an_address_boundary(addr, expected):
+    from demo.backend.rules.facts import extract_region
+    assert extract_region(addr, PROGRAMS[DOUBLE_SAVINGS].target_regions) == expected
+
+
+def test_only_complete_provisional_score_can_be_confirmed(isolated_db):
+    from demo.backend.api.officer import Entry, DECISION_APPROVE
+    app = make_application(premium=0)
+    for start, rankable in [("2025-09-01", True), ("2026-03-04", False)]:
+        app.form1_json = {**app.form1_json, "employedAt": start}
+        review = _run_review(app)
+        entry = Entry(app, review)
+        assert not entry.rankable
+        review.officer_decision = DECISION_APPROVE
+        assert entry.rankable is rankable
+
+
+@pytest.mark.parametrize("confidence", [1.0001, 1.5, 95])
+def test_out_of_range_ocr_never_establishes_income(isolated_db, confidence):
+    app = make_application(premium=500000)
+
+    def corrupt(d):
+        d.ocr_json = {**d.ocr_json, "confidence": confidence}
+
+    alter_document(app, DocType.NHIS_PAYMENT, corrupt)
+    review = _run_review(app)
+    assert review.score_json["income_status"] == "UNDETERMINED"
+    assert review.final_status == "NEEDS_REVIEW"

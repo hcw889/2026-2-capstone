@@ -84,7 +84,7 @@ def _date_confident(row, key):
     value=row[key]
     try:
         return (not isinstance(value,bool) and math.isfinite(float(value)) and
-                float(value)>=engine_config.OCR_CONFIDENCE_THRESHOLD)
+                engine_config.OCR_CONFIDENCE_THRESHOLD <= float(value) <= 1)
     except (TypeError,ValueError):
         return False
 
@@ -127,7 +127,7 @@ def _trust_issue(doc, fields, identity: Identity | None, end: date) -> str | Non
     try:
         confidence = doc.get("confidence")
         trusted_confidence = (not isinstance(confidence, bool) and math.isfinite(float(confidence)) and
-                              float(confidence) >= engine_config.OCR_CONFIDENCE_THRESHOLD)
+                              engine_config.OCR_CONFIDENCE_THRESHOLD <= float(confidence) <= 1)
     except (TypeError, ValueError):
         trusted_confidence = False
     if "image_quality" in doc:

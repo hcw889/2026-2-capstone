@@ -12,7 +12,7 @@ from typing import Any
 
 from .engine_adapter import engine_config
 from .ocr import read_document
-from .models import Document
+from .models import Document, UNASSIGNED_SLOT
 from .ocr.base import BBox, OcrResult
 from .rules.doc_check import CheckFinding, CheckResult, check_document, finalize_image_quality
 from .rules.doc_types import DocType
@@ -180,7 +180,7 @@ def assess_nhis_identity(
                              raw.get("fallback_reason"), d.file_format)
 
     nhis_types = {str(DocType.NHIS_PAYMENT), str(DocType.NHIS_QUALIFICATION)}
-    rows = [d for d in all_rows if d.doc_type in nhis_types]
+    rows = [d for d in all_rows if d.slot_key != UNASSIGNED_SLOT and d.doc_type in nhis_types]
     assessments: list[tuple[Document, CheckResult]] = []
     # Paired subscriber identity must not be established by an unverified
     # extraction from another document. Keep each stored raw result untouched.

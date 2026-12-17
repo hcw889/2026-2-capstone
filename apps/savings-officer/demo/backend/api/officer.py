@@ -219,7 +219,11 @@ class Entry:
         self.region = extract_region(
             str(form1.get("address") or ""), program.target_regions
         )
-        self.town = extract_town(str(form1.get("address") or ""), self.region)
+        # Leave disputed applications visible in the province queue. Do not
+        # allocate them to a municipality on the applicant's assertion alone.
+        if review and (review.score_json or {}).get("region_pending") and self.decision != DECISION_APPROVE:
+            self.region = ""
+        self.town = extract_town(str(form1.get("address") or ""), self.region) if self.region else ""
 
     @property
     def ai_status(self) -> str | None:
@@ -230,10 +234,21 @@ class Entry:
         return self.review.total_score if self.review else None
 
     @property
+    def rankable(self) -> bool:
+        if self.review is None:
+            return False
+        score = self.review.score_json or {}
+        # A human can confirm a complete provisional score. An unscored period
+        # still needs a fresh assessment before it can enter the cutoff.
+        return not score.get("ranking_pending") or (
+            self.decision == DECISION_APPROVE and not score.get("incomplete")
+        )
+
+    @property
     def tiebreak(self) -> list[float]:
         # 심사 결과가 없거나 점수제가 아닌 사업(선착순)이면 맨 뒤로 보낸다.
         # 점수순 목록에서 점수 없는 건이 앞줄을 차지하면 커트라인이 뒤틀린다.
-        if self.review is None:
+        if not self.rankable:
             return [999.0]
         return list(self.review.tiebreak_json or []) or [999.0]
 
@@ -388,7 +403,7 @@ def _quota_rows(
             continue
         mine = [e for e in entries if e.region == region]
         ranked = sorted(
-            [e for e in mine if e.review is not None], key=lambda e: e.tiebreak
+            [e for e in mine if e.rankable], key=lambda e: e.tiebreak
         )
         limit_120 = math.ceil(limit * 1.2)
         rows.append(
@@ -492,6 +507,7 @@ def _row(
         "ai_status": entry.ai_status,
         "ai_status_label": AI_STATUS_LABELS.get(entry.ai_status or "", "미심사"),
         "total_score": entry.total_score,
+        "ranking_pending": bool(entry.review and not entry.rankable),
         "max_total": (
             (entry.review.score_json or {}).get("max_total") if entry.review else None
         ),
@@ -537,7 +553,7 @@ def _rank_by_region(entries: list[Entry]) -> dict[int, int]:
     ranks: dict[int, int] = {}
     for region in {e.region for e in entries}:
         ranked = sorted(
-            [e for e in entries if e.region == region and e.review is not None],
+            [e for e in entries if e.region == region and e.rankable],
             key=lambda e: e.tiebreak,
         )
         for i, entry in enumerate(ranked, start=1):
@@ -770,6 +786,8 @@ def _eligibility(entry: Entry, items: dict[str, dict[str, Any]], documents=None)
     if "NOT_TARGET_REGION" in codes:
         residence = False
         residence_basis = "저장된 심사에서 전북 거주 요건을 충족하지 못했습니다."
+    elif "RESIDENCE_PERIOD_UNCONFIRMED" in codes:
+        residence_basis = "공고일 기준 전북 연속 거주 시작일을 확인해 주세요."
     elif entry.region and "REGION_UNCONFIRMED" not in codes:
         residence = True
         residence_basis = f"주소지 {entry.region} · {items.get('residence', {}).get('basis', '')}".strip(" ·")
@@ -971,7 +989,7 @@ def _incoming_household_warnings(app: Application) -> list[dict[str, Any]]:
             from .common import document_fact
             from ..rules.ocr_trust import unverified_document
             qualifiers = [document_fact(d) for d in list_documents(source.id)
-                          if d.doc_type == "건강보험자격확인서"]
+                          if d.slot_key != UNASSIGNED_SLOT and d.doc_type == "건강보험자격확인서"]
             if not qualifiers or any(unverified_document(d) for d in qualifiers):
                 warnings.append({
                     "code": "HISTORICAL_HOUSEHOLD_SOURCE_REVIEW", "severity": "NEEDS_REVIEW",
@@ -1019,6 +1037,8 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
 
     score = mask_data(review.score_json or {}) if review else {}
     score = project_score_uncertainty(score, documents)
+    if score.get("ranking_pending"):
+        score["ranking_pending"] = not entry.rankable
     items = {i["key"]: i for i in score.get("items", [])}
 
     # 심사표 항목 → 좌측에서 열어야 할 서류. 클릭 한 번에 원본으로 가기 위한 연결이다.
@@ -1040,7 +1060,7 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
         from ..rules.household import household_source_warning, missing_household_source
         source_warning = household_source_warning()
         if missing_household_source([{"doc_type": d["detected_doc_type"], "fallback_reason": d["ocr_fallback_reason"]}
-                                     for d in documents]) and not any(
+                                     for d in documents if d.get("slot_key") != UNASSIGNED_SLOT]) and not any(
                 row.get("code") == source_warning["code"] for row in current_reasons):
             current_reasons.append(source_warning)
     evidence_review = any(row.get("unverified_ocr_source") for row in eligibility + current_reasons)
