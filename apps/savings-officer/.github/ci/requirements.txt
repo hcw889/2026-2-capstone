@@ -1,4 +1,6 @@
 -r ../../demo/backend/requirements.txt
+# 2.3부터 가상 스캔 PDF의 이미지 리소스 이름이 바뀐다. 기존 검사와 호환되는 버전을 사용한다.
+PyMuPDF==2.2
 pytest==9.2.0
 numpy==2.5.4
 # 11-28: OCR 입력 PNG 인코더(OpenCV 경로)를 CI에서도 돌린다 (engine_v2/requirements.txt와 같은 패키지).
