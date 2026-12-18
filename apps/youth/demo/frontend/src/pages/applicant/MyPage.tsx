@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { cancelApplication, fetchStatus, submitSupplement, type ApplicationStatus, type SupplementInfo } from '../../api.ts'
 import { formatJobInput } from '../../forms/job-input.ts'
+import DocumentPagesDialog from '../../components/DocumentPagesDialog.tsx'
 import ConfirmDialog from '../../components/ConfirmDialog.tsx'
 import DownloadLink from '../../components/DownloadLink.tsx'
 import FileLink from '../../components/ApplicantFileLink.tsx'
@@ -285,6 +286,15 @@ function SupplementPanel({ request, applicationId, refresh }: {
   request: SupplementInfo; applicationId: number; refresh: () => void
 }) {
   const [files, setFiles] = useState<Record<string, File>>({})
+  const [pages, setPages] = useState<{ key: string; label: string; files: File[] } | null>(null)
+  const choose = (key: string, file?: File) => {
+    const next = { ...files }
+    if (file) next[key] = file
+    else delete next[key]
+    setFiles(next)
+    setError('')
+    setPages(null)
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const submitted = request.state === 'submitted'
@@ -338,19 +348,30 @@ function SupplementPanel({ request, applicationId, refresh }: {
         <div key={slot_key} className="mypage__target">
           <strong>{label}</strong>
           {reason && <p>{reason}</p>}
-          {open && <input type="file" accept=".pdf,.png,.jpg,.jpeg" aria-label={`${label} 보완 파일`} disabled={busy}
-            onChange={event => {
-              const file = event.currentTarget.files?.[0]
-              const next = { ...files }
-              if (file) next[slot_key] = file
-              else delete next[slot_key]
-              setFiles(next)
-              setError('')
-            }} />}
+          {open && <>
+            <input id={`supplement-${slot_key}`} type="file" className="sr-only" multiple accept=".pdf,.png,.jpg,.jpeg" aria-label={`${label} 보완 파일`} disabled={busy}
+              onChange={event => {
+                const picked = Array.from(event.currentTarget.files ?? [])
+                event.currentTarget.value = ''
+                if (picked.length > 1) setPages({ key: slot_key, label, files: picked })
+                else if (picked.length) choose(slot_key, picked[0])
+              }} />
+            {files[slot_key] && <p>{files[slot_key].name} <button type="button" className="btn btn--small"
+              disabled={busy} onClick={() => choose(slot_key)}>선택 취소</button></p>}
+            <div className="mypage__file-actions">
+              <label className="btn btn--small" htmlFor={`supplement-${slot_key}`}>{files[slot_key] ? '다른 파일 선택' : '파일 선택'}</label>
+              <button type="button" className="btn btn--small" disabled={busy}
+                onClick={() => setPages({ key: slot_key, label, files: files[slot_key] ? [files[slot_key]] : [] })}>
+                {files[slot_key] ? '쪽 추가하기' : '여러 장 올리기'}
+              </button>
+            </div>
+          </>}
         </div>
       ))}
+      {open && pages && <DocumentPagesDialog label={pages.label} initial={pages.files} maxBytes={20 * 1024 * 1024}
+        confirmLabel="선택 완료" onClose={() => setPages(null)} onReady={file => choose(pages.key, file)} />}
       {open && <>
-        <small>PDF·JPG·PNG 파일을 서류당 1개씩 올릴 수 있습니다. 파일당 20MB, 전체 50MB까지 가능합니다.</small>
+        <small>PDF·JPG·PNG 여러 장을 선택할 수 있습니다. 서류당 20MB, 전체 50MB까지 가능합니다.</small>
         <button type="button" className="btn btn--primary" disabled={!ready || busy} onClick={() => void send()}>
           {busy ? '제출 중…' : '보완 제출'}
         </button>

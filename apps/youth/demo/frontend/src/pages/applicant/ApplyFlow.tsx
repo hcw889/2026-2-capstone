@@ -610,8 +610,21 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
               {submitted.submitted_at && <div><dt>접수 일시</dt><dd>{formatDateTime(submitted.submitted_at)}</dd></div>}
               <div><dt>사업명</dt><dd>{program.name}</dd></div>
               {submitted.position != null && <div><dt>접수 순번</dt><dd>{submitted.position}번</dd></div>}
-              {submitted.amount != null && <div><dt>지급 예정액</dt><dd>{submitted.amount.toLocaleString('ko-KR')}원</dd></div>}
             </dl>
+            {submitted.amount != null && (
+              <table className="receipt__items" aria-label="지원 항목별 지급 예정액">
+                <thead><tr><th scope="col">지원 항목</th><th scope="col">지급 예정액</th></tr></thead>
+                <tbody>
+                  {submitted.items.map(item => (
+                    <tr key={item.key}>
+                      <th scope="row">{item.label}</th>
+                      <td>{item.amount.toLocaleString('ko-KR')}원</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot><tr><th scope="row">합계</th><td>총 {submitted.amount.toLocaleString('ko-KR')}원</td></tr></tfoot>
+              </table>
+            )}
             <ApplicantFormsBulkMenu applicationId={appId} refreshKey={1} />
             <div className="flow__actions"><button type="button" className="btn" onClick={() => window.print()}><Icon name="printer" />접수증 인쇄하기</button><button type="button" className="btn btn--primary" onClick={openMyPage}>마이페이지 열기</button></div>
           </section>

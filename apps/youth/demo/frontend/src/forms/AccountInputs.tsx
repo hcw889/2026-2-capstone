@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchChecklist, uploadDocument, type Identity, type UploadedDocument } from '../api.ts'
+import DocumentPagesDialog from '../components/DocumentPagesDialog.tsx'
 import FilePreview from '../components/ApplicantFilePreview.tsx'
 import Icon from '../components/Icon.tsx'
 import MoreInfo from '../components/MoreInfo.tsx'
@@ -27,6 +28,7 @@ export default function AccountInputs({ applicationId, identity, value, onChange
   const [phase, setPhase] = useState<'saving' | 'sending' | 'reading' | null>(null)
   const [progress, setProgress] = useState<{sent: number; total: number} | null>(null)
   useBeforeUnload(busy || uncertain)
+  const [pages, setPages] = useState<File[] | null>(null)
   const [viewing, setViewing] = useState(false)
   const [error, setError] = useState('')
   const current = useRef(value)
@@ -109,11 +111,19 @@ export default function AccountInputs({ applicationId, identity, value, onChange
         <span className="pdf-forms__file-name"><Icon name={fileName ? 'checkCircle' : 'file'} size={22} />{fileName || '아직 올리지 않았습니다'}</span>
         <span className="pdf-forms__file-actions">
           {file && <button className="btn" type="button" onClick={() => setViewing(true)}>미리보기</button>}
-          {!readOnly && <input id="bankbook-file" type="file" className="sr-only" accept=".pdf,.jpg,.jpeg,.png" disabled={busy || uncertain} aria-labelledby="bankbook-label" aria-describedby="bankbook-hint" onChange={(event) => { const picked = event.target.files?.[0]; event.target.value = ''; void pickFile(picked) }} />}
+          {!readOnly && <input id="bankbook-file" type="file" multiple className="sr-only" accept=".pdf,.jpg,.jpeg,.png" disabled={busy || uncertain} aria-labelledby="bankbook-label" aria-describedby="bankbook-hint" onChange={(event) => {
+            const picked = Array.from(event.target.files ?? [])
+            event.target.value = ''
+            if (picked.length > 1) setPages(picked)
+            else void pickFile(picked[0])
+          }} />}
           {!readOnly && <label className="btn" htmlFor="bankbook-file">{busy ? <><Spinner /> 올리는 중…</> : <><Icon name="upload" />{fileName ? '다른 파일 선택' : '파일 선택'}</>}</label>}
+          {!readOnly && <button type="button" className="btn" disabled={busy || uncertain} onClick={() => setPages([])}>여러 장 올리기</button>}
         </span>
       </div>
-      <p className="field__hint" id="bankbook-hint">PDF·JPG·PNG, 20MB 이하</p>
+      <p className="field__hint" id="bankbook-hint">PDF·JPG·PNG 여러 장 선택 가능, 서류당 20MB 이하</p>
+      {pages && !readOnly && <DocumentPagesDialog label="통장 사본" initial={pages} maxBytes={20 * 1024 * 1024}
+        onClose={() => setPages(null)} onReady={next => { setPages(null); void pickFile(next) }} />}
       <MoreInfo summary="통장 사본 안내 보기">
         <ul>
           <li>예금주와 계좌번호가 보이는 본인 명의 통장 사본을 올려 주세요.</li>

@@ -144,3 +144,6 @@
 .dupload__form-page { display: block; width: 100%; }
 .dupload__skeleton-list { display: grid; gap: var(--sp-5); }
 @media (max-width: 600px) { .dslot { padding: var(--sp-4); } .dslot__head { flex-direction: column; gap: var(--sp-2); } .dzone__button { width: 100%; } }
+
+.dslot__pages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-15); color: var(--color-text-subtle); }
+.dslot__pages .btn { margin-left: auto; }
