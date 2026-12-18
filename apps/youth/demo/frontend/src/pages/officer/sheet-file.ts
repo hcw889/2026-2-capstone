@@ -6,7 +6,7 @@ export function canSaveSheet(role: string): boolean {
   return role === 'city' || role === 'province'
 }
 
-type SheetList = Pick<OfficerList, 'page' | 'page_size' | 'total'> & {
+type SheetList = Pick<OfficerList, 'page' | 'page_size' | 'total' | 'job_sheet_version'> & {
   role: Pick<OfficerList['role'], 'key'>
   scope: Pick<OfficerList['scope'], 'region' | 'town'>
   filters: Pick<OfficerList['filters'], 'applied'>
@@ -14,9 +14,10 @@ type SheetList = Pick<OfficerList, 'page' | 'page_size' | 'total'> & {
 }
 
 /** 서버가 실제로 적용한 목록 조건과 현재 쪽의 버전만 보낸다. */
-export function sheetRequest(list: SheetList) {
+export function sheetRequest(list: SheetList, allStatuses = false) {
   const { program, status, ai_status, submitted_from, submitted_to, sort, queue, q } = list.filters.applied
   return {
+    ...(allStatuses ? { all_statuses: true, job_sheet_version: list.job_sheet_version } : {}),
     role: list.role.key, region: list.scope.region, town: list.scope.town,
     program, status, ai_status, submitted_from, submitted_to, sort, queue, q,
     page: list.page, page_size: list.page_size, total: list.total,

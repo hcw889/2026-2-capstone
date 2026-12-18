@@ -658,7 +658,7 @@ OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST = {
     "frontend/src/pages/officer/DocumentViewer.tsx": "담당자 원본 뷰어의 '내려받기' 링크 — 같은 inline 주소, 새 서버 경로 없음",
 }
 
-# 신청 목록의 정해진 열만 내려받는다. 원본 파일과 신청서 입력값은 제외한다.
+# 신청 목록의 정해진 열만 내려받는다. 취업패키지 네 탭은 예금주·은행·계좌번호를 포함하고 원본 파일은 제외한다.
 OFFICER_SHEET_ALLOWLIST = {
     "backend/api/officer_export.py": "시군·도 담당자 신청 목록 xlsx 응답",
     "frontend/src/pages/officer/SheetExportButton.tsx": "신청 목록 엑셀 저장 버튼",

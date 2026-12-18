@@ -92,26 +92,30 @@ def _width(values: Sequence[Any]) -> float:
     return float(min(60, max(8, longest + 2)))
 
 
-def build_xlsx(sheet_name: str, header: Sequence[str], rows: Sequence[Sequence[Any]]) -> bytes:
+def build_xlsx(sheet_name: str, header: Sequence[str], rows: Sequence[Sequence[Any]], *,
+               auto_filter: bool = False) -> bytes:
     """머리글 한 줄과 데이터 줄로 xlsx 바이트를 만든다. 시트 이름은 엑셀 규칙대로 31자 안으로 줄인다."""
     name = re.sub(r"[\[\]:*?/\\]", " ", sheet_name).strip()[:31] or "Sheet1"
     width = len(header)
     for row in rows:
         if len(row) != width:
             raise ValueError("every row must have as many cells as the header")
+    # 필터 화살표가 짧은 열의 머리글을 가리지 않도록 여백을 둔다.
+    headings = [title + "   " for title in header] if auto_filter else header
     columns = "".join(
-        f'<col min="{i + 1}" max="{i + 1}" width="{_width([header[i], *(row[i] for row in rows)])}" customWidth="1"/>'
+        f'<col min="{i + 1}" max="{i + 1}" width="{_width([headings[i], *(row[i] for row in rows)])}" customWidth="1"/>'
         for i in range(width)
     )
     lines = ['<row r="1">' + "".join(_cell(f"{column_letter(i)}1", title, 1) for i, title in enumerate(header)) + "</row>"]
     for number, row in enumerate(rows, start=2):
         lines.append(f'<row r="{number}">' + "".join(_cell(f"{column_letter(i)}{number}", v) for i, v in enumerate(row)) + "</row>")
+    filter_xml = f'<autoFilter ref="A1:{column_letter(width - 1)}{len(rows) + 1}"/>' if auto_filter and width else ""
     sheet = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
         '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
         '</sheetView></sheetViews>'
-        f'<cols>{columns}</cols><sheetData>{"".join(lines)}</sheetData></worksheet>'
+        f'<cols>{columns}</cols><sheetData>{"".join(lines)}</sheetData>{filter_xml}</worksheet>'
     ) if width else (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>'

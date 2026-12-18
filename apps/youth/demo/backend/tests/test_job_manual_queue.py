@@ -15,7 +15,8 @@ def test_job_queue_and_message_round_trip(client):
     seeded(client, 3, decision="approve", status=models.STATUS_DECIDED)
     with models.get_session() as db:
         app = db.get(models.Application, aid)
-        app.form1_json = {**app.form1_json, "birth": {"y": "2000", "m": "1", "d": "2"}}
+        app.form1_json = {**app.form1_json, "birth": {"y": "2000", "m": "1", "d": "2"},
+                          "accountHolder": "합성예금주", "bankName": "최초은행", "accountNo": "000-12"}
         db.add(app)
         db.add(models.SubsidyItem(application_id=aid, item_type="photo", count_index=1,
                                   receipt_amount=18000, granted_amount=18000))
@@ -53,7 +54,8 @@ def test_job_queue_and_message_round_trip(client):
     data = {"requested_at": first["requested_at"]}
     for bad in ({"name": "다른사람"}, {"job.photo.cost": "-2"}, {"job.photo.paymentDate": "2026.02.31"}, {}):
         assert client.post(applicant + "/supplement", data={**data, "changes": json.dumps(bad)}).status_code == 400
-    data["changes"] = json.dumps({"job.photo.cost": "12,000원", "address": "전주시 가상동 1"})
+    data["changes"] = json.dumps({"job.photo.cost": "12,000원", "address": "전주시 가상동 1",
+                                  "bankName": "가상은행", "accountNo": "0012-003-04"})
     submit = client.post(applicant + "/supplement", data=data)
     assert submit.status_code == 200, submit.text
     assert client.post(applicant + "/supplement", data=data).status_code == 409
@@ -64,8 +66,10 @@ def test_job_queue_and_message_round_trip(client):
     updated = detail()
     assert updated["submitted_at"] == original["submitted_at"]
     assert updated["subsidy"]["total_granted"] == 12000
-    assert len(updated["supplement"]["changes"]) == 2
+    assert len(updated["supplement"]["changes"]) == 4
     assert next(f["value"] for f in updated["job_fields"] if f["key"] == "address") == "전주시 가상동 1"
+    cells, _ = sheet_cells(client.post(PATH, json=listing(client, queue="applied")).content)
+    assert cells[1][5:9] == ["합성예금주", "가상은행", "0012-003-04", "12000"]
     second = request()
     assert client.post(applicant + "/supplement", data=data).status_code == 409
     files = {"files": ("fake.pdf", pdf(), "application/pdf")}
@@ -77,15 +81,17 @@ def test_job_queue_and_message_round_trip(client):
     result = detail()["supplement"]
     assert len(result["targets"]) == 1
     assert client.get(result["targets"][0]["file_url"]).content == files["files"][1]
-    assert len(result["history"][0]["changes"]) == 2
+    assert len(result["history"][0]["changes"]) == 4
     assert queue("supplement")["total"] == 0
     response = client.post(PATH, json=listing(client, queue="applied"))
     assert response.status_code == 200, response.text
     cells, raw = sheet_cells(response.content)
-    assert cells[1][-3] == "면접사진비 1회차"
+    assert cells[1][4:9] == ["면접사진비 1회차", "합성예금주", "가상은행", "0012-003-04", "12000"]
+    assert "최초은행" not in raw and "000-12" not in raw
     assert "AI 판정" not in raw and cells[1][-2:] == ["신청", "보완 제출"]
     with models.get_session() as db:
-        assert db.get(models.Application, aid).form1_json["address"].endswith("0")
+        original_form = db.get(models.Application, aid).form1_json
+        assert original_form["address"].endswith("0") and original_form["accountNo"] == "000-12"
         assert len(db.exec(select(models.Application)).all()) == 3
 
 

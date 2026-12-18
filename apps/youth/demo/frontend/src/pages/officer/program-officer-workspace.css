@@ -234,4 +234,14 @@
 
 .program-officer-workspace .officer__sheet { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-left: auto; }
 .program-officer-workspace .officer__sheet .btn { white-space: nowrap; }
+.program-officer-workspace .officer__sheet .modal__body { word-break: keep-all; }
+.program-officer-workspace .officer__sheet .btn.btn--excel:not(:disabled) {
+  color: #fff;
+  background: #217346;
+  border-color: #217346;
+}
+.program-officer-workspace .officer__sheet .btn--excel:hover:not(:disabled) {
+  background: #185c37;
+  border-color: #185c37;
+}
 .program-officer-workspace .officer__criteria-tab + .officer__sheet { margin-left: 0; }
