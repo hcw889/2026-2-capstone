@@ -12,10 +12,10 @@ import { selectOfficerDocument } from './list-model.ts'
 import { useReviewDraft } from './useReviewDraft.ts'
 import { reviewSaveError } from './review-save.ts'
 import ReviewSaveStatus from './ReviewSaveStatus.tsx'
-import { ocrFieldCaution, ocrSourceNote, sourceReviewStatus } from './ocr-field-caution.ts'
+import { readingNotes, sourceReviewStatus } from './ocr-field-caution.ts'
 import './ocr-field-caution.css'
 import { tiebreakParts } from './tiebreak.ts'
-import { primaryReason, reasonView, type ReasonLike } from './reason-view.ts'
+import { groupedReasons, primaryReason, reasonView, type ReasonLike } from './reason-view.ts'
 import { readingSourceLine } from './reading-source.ts'
 import { SupplementRequestForm, SupplementStatus } from './SupplementRequest.tsx'
 
@@ -98,7 +98,8 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
     leftRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     selectOriginal(doc.document_id, doc.slot_key)
   }
-  const fieldCaution = activeDoc ? ocrFieldCaution(activeDoc.ocr_fallback_reason, activeDoc.ocr_confidence) : null
+  const notes = activeDoc ? readingNotes(activeDoc) : null
+  const fieldCaution = notes?.caution
   const readingLine = activeDoc ? readingSourceLine(activeDoc) : null
   const tiebreak = detail?.score_sheet.items?.length ? tiebreakParts(detail.score_sheet) : null
   // 담당자가 먼저 볼 사유와 그 서류. 사유 순서·우선순위는 백엔드(review_reasons)가 정한다.
@@ -174,7 +175,21 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
             </div>}
             <details className="verdict__reasons" open={detail.ai.reasons.length > 0}>
               <summary>신청 전체 사유 {detail.ai.reasons.length}건</summary>
-              {detail.ai.reasons.length ? <ul className="reasons">{detail.ai.reasons.map((reason, index) => {
+              {detail.ai.reasons.length ? <ul className="reasons">{groupedReasons(detail.ai.reasons).map((group, index) => {
+                if (group.length > 1) return <li key={index}>
+                  <strong className="reasons__title">건강보험 열람용 서류 {group.length}건</strong>{' '}
+                  각 서류의 발급일과 제출용 원본을 확인해 주세요.
+                  <div>{group.map(item => {
+                    const doc = detail.documents.find(d => d.document_id === item.document_id)
+                    return doc ? <button type="button" key={item.document_id} className="btn btn--sm reasons__open"
+                      onClick={() => jumpToOriginal(doc, null, doc.label)}>{item.doc_type} 원본 보기</button>
+                      : <span key={item.document_id}>{item.doc_type} </span>
+                  })}</div>
+                  <details className="reasons__audit"><summary>서류별 사유와 감사 기록</summary>
+                    {group.map(item => <div key={item.document_id}><ReasonItem reason={item} docType={item.doc_type} /></div>)}
+                  </details>
+                </li>
+                const [reason] = group
                 const doc = reason.document_id != null ? detail.documents.find((item) => item.document_id === reason.document_id) : undefined
                 return <li key={index}><ReasonItem reason={reason} docType={reason.doc_type}
                   onOpen={doc ? () => jumpToOriginal(doc, null, doc.label) : undefined} /></li>
@@ -210,8 +225,8 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
                 {finding.link && /^https?:\/\//.test(finding.link) && <a href={finding.link} target="_blank" rel="noreferrer">기존 안내 보기</a>}
               </li>)}</ul> : <p className="muted">이 서류에 저장된 확인 사유가 없습니다.</p>}
               {activeDoc.payment_retry_note && <p className="ocr-note" role="note">{activeDoc.payment_retry_note}</p>}
-              {activeDoc.ocr_quality_note && <p className="ocr-note">{activeDoc.ocr_quality_note}</p>}
-              {activeDoc.ocr_fallback_reason && <p className="ocr-note">{ocrSourceNote(activeDoc.ocr_fallback_reason) ?? activeDoc.ocr_fallback_reason}</p>}
+              {notes?.quality && <p className="ocr-note">{notes.quality}</p>}
+              {notes?.source && <p className="ocr-note">{notes.source}</p>}
               {fieldCaution && <p className="ocr-field-caution" role="note" data-ocr-field-caution>{fieldCaution}</p>}
               {Object.entries(activeDoc.extracted).some(([key, value]) => formatField(key, value).kind !== 'hidden' && editableField(key, value))
                 && <p className="field-fix__note">값이 원본과 다르면 '수정'을 눌러 고칠 수 있습니다. 고친 값은 역할·시각과 함께 기록으로 남고, 원래 판독값과 자동 판정·점수는 바뀌지 않습니다.</p>}

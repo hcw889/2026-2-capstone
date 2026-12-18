@@ -1,3 +1,26 @@
+import type { OfficerDocument } from '../../api.ts'
+
+type Reading = Pick<OfficerDocument, 'findings' | 'finding_views' | 'ocr_quality_note' |
+  'ocr_fallback_reason' | 'ocr_confidence' | 'payment_retry_note' | 'detected_doc_type' | 'extracted'>
+
+const viewingNotice = '열람용 문서입니다(VIEWING_COPY). 발급일과 원본 여부를 담당자가 확인합니다.'
+const verifiedTable = '열람용 납부확인서의 월별 금액과 합계는 두 번의 화면 판독과 글자층에서 일치합니다. 직장·지역 가입 구분과 제출용 원본을 확인해 주세요.'
+
+/** 열람용 사유가 이미 표시된 경우에만 같은 메모를 덜어낸다. 원래 판정과 필드 경고는 유지한다. */
+export function readingNotes(doc: Reading) {
+  const findings = doc.finding_views ?? doc.findings
+  const viewing = findings.some(f => f.code === 'VIEW_ONLY_DOCUMENT' && f.severity === 'NEEDS_REVIEW')
+  const reason = doc.ocr_fallback_reason
+  const quality = viewing ? doc.ocr_quality_note?.split(' / ').filter(part => part !== viewingNotice).join(' / ') : doc.ocr_quality_note
+  let caution = ocrFieldCaution(reason, doc.ocr_confidence)
+  if (viewing && reason === 'PDF_TEXT_UNVERIFIED' && doc.detected_doc_type === '건강보험료납부확인서'
+      && doc.payment_retry_note === verifiedTable && doc.extracted.판독검증실패 === 'insurance_type_found'
+      && !doc.extracted.가입구분 && !findings.some(f => f.severity === 'FAIL')) {
+    caution = '금액 대조는 끝났지만 서류 전체 검증은 보류됐습니다. 추출값은 미확인 보조값입니다. 제출용 원본에서 가입 구분과 명의, 발급일을 확인해 주세요.'
+  }
+  return { quality, caution, source: reason && reason !== 'PDF_TEXT_UNVERIFIED' ? ocrSourceNote(reason) ?? reason : null }
+}
+
 /** Stored OCR evidence is a suggestion for original-document review. */
 export function ocrFieldCaution(reason: string | null | undefined, confidence?: number | null): string | null {
   if (/(?:^|[\s/])PDF_TEXT_UNVERIFIED(?::|$)/.test(reason ?? '')) {

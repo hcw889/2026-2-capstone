@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { generalReasons } from '../src/pages/officer/list-model.ts'
-import { primaryReason, reasonView } from '../src/pages/officer/reason-view.ts'
+import { groupedReasons, primaryReason, reasonView } from '../src/pages/officer/reason-view.ts'
 
 const ENGINE_LOW = "'주민등록초본'의 일부 항목이 자동으로 판독되지 않았습니다. 담당자가 직접 확인할 예정입니다."
 
@@ -50,4 +50,19 @@ test('list row does not repeat a reason its shown document already stores, but k
   const engineOnly = { code: 'LOW_OCR_CONFIDENCE', message: '합성', doc_type: '통장사본', document_id: 7 }
   const shown = [{ document_id: 7, findings: [{ code: 'ADDRESS_HISTORY_INCOMPLETE' }] }]
   assert.deepEqual(generalReasons([scan, income, hiddenDoc, engineOnly], shown), [income, hiddenDoc, engineOnly])
+})
+
+test('group only viewing marks for NHIS originals and keep every independent finding and audit entry', () => {
+  const marks = ['건강보험료납부확인서', '건강보험자격확인서', '건강보험자격득실확인서'].map((doc_type, i) => ({
+    doc_type, document_id: i + 1, code: 'VIEW_ONLY_DOCUMENT', severity: 'NEEDS_REVIEW', stored_message: String(i),
+  }))
+  const independent = { ...marks[0], code: 'PDF_TEXT_UNVERIFIED' }
+  const fail = { ...marks[0], severity: 'FAIL' }
+  const unknown = { ...marks[1], document_id: null }
+  const other = { ...marks[2], doc_type: '주민등록초본' }
+  const rows = [independent, marks[0], marks[1], fail, unknown, other, marks[2]]
+  const groups = groupedReasons(rows)
+  assert.deepEqual(groups, [[independent], marks, [fail], [unknown], [other]])
+  assert.equal(groups.flat().length, rows.length)
+  assert.deepEqual(groupedReasons([marks[0]]), [[marks[0]]])
 })

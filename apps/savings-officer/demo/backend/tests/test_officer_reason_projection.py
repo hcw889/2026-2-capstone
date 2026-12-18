@@ -277,3 +277,40 @@ def test_officer_api_summary_matches_document_reason(client, monkeypatch):  # no
 
 
 SCAN_COMPLETENESS_DOC_MESSAGE = SCAN_DOC["findings"][0]["message"]
+
+
+def test_viewing_copies_keep_all_review_reasons_and_specific_checks():
+    payment, qualification, history = "건강보험료납부확인서", "건강보험자격확인서", "건강보험자격득실확인서"
+    viewing = finding("VIEW_ONLY_DOCUMENT")
+    docs = [
+        doc(payment, findings=[viewing, finding("NHIS_SUBSCRIBER_UNVERIFIED"), finding("PDF_TEXT_UNVERIFIED")],
+            extracted={"열람용표시": "있음", "판독검증실패": "insurance_type_found"}),
+        doc(qualification, findings=[viewing, finding("REQUIRED_FIELD_UNREADABLE")], document_id=2,
+            extracted={"열람용표시": "있음", "판독검증실패": "nhis_single_page"}),
+        doc(history, findings=[viewing], document_id=3, extracted={"열람용표시": "있음"}),
+    ]
+    before = deepcopy(docs)
+    reasons = project_reasons([low(kind) for kind in (payment, qualification, history)], docs)
+    assert docs == before and len(reasons) == 6
+    assert all(item["severity"] == "NEEDS_REVIEW" for item in reasons)
+    assert [item["document_id"] for item in reasons if item["title"] == "열람용 문서"] == [1, 2, 3]
+    assert reasons[0]["title"] == "전체 쪽수 확인 필요"
+    assert reasons[1]["title"] == "가입 구분·명의 확인 필요"
+    assert reasons[1]["stored_message"] == viewing["message"]
+    docs[0]["extracted"]["가입구분"] = "직장"
+    assert project_reasons([low(payment)], docs)[0]["title"] == "건강보험 가입자 정보 판독 보류"
+
+
+@pytest.mark.parametrize("fields,title", [
+    (["개업일"], "개업일 확인 필요"),
+    (["개업일", "생년월일"], "대표자 생년월일·개업일 확인 필요"),
+    (["개업일", "발급일"], "필수 항목 판독 안 됨"),
+])
+def test_business_date_guidance_requires_exact_failures(fields, title):
+    failures = [f"business_{key}_read" for key in fields] + [f"{key}_required" for key in fields]
+    original = doc("사업자등록증명", findings=[finding("REQUIRED_FIELD_UNREADABLE")],
+                   extracted={"판독검증실패": ", ".join(failures)})
+    [reason] = project_reasons([low("사업자등록증명")], [original])
+    assert reason["title"] == title
+    if "개업일" in title:
+        assert "사업자등록일" in reason["explanation"] and "개업일" in reason["explanation"]
