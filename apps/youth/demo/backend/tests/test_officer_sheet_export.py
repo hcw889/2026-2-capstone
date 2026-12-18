@@ -164,7 +164,7 @@ def test_job_tabs_and_all_statuses_export_one_row_per_number(client):
     applied = job_application(client, 1)
     selected = job_application(client, 2, decision="approve", status=models.STATUS_DECIDED)
     supplement = job_application(client, 3)
-    rejected = job_application(client, 4, decision="reject", status=models.STATUS_DECIDED, holder="=1+1")
+    rejected = job_application(client, 4, decision="reject", status=models.STATUS_DECIDED, name="=1+1")
     cancelled = job_application(client, 5)
     assert cancel(client, cancelled).status_code == 200
     job_application(client, 6, status=models.STATUS_DRAFT)
@@ -175,7 +175,7 @@ def test_job_tabs_and_all_statuses_export_one_row_per_number(client):
     request = client.post(f"/api/officer/applications/{supplement}/supplement-request",
                           json={"message": "예금주 확인", "expected_revision": 1})
     assert request.status_code == 200
-    header = ["신청번호", "시군", "읍면동", "접수일시", "구분", "지급처", "은행", "계좌번호", "지급액", "처리 상태", "보완 상태"]
+    header = ["신청번호", "시군", "읍면동", "접수일시", "구분", "신청인", "은행", "계좌번호", "지급액", "처리 상태", "보완 상태"]
     expected = []
     for number, (key, label, amount) in enumerate([
         ("applied", "신청", "165000"), ("selected", "선정", "32000"),
@@ -187,6 +187,7 @@ def test_job_tabs_and_all_statuses_export_one_row_per_number(client):
         rows, raw = sheet_cells(response.content)
         assert len(rows) == 2 and rows[0] == header
         assert rows[1][0] == f"FAKE-CANCEL-{number:03}"
+        assert rows[1][5] == ("=1+1" if key == "rejected" else "가상신청")
         assert rows[1][6:] == ["합성은행", f"00{number}-012-03", amount, label,
                                "보완 요청 중" if key == "supplement" else None]
         assert '<autoFilter ref="A1:K2"' in raw
@@ -197,14 +198,14 @@ def test_job_tabs_and_all_statuses_export_one_row_per_number(client):
     rows, raw = sheet_cells(response.content)
     assert rows == [header, *expected]
     assert rows[1][4] == "면접비 1회차, 면접비 2회차, 면접정장비 1회차, 면접사진비 1회차"
-    assert rows[1][5] == rows[2][5] == "가상예금주" and rows[1][0] != rows[2][0]
+    assert rows[1][5] == rows[2][5] == "가상신청" and rows[1][0] != rows[2][0]
     assert rows[4][5] == "=1+1"
     xml = ElementTree.fromstring(raw)
     assert xml.find("m:autoFilter", NS).get("ref") == "A1:K5"
     assert xml.find(".//m:c[@r='H2']", NS).get("t") == "inlineStr"
     assert xml.find(".//m:c[@r='I2']/m:v", NS).text == "165000"
     assert xml.find(".//m:f", NS) is None
-    assert all(text not in raw for text in ("가상신청", "private@example", "synthetic-original", "가상 메모", "예금주 확인"))
+    assert all(text not in raw for text in ("가상예금주", "private@example", "synthetic-original", "가상 메모", "예금주 확인"))
 
 
 def test_job_all_statuses_scope_empty_tab_and_stale_list(client):

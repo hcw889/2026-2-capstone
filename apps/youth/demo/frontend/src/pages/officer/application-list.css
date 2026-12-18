@@ -109,6 +109,83 @@
   font: inherit;
 }
 
+.alist__scope--job label {
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-color-text-secondary);
+  white-space: nowrap;
+}
+.alist__scope--job label select {
+  min-width: 128px;
+  padding: 0 12px;
+  font-weight: 600;
+  color: var(--ui-color-text);
+  cursor: pointer;
+}
+.alist__scope--job select:enabled:hover { border-color: var(--ui-color-primary); }
+.alist__scope--job select:disabled {
+  background: var(--ui-color-head);
+  color: var(--ui-color-text-muted);
+  cursor: default;
+}
+
+/* 네이티브 키보드·터치 조작을 유지하고 지원하는 브라우저에서만 펼침 목록을 꾸민다. */
+@supports (appearance: base-select) {
+  .alist__scope--job select,
+  .alist__scope--job select::picker(select) { appearance: base-select; }
+  .alist__scope--job select { align-items: center; justify-content: space-between; gap: 12px; }
+  .alist__scope--job select::picker-icon {
+    content: "";
+    width: 7px;
+    height: 7px;
+    flex: none;
+    margin: 0 3px 4px auto;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .alist__scope--job select:open::picker-icon { transform: translateY(4px) rotate(225deg); }
+  .alist__scope--job select:open {
+    border-color: var(--ui-color-primary);
+    box-shadow: 0 0 0 3px #153f8314;
+  }
+  .alist__scope--job select::picker(select) {
+    margin-block: 5px;
+    padding: 5px;
+    max-height: min(332px, 45dvh);
+    overflow-y: auto;
+    border: 1px solid var(--ui-color-border);
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 8px 24px #12274724;
+  }
+  .alist__scope--job option {
+    min-height: 40px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .alist__scope--job option::checkmark { order: 1; margin-left: auto; }
+  .alist__scope--job option:hover { background: var(--ui-color-head); }
+  .alist__scope--job option:checked {
+    background: #e3f3ff;
+    color: #075985;
+    font-weight: 700;
+  }
+  .alist__scope--job option:focus-visible { outline: 2px solid var(--ui-color-primary); outline-offset: -2px; }
+}
+@media (max-width: 600px) {
+  .alist__scope--job { width: 100%; gap: 8px; }
+  .alist__scope--job label {
+    display: grid;
+    grid-template-columns: 3.5em minmax(0, 1fr);
+    flex: 1 1 180px;
+  }
+  .alist__scope--job label select { min-width: 0; width: 100%; height: 44px; }
+}
+
 /* ---- 검색 줄 / 일괄 처리 ---- */
 
 .alist__bar {
@@ -346,6 +423,21 @@ th.alist__check label {
   font-weight: 700;
   line-height: 20px;
   white-space: nowrap;
+}
+
+.alist__chip--applied {
+  background: #d9f2ff;
+  color: #075985;
+}
+
+.alist__chip--supplement {
+  background: #fff3b0;
+  color: #714d00;
+}
+
+.alist__chip--rejected {
+  background: #ffe4e4;
+  color: #b91c1c;
 }
 
 .alist__chip--pass,

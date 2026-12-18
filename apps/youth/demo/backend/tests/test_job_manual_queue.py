@@ -69,7 +69,7 @@ def test_job_queue_and_message_round_trip(client):
     assert len(updated["supplement"]["changes"]) == 4
     assert next(f["value"] for f in updated["job_fields"] if f["key"] == "address") == "전주시 가상동 1"
     cells, _ = sheet_cells(client.post(PATH, json=listing(client, queue="applied")).content)
-    assert cells[1][5:9] == ["합성예금주", "가상은행", "0012-003-04", "12000"]
+    assert cells[1][5:9] == ["가상신청", "가상은행", "0012-003-04", "12000"]
     second = request()
     assert client.post(applicant + "/supplement", data=data).status_code == 409
     files = {"files": ("fake.pdf", pdf(), "application/pdf")}
@@ -86,7 +86,7 @@ def test_job_queue_and_message_round_trip(client):
     response = client.post(PATH, json=listing(client, queue="applied"))
     assert response.status_code == 200, response.text
     cells, raw = sheet_cells(response.content)
-    assert cells[1][4:9] == ["면접사진비 1회차", "합성예금주", "가상은행", "0012-003-04", "12000"]
+    assert cells[1][4:9] == ["면접사진비 1회차", "가상신청", "가상은행", "0012-003-04", "12000"]
     assert "최초은행" not in raw and "000-12" not in raw
     assert "AI 판정" not in raw and cells[1][-2:] == ["신청", "보완 제출"]
     with models.get_session() as db:

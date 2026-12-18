@@ -54,7 +54,7 @@ const needsCheck = (row: OfficerRow) => queueOf(row) === 'needs_check'
 /** 처리상태 표기. 판단한 건은 담당자 판단을, 아닌 건은 자동 판정을 보여준다. */
 function StatusChip({ row }: { row: OfficerRow }) {
   if (row.job_queue) {
-    const tone = row.job_queue === 'selected' ? 'approve' : row.job_queue === 'supplement' ? 'hold' : 'none'
+    const tone = { applied: 'applied', selected: 'approve', supplement: 'supplement', rejected: 'rejected' }[row.job_queue]
     return <>
       <span className={`alist__chip alist__chip--${tone}`}>{JOB_LABEL[row.job_queue]}</span>
       {row.job_queue === 'applied' && row.supplement_state === 'submitted' && <small>보완 제출</small>}
@@ -274,7 +274,7 @@ export default function ApplicationList({
 
         {/* 관할 선택. 역할이 관할을 요구할 때만 있다. 건수와 표가 모두 이 범위를 따른다. */}
         {(list.scope.region_locked || list.scope.town_locked) && (
-          <div className="alist__scope">
+          <div className={job ? 'alist__scope alist__scope--job' : 'alist__scope'}>
             {list.scope.region_locked && (
               <label>
                 시군
@@ -293,6 +293,7 @@ export default function ApplicationList({
                 읍·면·동
                 <select
                   value={list.scope.town}
+                  disabled={job && !list.scope.towns.length}
                   onChange={(event) => change({ town: event.target.value, page: 1 })}
                 >
                   {list.scope.towns.length === 0 && <option value="">(접수 없음)</option>}
@@ -379,7 +380,10 @@ export default function ApplicationList({
         aria-labelledby={`${uid}-tab-${tab}`}
         onKeyDown={onTableKey}
       >
-        {shownTabOf(list) === 'rejected' ? <RejectionTable rows={list.rows} tableClassName="alist__table" onOpen={(id) => openApplication(id)} /> : <table className="alist__table">
+        {shownTabOf(list) === 'rejected' ? <RejectionTable
+          rows={list.rows} tableClassName="alist__table" onOpen={(id) => openApplication(id)}
+          renderStatus={job ? (row) => <StatusChip row={row} /> : undefined}
+        /> : <table className="alist__table">
           <colgroup>
             {/* 일괄 처리가 없는 역할도 열을 비워 둔다. 역할을 바꿔도 열 위치가 그대로다. */}
             <col className="alist__col-check" />
