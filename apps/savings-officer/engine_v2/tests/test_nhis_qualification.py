@@ -78,6 +78,24 @@ def test_incomplete_notification_cannot_produce_authoritative_household_count(ki
         assert "발급일" not in result.fields
 
 
+@pytest.mark.parametrize("header,footer,complete", [
+    ("1 / 1", "1 / 2", False), ("1 / 1", "2／2쪽", False), ("", "1/1", False),
+    ("", "", False), ("1 / 1", "2026/03/01", True), ("1 / 1", "1/1", True),
+])
+def test_viewing_notice_does_not_prove_page_count(header, footer, complete):
+    cells = [cell for cell in qualification_cells() if cell[2] != "1 / 1"]
+    if header:
+        cells.append((5, 4, header))
+    if footer:
+        cells.append((50, 96, footer))
+    cells.append((10, 91, "이 증명서는 열람용이며 법적 효력이 없습니다."))
+    result = qualification.extract([coordinate_page(cells)])
+    assert result.structure_complete is complete
+    assert ("가구원수" in result.fields) is complete
+    assert ("가구원목록" in result.fields) is complete
+    assert [v.name for v in result.validations if not v.passed] == ([] if complete else ["nhis_single_page"])
+
+
 def test_physical_multiple_pages_never_become_a_single_supported_notification():
     page, words = coordinate_page(qualification_cells())
     result = qualification.extract([(page, words), (replace(page, page=1), words)])

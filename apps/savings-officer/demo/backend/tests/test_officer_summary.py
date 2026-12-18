@@ -389,3 +389,22 @@ def test_unverified_month_is_different_from_missing_month(severity):
     title = "고지 월 누락" if severity == "FAIL" else "고지 기간 확인 필요"
     assert summary.readable_reason(item)["title"] == title
     assert annotate_findings([summary.readable_reason(item)], {})[0]["title"] == title
+
+
+def test_specific_check_labels_are_scoped_to_each_document_and_never_use_raw_labels():
+    code = "REQUIRED_FIELD_UNREADABLE"
+    label = summary.code_label(code)
+    payload = {"evidence_codes": [{"code": code, "label": label}]}
+    docs = [{"slot_key": slot, "findings": [{"code": code, "severity": severity, "title": "비공개"}],
+             "extracted": {"판독검증실패": failed}} for slot, severity, failed in [
+        ("qualification", "NEEDS_REVIEW", "nhis_single_page"),
+        ("business", "NEEDS_REVIEW", "business_생년월일_read, 생년월일_required"),
+        ("fail", "FAIL", "nhis_single_page"),
+    ]]
+    points = [{"slot_key": slot, "title": label, "codes": [code]} for slot in
+              ("qualification", "business", "fail", None)]
+    result = summary._decorate({"check_points": points}, payload, {"documents": docs})
+    expected = ["전체 쪽수 확인 필요", "대표자 생년월일 확인 필요", label, label]
+    assert [p["title"] for p in result["check_points"]] == expected
+    assert [p["evidence"][0]["label"] for p in result["check_points"]] == expected
+    assert "비공개" not in str(result)

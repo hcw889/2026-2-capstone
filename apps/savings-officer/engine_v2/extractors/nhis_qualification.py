@@ -245,6 +245,16 @@ def extract(pages: list[tuple[PageImage, OcrResult]], today: date | None = None)
     recognized = gov or (is_notification(text) and "통보번호" in flat and "가입자" in flat and
                          "자격확인내역" in flat and "문서확인번호" not in flat)
     single = _government_single_page(pages, lines) if gov else forms.single_page(pages)
+    # A standalone footer such as 1/2 contradicts a 1/1 heading. A footer
+    # alone cannot establish completeness or replace a missing heading.
+    if single and not gov:
+        for row in lines:
+            if row[0].cy < 90:
+                continue
+            marker = re.fullmatch(r"(\d+)[/／](\d+)(?:쪽)?", squash(line_text(row)))
+            if marker and marker.groups() != ("1", "1"):
+                single = False
+                break
     checks = [common.Validation("document_type", detected == DocType.NHIS_QUALIFICATION),
               common.Validation("form_recognized", recognized),
               common.Validation("nhis_single_page", single)]

@@ -49,3 +49,20 @@ export function reasonView(item: ReasonLike): ReasonView {
 export function primaryReason<T extends ReasonLike>(reasons: readonly T[]): T | null {
   return reasons.find((reason) => reason.priority === 1) ?? reasons[0] ?? null
 }
+
+/** 건강보험 열람용 안내만 묶고 원본 링크·감사 사유는 서류별로 보존한다. */
+export function groupedReasons<T extends ReasonLike & { doc_type: string | null }>(reasons: readonly T[]) {
+  const types = new Set(['건강보험료납부확인서', '건강보험자격확인서', '건강보험자격득실확인서'])
+  const viewing: T[] = []
+  const rows: T[][] = []
+  for (const reason of reasons) {
+    if (reason.code === 'VIEW_ONLY_DOCUMENT' && reason.severity === 'NEEDS_REVIEW'
+        && reason.document_id != null && types.has(reason.doc_type ?? '')) {
+      if (!viewing.length) rows.push(viewing)
+      viewing.push(reason)
+    } else {
+      rows.push([reason])
+    }
+  }
+  return rows
+}

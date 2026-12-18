@@ -83,6 +83,8 @@ _CODE_CATEGORY: dict[str, str] = {
 
 #: 사유 코드 → 담당자 화면 제목. 없는 코드는 저장된 제목이나 문장 첫머리를 쓴다.
 TITLES: dict[str, str] = {
+    "VIEW_ONLY_DOCUMENT": "열람용 문서",
+    "HOUSEHOLD_SOURCE_UNVERIFIED": "가구원 중복 대조 보류",
     "PDF_TEXT_UNVERIFIED": "PDF 표시 내용과 판독값 원본 대조 필요",
     "LOW_OCR_CONFIDENCE": "OCR 판독 신뢰도 부족",
     "NHIS_SUBSCRIBER_CONFLICT": "건강보험 서류 간 가입자 정보 불일치",
@@ -147,14 +149,28 @@ def describe(code: str, extracted: Mapping[str, Any] | None = None) -> dict[str,
     out: dict[str, Any] = {"category": category, "category_label": CATEGORIES[category][0]}
     if code in TITLES:
         out["title"] = TITLES[code]
+    if code == "VIEW_ONLY_DOCUMENT":
+        out["explanation"] = "발급일과 제출용 원본을 확인해 주세요."
     if code == "REQUIRED_FIELD_UNREADABLE" and extracted:
         failed = str(extracted.get("판독검증실패", ""))
         if "household_acquisition_dates_valid" in failed.split(", "):
             out["title"] = "가구원 자격취득일 대조 필요"
         elif failed == "nhis_single_page":
             out["title"] = "전체 쪽수 확인 필요"
-        elif set(failed.split(", ")) == {"business_생년월일_read", "생년월일_required"}:
-            out["title"] = "대표자 생년월일 확인 필요"
+            if extracted.get("열람용표시") == "있음" and "자격확인요청일" in extracted:
+                out["explanation"] = ("쪽수 표기로 전체 서류인지 확인할 수 없어 가구원 수 확정을 보류했습니다. "
+                                      "제출용 자격확인서의 전체 쪽수와 가구원 목록을 확인해 주세요.")
+        else:
+            birth = {"business_생년월일_read", "생년월일_required"}
+            opening = {"business_개업일_read", "개업일_required"}
+            checks = set(failed.split(", "))
+            if checks == birth:
+                out["title"] = "대표자 생년월일 확인 필요"
+            elif checks in (opening, birth | opening):
+                out["title"] = "개업일 확인 필요" if checks == opening else "대표자 생년월일·개업일 확인 필요"
+                out["explanation"] = "사업자등록일과 개업일은 다를 수 있습니다. 원본의 개업일 칸을 확인해 주세요."
+                if checks == birth | opening:
+                    out["details"] = ["대표자의 생년월일도 별도로 확인해 주세요."]
     if code == "RESIDENT_ABSTRACT_MANUAL_REVIEW":
         out["explanation"] = ("스캔 초본의 판독값과 원본 화면을 자동으로 대조하지 못했습니다. "
                               "아래 항목을 원본에서 확인해 주세요."
@@ -176,6 +192,10 @@ def describe(code: str, extracted: Mapping[str, Any] | None = None) -> dict[str,
     if code == "NHIS_SUBSCRIBER_UNVERIFIED":
         out["explanation"] = ("판독 근거가 부족해 가입자 정보를 자동 대조하지 못했습니다. "
                               "원본의 성명·생년월일을 확인하세요.")
+        if (extracted and extracted.get("열람용표시") == "있음"
+                and extracted.get("판독검증실패") == "insurance_type_found" and not extracted.get("가입구분")):
+            out.update(title="가입 구분·명의 확인 필요", category="identity", category_label=CATEGORIES["identity"][0],
+                       explanation="직장·지역 가입 구분을 확인하지 못했습니다. 제출용 원본과 자격확인서에서 가입 구분과 가입자 성명·생년월일을 대조해 주세요.")
     if code == "NHIS_SUBSCRIBER_IDENTITY_REVIEW":
         # 명의 판독 실패만으로 생년월일·피부양자 관계 확인을 마친 것처럼 안내하지 않는다.
         # 추출 지원 여부나 신원 판정을 바꾸지 않는 담당자용 원본 대조 업무다.

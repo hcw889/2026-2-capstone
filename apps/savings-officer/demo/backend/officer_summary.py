@@ -35,6 +35,7 @@ from engine_v2.pipeline.privacy import mask_rrn
 from .llm_client import TextProvider, configured_provider
 from .models import ReviewSummary, get_session
 from .officer_household import OVERLAP, RECHECK, UNKNOWN, summary_reasons
+from .review_reasons import describe
 
 #: 프롬프트·투영 규칙이 바뀌면 올린다. 해시에 들어가 기존 캐시가 다시 생성된다.
 SUMMARY_VERSION = 7
@@ -489,6 +490,8 @@ CODE_LABELS: dict[str, str] = {
     "IDENTITY_UNCERTAIN": "서류 명의 판독 불확실",
     "MISSING_REQUIRED_FIELD": "필수 항목 누락",
     "REQUIRED_FIELD_UNREADABLE": "필수 항목 판독 안 됨",
+    "VIEW_ONLY_DOCUMENT": "열람용 문서",
+    "HOUSEHOLD_SOURCE_UNVERIFIED": "가구원 중복 대조 보류",
     "RESIDENT_APPLICANT_UNREADABLE": "초본 신청인 판독 안 됨",
     "MISSING_ADDRESS_HISTORY": "주소 변동 이력 누락",
     "MISSING_ADDRESS_DATES": "주소 변동 날짜 누락",
@@ -812,6 +815,13 @@ def _decorate(summary: Mapping[str, Any], payload: Mapping[str, Any], detail: Ma
     for point in summary.get("check_points") or []:
         codes = [c for c in point.get("codes") or [] if c in evidence]
         doc = docs.get(point.get("slot_key")) or {}
+        # 동일 코드를 여러 서류가 공유한다. 현재 서류에 저장된 사유에만 세부 제목을 적용한다.
+        local_labels = labels.copy()
+        for finding in doc.get("findings") or []:
+            code = finding.get("code")
+            if (code in codes and code in ("REQUIRED_FIELD_UNREADABLE", "NHIS_SUBSCRIBER_UNVERIFIED")
+                    and finding.get("severity") == "NEEDS_REVIEW"):
+                local_labels[code] = describe(code, doc.get("extracted"))["title"]
         boxes = doc.get("bboxes") or {}
         field = None
         for code in codes:
@@ -819,11 +829,14 @@ def _decorate(summary: Mapping[str, Any], payload: Mapping[str, Any], detail: Ma
             field = next((name for name in candidates if name and name in boxes), None)
             if field:
                 break
+        title = _humanize(point.get("title", ""), local_labels)
+        if len(codes) == 1 and title == labels[codes[0]]:
+            title = local_labels[codes[0]]
         points.append({
             **point,
-            "title": _humanize(point.get("title", ""), labels),
-            "detail": _humanize(point.get("detail", ""), labels),
-            "evidence": [{"code": c, "label": evidence[c].get("label") or code_label(c),
+            "title": title,
+            "detail": _humanize(point.get("detail", ""), local_labels),
+            "evidence": [{"code": c, "label": local_labels[c],
                           "kind": evidence[c].get("kind", "rule"),
                           "kind_label": KIND_LABELS.get(evidence[c].get("kind", "rule"), "근거")} for c in codes],
             "field": field,
