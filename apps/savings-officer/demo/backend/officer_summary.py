@@ -214,6 +214,8 @@ def _document_facts(fields: Mapping[str, Any], names: set[str], birth: str | Non
 
 def _projected_title(item: Mapping[str, Any]) -> str | None:
     """review_reasons가 붙인 제목. 문구표(CODE_LABELS)에 있는 코드는 기존 문구를 그대로 쓴다."""
+    if item.get("code") == "MISSING_BILLING_MONTHS" and item.get("severity") == "NEEDS_REVIEW":
+        return "고지 기간 확인 필요"
     title = item.get("title")
     return title if isinstance(title, str) and title and item.get("code") not in CODE_LABELS else None
 
@@ -237,6 +239,9 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
     uncertain_eligibility = {row.get("key") for row in eligibility_rows if row.get("unverified_ocr_source")}
     score = project_score_uncertainty(detail.get("score_sheet") or {}, detail.get("documents") or [])
     items = score.get("items") or []
+    income_pending = score.get("income_status") == "UNDETERMINED" or (
+        not score.get("income_status") and any(r.get("code") == "INCOME_UNDETERMINED"
+                                               for r in ai["reasons"]))
     unverified_score_keys = {item.get("key") for item in items if item.get("unverified_ocr_source")}
     if score.get("income_unverified"):
         unverified_score_keys.add("income")
@@ -312,6 +317,12 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
                                 "basis": basis, "unverified_ocr_source": True,
                                 "evidence_code": "HISTORICAL_INCOME_SOURCE_REVIEW"})
             continue
+        if row.get("key") == "income" and income_pending:
+            code = "INCOME_UNDETERMINED"
+            add_evidence(code, row.get("basis"), label=code_label(code))
+            eligibility.append({"key": "income", "label": row.get("label"), "ok": None,
+                                "basis": scrub.text(row.get("basis")), "evidence_code": code})
+            continue
         if row.get("key") == "residence" and row.get("ok") is None:
             code = "REGION_UNCONFIRMED"
             add_evidence(code, row.get("basis"), label=code_label(code))
@@ -351,6 +362,9 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
         # [-총점, 소득%, -거주일수, -근로일수, -출생순번]. 출생순번은 생년월일이라 보내지 않는다.
         tie = {"income_percent": tiebreak[1], "residence_days": _neg(tiebreak[2]), "work_days": _neg(tiebreak[3])}
 
+    # 999 is a sorting sentinel, never a measured income percentage.
+    if income_pending or tie.get("income_percent") in (999, "999", "999.0"):
+        tie.pop("income_percent", None)
     for key, tie_key in (("residence", "residence_days"), ("work", "work_days"), ("income", "income_percent")):
         if key in unverified_score_keys:
             tie.pop(tie_key, None)
@@ -393,7 +407,7 @@ def summary_payload(detail: Mapping[str, Any], form1: Mapping[str, Any] | None =
         "exclusions": exclusions,
         "score_sheet": {
             "total": None if unverified_score_keys else score.get("total"), "max_total": score.get("max_total"),
-            "income_percent": None if "income" in unverified_score_keys else score.get("income_percent"),
+            "income_percent": None if income_pending or "income" in unverified_score_keys else score.get("income_percent"),
             "income_status": "UNDETERMINED" if "income" in unverified_score_keys else score.get("income_status"),
             **({"facts_status": "UNVERIFIED_OCR"} if unverified_score_keys else {}),
             "incomplete": bool(score.get("incomplete")) or bool(unverified_score_keys), "items": score_items, "tiebreak": tie,
@@ -560,7 +574,7 @@ def readable_reason(item: Mapping[str, Any]) -> dict[str, Any]:
     """
     out = dict(item)
     message = str(item.get("message") or "")
-    out["title"] = code_label(str(item.get("code") or ""), message)
+    out["title"] = _projected_title(item) or code_label(str(item.get("code") or ""), message)
     for key in ("message", "how_to_fix"):
         if isinstance(out.get(key), str):
             out[key] = _humanize(out[key], CODE_LABELS)
@@ -603,7 +617,8 @@ SYSTEM_PROMPT = """당신은 전북특별자치도 '전북청년 함께 두배�
 5. kind가 auto인 근거는 저장값끼리의 자동 대조일 뿐 규칙 엔진 판정이 아닙니다. 확인이 필요하다고만 쓰고 부적합이라고 단정하지 마세요.
 6. slot_key에는 documents에 있는 slot_key 또는 null만 쓰세요.
 7. 가구원 정보가 겹치면 본인 중복 신청 가능성과 다른 신청자의 가구원 겹침을 근거에 따라 구분하세요. 중복 신청이나 가족관계를 확정하지 마세요.
-8. 아주 짧게 쓰세요. headline은 40자 이내 명사형 한 줄(예: "초본 판독 불확실·전입일 불일치로 확인필요"), title은 15자 이내 명사형(예: "전입일 불일치"), detail은 50자 이내 한 문장으로 원본에서 무엇을 볼지, status_explanation은 90자 이내 한 문장, note는 40자 이내, score_note는 60자 이내입니다.
+8. 소득 판정 불가 또는 소득 미확인은 확인이 필요한 상태입니다. 소득 미충족이나 탈락으로 표현하지 마세요. 채점이 보류된 항목이 있으면 총점은 잠정 점수로만 안내하세요.
+9. 아주 짧게 쓰세요. headline은 40자 이내 명사형 한 줄(예: "초본 판독 불확실·전입일 불일치로 확인필요"), title은 15자 이내 명사형(예: "전입일 불일치"), detail은 50자 이내 한 문장으로 원본에서 무엇을 볼지, status_explanation은 90자 이내 한 문장, note는 40자 이내, score_note는 60자 이내입니다.
 
 출력은 아래 형식의 JSON 객체 하나입니다.
 {"headline": "한 줄 결론",
@@ -730,6 +745,8 @@ def rule_summary(payload: Mapping[str, Any]) -> dict[str, Any]:
                 add(doc.get("slot_key"), evidence.get(code, {}).get("label") or code_label(code),
                     finding.get("message") or "", [code])
     for row in unmet:
+        if row.get("evidence_code") and any(row["evidence_code"] in p["codes"] for p in points):
+            continue
         code = row.get("evidence_code") or f"ELIGIBILITY_{str(row.get('key')).upper()}"
         add(None, evidence.get(code, {}).get("label") or "자격요건 미충족", row.get("basis", ""), [code])
     # 자동 대조는 서류 하나에 명의·생년월일이 함께 나오면 한 항목으로 묶는다.
@@ -770,8 +787,13 @@ def rule_summary(payload: Mapping[str, Any]) -> dict[str, Any]:
     tie = score.get("tiebreak") or {}
     score_note = ""
     if total:
-        score_note = f"{total}" + (f" · 동점 시 소득 {tie.get('income_percent')}% → 거주 {tie.get('residence_days')}일"
-                                   f" → 근로 {tie.get('work_days')}일" if tie else "")
+        parts = [f"{label} {tie[key]}{unit}" for key, label, unit in (
+            ("income_percent", "소득", "%"), ("residence_days", "거주", "일"), ("work_days", "근로", "일"))
+            if tie.get(key) is not None]
+        if score.get("income_status") == "UNDETERMINED":
+            parts.insert(0, "소득 미확인")
+            total += " (잠정)"
+        score_note = total + (" · 동점 시 " + " → ".join(parts) if parts else "")
 
     return {"headline": _cut(headline, 60), "status_explanation": _cut(explanation, 160),
             "check_points": points[:MAX_CHECK_POINTS], "document_notes": notes, "score_note": _cut(score_note, 100)}

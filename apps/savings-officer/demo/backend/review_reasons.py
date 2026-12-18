@@ -228,6 +228,8 @@ def _graded(item: dict[str, Any]) -> dict[str, Any]:
     """확인필요(또는 등급 미상) "필수 정보" 사유는 "누락" 대신 "확인 필요"로 보인다."""
     if item.get("category") == "missing" and item.get("severity") != "FAIL":
         item["category_label"] = MISSING_REVIEW_LABEL
+        if item.get("code") == "MISSING_BILLING_MONTHS" and item.get("severity") == "NEEDS_REVIEW":
+            item["title"] = "고지 기간 확인 필요"
     return item
 
 
