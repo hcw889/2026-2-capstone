@@ -1178,6 +1178,10 @@ export const fetchPosting = (id: number) => json<PublicPostingDetail>(`/api/post
 export const fetchOfficerPostings = async (): Promise<OfficerPosting[]> =>
   (await json<{ items: OfficerPosting[] }>('/api/officer/postings', { cache: 'no-store' })).items
 
+export const fetchJobPosting = async (): Promise<OfficerPosting | null> =>
+  (await json<{ items: OfficerPosting[] }>('/api/officer/postings?job_package_only=true', { cache: 'no-store' }))
+    .items.find(item => item.builtin) ?? null
+
 export const fetchOfficerPosting = (id: number) =>
   json<OfficerPosting>(`/api/officer/postings/${id}`, { cache: 'no-store' })
 

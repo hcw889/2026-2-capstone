@@ -9,8 +9,7 @@ import { confirmOfficerLeave } from './review-navigation.ts'
  * 읍·면·동 → 시군 → 도·청년허브센터로 올라가는데, 같은 화면에서 보이는 범위와
  * 가능한 액션만 달라지는 것을 보여주면 충분하다. 로그인 후 업무 범위를 선택한다.
  *
- * 주소는 사업 작업 공간(`/officer/programs/<id>`)을 바닥으로 삼는다. 역할·심사 건·
- * 심사 기준 경로가 그 뒤에 붙는다 (`<바닥>/city/review/9`).
+ * 담당자 전용 주소에 역할과 심사 건 경로가 붙는다 (`/officer/city/review/9`).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -35,6 +34,7 @@ import RejectApplication from './RejectApplication.tsx'
 import ReviewDetail from './ReviewDetail.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import { currentParams, routeUrl } from '../../navigation-url.ts'
+import { OFFICER_HOME } from '../../officer-session.ts'
 import { YOUTH_PROGRAM } from '../../officer-scope.ts'
 import { JOB_TABS } from './list-tabs.ts'
 import './officer.css'
@@ -56,7 +56,6 @@ function savedQueue(params: URLSearchParams): OfficerQueue {
 function savedOfficerPage(basePath: string): {
   query: OfficerListQuery
   open: { id: number; slot: string | null; reject?: boolean } | null
-  showCriteria: boolean
 } | null {
   const params = currentParams()
   // 제거된 신청 화면·사업 경로만 목록으로 보낸다. 취업패키지 상세 ID는 그대로 복원한다.
@@ -65,10 +64,10 @@ function savedOfficerPage(basePath: string): {
     || (!window.location.pathname.startsWith('/officer') && params.get('mode') === 'applicant')) return null
   // 바닥 경로 뒤에 붙은 부분만 읽는다. 다른 사업의 주소면 아무것도 복원하지 않는다.
   const rest = window.location.pathname.startsWith(basePath) ? window.location.pathname.slice(basePath.length) : null
-  const detailRoute = rest === null ? null : /^(?:\/([^/]+))?(?:\/review\/([1-9]\d*)(\/reject)?)?\/?$/.exec(rest)
-  const criteriaRoute = rest === null ? null : /^\/criteria\/([^/]+)\/?$/.exec(rest)
+  const detailRoute = rest === null ? null : /^(?:\/(province|city|town))?(?:\/review\/([1-9]\d*)(\/reject)?)?\/?$/.exec(rest)
+  const oldCriteria = rest?.startsWith('/criteria/')
   const legacy = [...QUERY_KEYS.map((key) => `o_${key}`), 'o_status', 'o_ai_status', 'o_role', 'o_page', 'o_page_size', 'o_open', 'o_slot', 'o_criteria', 'o_criteria_program'].some((key) => params.has(key))
-  if (!detailRoute && !criteriaRoute && !legacy) return null
+  if (!detailRoute && !oldCriteria && !legacy) return null
   const query: OfficerListQuery = {
     ...DEFAULT_QUERY,
     role: detailRoute?.[1] || params.get('role') || params.get('o_role') || DEFAULT_QUERY.role,
@@ -89,12 +88,11 @@ function savedOfficerPage(basePath: string): {
   return {
     query,
     open: Number.isSafeInteger(openId) && openId > 0 ? { id: openId, slot: params.get('slot') ?? params.get('o_slot'), reject: !!detailRoute?.[3] } : null,
-    showCriteria: criteriaRoute?.[1] === YOUTH_PROGRAM || (params.get('o_criteria') === '1' && params.get('o_criteria_program') !== 'double_savings'),
   }
 }
 
-export default function OfficerConsole({ basePath }: { basePath: string }) {
-  const [initialPage] = useState(() => savedOfficerPage(basePath))
+export default function OfficerConsole({ initialBase }: { initialBase: string }) {
+  const [initialPage] = useState(() => savedOfficerPage(initialBase))
   const initialUrlWrite = useRef(true)
   const [roles, setRoles] = useState<OfficerRole[]>([])
   const [query, setQuery] = useState<OfficerListQuery>(initialPage?.query ?? DEFAULT_QUERY)
@@ -114,8 +112,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
   const [loadedQuery, setLoadedQuery] = useState<OfficerListQuery | null>(null)
   const [roleError, setRoleError] = useState(false)
   const [roleAttempt, setRoleAttempt] = useState(0)
-  const [showCriteria, setShowCriteria] = useState(initialPage?.showCriteria ?? false)
-  const showListSkeleton = useDelayedFlag(!list && !error && !showCriteria && open === null)
+  const showListSkeleton = useDelayedFlag(!list && !error && open === null)
 
   useEffect(() => {
     let current = true
@@ -153,7 +150,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
 
   // 보완 대기 중에는 재제출을 반영한다. 일괄 처리 중 선택한 행과 버전은 유지한다.
   useEffect(() => {
-    if (open || showCriteria || busy || selected.length) return
+    if (open || busy || selected.length) return
     let pending = false
     const refresh = async () => {
       if (pending || document.hidden) return
@@ -166,13 +163,12 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
       window.clearInterval(timer)
       window.removeEventListener('focus', refresh)
     }
-  }, [open, showCriteria, busy, selected.length, query.queue, reload])
+  }, [open, busy, selected.length, query.queue, reload])
 
   useEffect(() => {
-    const path = showCriteria
-      ? `${basePath}/criteria/${YOUTH_PROGRAM}`
-      : open ? `${basePath}/${encodeURIComponent(query.role)}/review/${open.id}${open.reject ? '/reject' : ''}`
-        : query.role === DEFAULT_QUERY.role ? basePath : `${basePath}/${encodeURIComponent(query.role)}`
+    const path = open
+      ? `${OFFICER_HOME}/${encodeURIComponent(query.role)}/review/${open.id}${open.reject ? '/reject' : ''}`
+      : query.role === DEFAULT_QUERY.role ? OFFICER_HOME : `${OFFICER_HOME}/${encodeURIComponent(query.role)}`
     const params: Record<string, string | null> = {
       queue: !query.queue || query.queue === DEFAULT_QUERY.queue ? null : query.queue,
       page: query.page === DEFAULT_QUERY.page ? null : String(query.page ?? 1),
@@ -184,7 +180,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
     for (const key of QUERY_KEYS) params[key] = query[key] ?? null
     routeUrl(path, params, initialUrlWrite.current)
     initialUrlWrite.current = false
-  }, [query, open, showCriteria, basePath])
+  }, [query, open])
 
   const patch = (next: Partial<OfficerListQuery>) => {
     setQuery((prev) => ({ ...prev, ...next, program: YOUTH_PROGRAM }))
@@ -196,7 +192,6 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
   const switchRole = (role: string) => {
     if (!confirmOfficerLeave()) return
     setOpen(null)
-    setShowCriteria(false)
     setList(null)
     setQuery({ ...DEFAULT_QUERY, role })
     setSelected([])
@@ -234,12 +229,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
         <h2 className="officer__title">청년 취업지원패키지 신청 목록</h2>
         {open === null && (
           <OfficerRoleBar roles={roles} current={query.role} active={activeRole} onChange={switchRole}>
-            {query.role === 'province' && (
-              <button type="button" className="officer__criteria-tab" onClick={() => { if (confirmOfficerLeave()) setShowCriteria((v) => !v) }}>
-                {showCriteria ? '신청 목록' : '심사 기준'}
-              </button>
-            )}
-            {list && !showCriteria && loadedQuery === query && (
+            {list && loadedQuery === query && (
               <SheetExportButton key={JSON.stringify(query)} list={list} disabled={busy || !!error} />
             )}
           </OfficerRoleBar>
@@ -253,10 +243,8 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
         {!list && <button type="button" className="alist__link" onClick={() => { setError(''); void reload() }}>다시 시도</button>}
       </p>}
 
-      {!open && !showCriteria && list?.first_come?.budget && <JobSupportSummary summary={list.first_come} />}
-      {showCriteria && query.role === 'province' ? (
-        <section className="panel"><h2 className="panel__title">심사 기준</h2><div className="panel__body"><p>취업지원패키지는 기존에 확정된 기준으로 운영합니다. 사업 설정에서 신청 기간과 안내문을 변경할 수 있습니다.</p></div></section>
-      ) : open?.reject ? (
+      {!open && list?.first_come?.budget && <JobSupportSummary summary={list.first_come} />}
+      {open?.reject ? (
         <RejectApplication manual
           key={`reject:${open.id}`}
           applicationId={open.id}

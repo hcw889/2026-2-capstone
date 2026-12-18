@@ -7,7 +7,6 @@ import GenericReviewDetail from './GenericReviewDetail.tsx'
 import RejectApplication from './RejectApplication.tsx'
 import { decideGeneric, fetchGenericReview } from '../../generic-officer-api.ts'
 import BuiltinProgramSettings from './BuiltinProgramSettings.tsx'
-import OfficerConsole from './OfficerConsole.tsx'
 import ProgramPreviewEditor from './ProgramPreviewEditor.tsx'
 import { OfficerDrawer } from './OfficerModern.tsx'
 import { officerLabel } from './officer-modern-model.ts'
@@ -16,7 +15,18 @@ import './program-modern-workspace.css'
 
 type Tab = 'applications' | 'settings' | 'info'
 const TABS = [['applications', '신청 목록'], ['settings', '사업 설정'], ['info', '사업 정보']] as const
-export default function ProgramOfficerWorkspace({ posting, onBack }: { posting: OfficerPosting; onBack: () => void }) {
+export function ProgramHeading({ posting }: { posting: OfficerPosting }) {
+  return <header className="officer__program">
+    <h1>{posting.title}</h1>
+    <span className={posting.builtin && posting.phase === 'open' ? 'om-chip om-chip--success' : 'om-chip'}>
+      {posting.builtin ? posting.phase_label : officerLabel(posting.status)}
+    </span>
+  </header>
+}
+
+export default function ProgramOfficerWorkspace({ posting, onBack, onApplications }: {
+  posting: OfficerPosting; onBack: () => void; onApplications: (posting: OfficerPosting) => void
+}) {
   const base = `/officer/programs/${posting.id}`
   const [savedInfo, setInfo] = useState<OfficerPosting | null>(null)
   const info = savedInfo ?? posting
@@ -27,7 +37,16 @@ export default function ProgramOfficerWorkspace({ posting, onBack }: { posting: 
   const tabs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
   const [infoError, setInfoError] = useState('')
   const refreshInfo = () => { setInfoError(''); void fetchOfficerPosting(posting.id).then(setInfo).catch(() => setInfoError('사업 정보를 새로 불러오지 못했습니다.')) }
-  const select = (next: Tab, verified = false) => { if (!verified && !confirmOfficerLeave()) return; setTab(next); setApplication(null); setRejecting(false); routeUrl(base, { tab: next }); window.scrollTo({ top: 0 }); if (next === 'info') refreshInfo() }
+  const select = (next: Tab, verified = false) => {
+    if (posting.builtin && next === 'applications') { onApplications(info); return }
+    if (!verified && !confirmOfficerLeave()) return
+    setTab(next)
+    setApplication(null)
+    setRejecting(false)
+    routeUrl(base, { tab: next })
+    window.scrollTo({ top: 0 })
+    if (next === 'info') refreshInfo()
+  }
   const review = (id: number, reject: boolean) => { if (!confirmOfficerLeave()) return; setApplication(id); setRejecting(reject); routeUrl(`${base}/applications/${id}${reject ? '/reject' : ''}`, {}); window.scrollTo({ top: 0 }) }
   const loadSummary = useCallback(() => application ? fetchGenericReview(posting.id, application) : Promise.reject(new Error('신청 건이 없습니다.')), [posting.id, application])
   // 사업 기준 중 충족이 아닌 것도 반려 사유 후보다. 서류 사유는 반려 페이지가 따로 읽는다.
@@ -43,12 +62,7 @@ export default function ProgramOfficerWorkspace({ posting, onBack }: { posting: 
   const infoCard = <section className="om-card om-workspace__info"><h2>사업 정보</h2>{infoError && <p className="om-notice" role="alert">{infoError} <button type="button" className="om-text" onClick={refreshInfo}>다시 시도</button></p>}<dl><dt>신청 기간</dt><dd>{info.apply_start} ~ {info.apply_end}</dd><dt>상태</dt><dd>{posting.builtin ? info.phase_label : officerLabel(info.status)}</dd><dt>신청 수</dt><dd>{info.application_count}건</dd><dt>{posting.builtin ? '검토 대기' : '확인 필요'}</dt><dd>{posting.builtin ? info.pending_count : info.needs_check_count}건</dd></dl></section>
   const heading = <div className="om om-workspace program-officer-workspace__top">
     <OfficerDrawer postingId={posting.id} current={tab} onList={onBack} onTab={select} />
-    <header className="officer__program">
-      <h1>{info.title}</h1>
-      <span className={posting.builtin && info.phase === 'open' ? 'om-chip om-chip--success' : 'om-chip'}>
-        {posting.builtin ? info.phase_label : officerLabel(info.status)}
-      </span>
-    </header>
+    <ProgramHeading posting={info} />
     {tab !== 'applications' && chipTabs}
   </div>
   const panelProps = tab === 'applications'
@@ -58,7 +72,6 @@ export default function ProgramOfficerWorkspace({ posting, onBack }: { posting: 
   if (posting.builtin) return <div className="program-officer-workspace">
     {heading}
     <div {...panelProps}>
-      {tab === 'applications' && <OfficerConsole basePath={base} />}
       {tab === 'settings' && <BuiltinProgramSettings posting={info} onSaved={setInfo} />}
       {tab === 'info' && <div className="om om-workspace">{infoCard}</div>}
     </div>

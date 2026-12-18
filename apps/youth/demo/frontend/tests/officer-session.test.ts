@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { officerReturnPath, officerLoginUrl } from '../src/officer-session.ts'
-import { fetchOfficerPosting, fetchOfficerPostings, fetchOfficerRoles, fetchOfficerList, fetchReasonExplanation, fetchReviewDetail, postDecision, postBulkDecision, postSupplementRequest } from '../src/api.ts'
+import { officerRoute, officerHome, officerReturnPath, officerLoginUrl } from '../src/officer-session.ts'
+import { fetchJobPosting, fetchOfficerPosting, fetchOfficerPostings, fetchOfficerRoles, fetchOfficerList, fetchReasonExplanation, fetchReviewDetail, postDecision, postBulkDecision, postSupplementRequest } from '../src/api.ts'
 
 test('session return paths remain on officer screens', () => {
   for (const path of ['https://example.test', '//example.test', '/apply', '/officer/login?returnTo=/officer']) assert.equal(officerReturnPath(path), '/officer')
@@ -41,4 +41,33 @@ test('legacy preview URLs always use the server and keep empty counts and lists 
     await assert.rejects(fetchOfficerRoles(), /offline/)
     await assert.rejects(fetchOfficerList({ role: 'province' }), /offline/)
   } finally { globalThis.window = originalWindow; globalThis.fetch = originalFetch }
+})
+
+test('담당자 홈과 예전 심사 링크는 취업패키지를 열고 사업 등록은 관리 화면에서 연다', () => {
+  for (const path of ['/officer', '/officer/', '/officer/city/review/9', '/officer/criteria/job_package']) {
+    assert.deepEqual(officerRoute(path), { screen: 'workspace', target: 'builtin' })
+    assert.equal(officerHome(path), '/officer')
+  }
+  assert.deepEqual(officerRoute('/officer/programs'), { screen: 'list' })
+  assert.deepEqual(officerRoute('/officer/programs/new'), { screen: 'new' })
+  assert.equal(officerHome('/officer/programs/new'), '/officer/programs')
+  assert.deepEqual(officerRoute('/officer/programs/5/city/review/9'), { screen: 'workspace', target: 5 })
+  assert.deepEqual(officerRoute('/officer/programs/8/applications/3'), { screen: 'workspace', target: 8 })
+})
+
+test('담당자 전용 화면은 취업패키지 공고만 조회하고 다른 사업으로 대체하지 않는다', async () => {
+  const originalFetch = globalThis.fetch
+  const job = { id: 8, builtin: true }
+  const other = { id: 1, builtin: false }
+  try {
+    globalThis.fetch = async (input) => {
+      assert.equal(String(input), '/api/officer/postings?job_package_only=true')
+      return Response.json({ items: [other, job] })
+    }
+    assert.deepEqual(await fetchJobPosting(), job)
+    globalThis.fetch = async () => Response.json({ items: [other] })
+    assert.equal(await fetchJobPosting(), null)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

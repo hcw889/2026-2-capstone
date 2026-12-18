@@ -390,11 +390,14 @@ class PostingPatch(BaseModel):
 
 
 @officer_router.get("")
-def list_officer_postings() -> dict[str, Any]:
-    """사업 전체. 작성 중인 사업이 맨 앞이고 나머지는 신청자 목록과 같은 순서다."""
+def list_officer_postings(job_package_only: bool = False) -> dict[str, Any]:
+    """담당자 전용 화면은 취업패키지만, 사업 관리 화면은 전체를 조회한다."""
     today = _today()
+    statement = select(ProgramPosting)
+    if job_package_only:
+        statement = statement.where(ProgramPosting.rule_code == JOB_PACKAGE)
     with get_session() as s:
-        rows = list(s.exec(select(ProgramPosting)).all())
+        rows = list(s.exec(statement).all())
     rows.sort(key=lambda p: _sort_key(p, today))
     counts = _counts(rows)
     return {"items": [_officer_dict(p, today, counts) for p in rows]}

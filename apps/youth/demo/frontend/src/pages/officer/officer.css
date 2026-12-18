@@ -663,7 +663,6 @@
   background: #fffbeb;
 }
 .review__criteria { font-size: 12px; color: #475569; }
-.officer__criteria-tab { margin: 10px 0; padding: 7px 12px; }
 
 .review__job-group + .review__job-group {
   margin-top: 16px;

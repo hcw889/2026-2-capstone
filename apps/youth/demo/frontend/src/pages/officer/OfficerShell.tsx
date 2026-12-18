@@ -20,6 +20,7 @@ import { isPlainClick } from '../../navigation-url.ts'
 import { OfficerNavigationContext } from './officer-navigation-context.ts'
 import { OfficerShellContext, type OfficerShellNav, type OfficerTab } from './officer-shell-context.ts'
 import { badgeLabel, newApplicationCounts, readSeenCounts, writeSeenCounts, type SeenCounts } from './officer-badges.ts'
+import { PROGRAMS_HOME } from '../../officer-session.ts'
 import { officerDestination } from './officer-modern-model.ts'
 import './officer-shell.css'
 
@@ -183,7 +184,7 @@ export default function OfficerShell({ headerHost, onList, onNew, onProgram, chi
       {narrow && open && <div className="osb__shade" onPointerDown={() => setOpen(false)} />}
       <aside ref={side} id={sideId} className="om osb__side" aria-label="담당자 메뉴" hidden={!open} onScroll={hideTip}>
         <nav className="osb__nav" aria-label="담당자 이동">
-          {link(<><span>사업 목록</span>{total > 0 && <span className="osb-badge" aria-label={`새 신청 ${total}건`}>{badgeLabel(total)}</span>}</>, officerDestination('/officer'), nav?.current === 'list', goList)}
+          {link(<><span>사업 목록</span>{total > 0 && <span className="osb-badge" aria-label={`새 신청 ${total}건`}>{badgeLabel(total)}</span>}</>, officerDestination(PROGRAMS_HOME), nav?.current === 'list', goList)}
           {link(<span>새 사업 올리기</span>, officerDestination('/officer/programs/new'), nav?.current === 'new', () => { onNew(); after() })}
         </nav>
         {postings.length > 0 && <nav className="osb__nav osb__programs" aria-label="사업 바로가기">
@@ -207,7 +208,7 @@ export default function OfficerShell({ headerHost, onList, onNew, onProgram, chi
           <button type="button" className="osb__logout" onClick={() => {
             if (!confirmOfficerLeave()) return
             void fetch('/api/officer/logout', { method: 'POST', credentials: 'same-origin' }).then((response) => {
-              if (response.ok) window.location.assign('/officer/login')
+              if (response.ok) window.location.replace(PROGRAMS_HOME)
             })
           }}>로그아웃</button>
         </div>

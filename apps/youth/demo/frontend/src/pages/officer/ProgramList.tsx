@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { deletePosting, fetchOfficerPostings, type OfficerPosting } from '../../api.ts'
-import { isPlainClick, routeHref, routeUrl } from '../../navigation-url.ts'
+import { isPlainClick, routeHref } from '../../navigation-url.ts'
 import { formatPeriod } from '../../posting-format.ts'
 import { OfficerConfirm, OfficerDrawer, OfficerMenu } from './OfficerModern.tsx'
 import { officerLabel } from './officer-modern-model.ts'
@@ -8,7 +8,7 @@ import './officer.css'
 import './program-list.css'
 import './officer-entry-modern.css'
 
-interface Props { onNew: () => void; onOpen: (posting: OfficerPosting) => void }
+interface Props { onNew: () => void; onOpen: (posting: OfficerPosting, tab?: 'settings' | 'info') => void }
 const count = (value: number) => `${value.toLocaleString('ko-KR')}건`
 // A published program also closes when the server's application period has ended.
 const displayStatus = (item: OfficerPosting) => item.phase === 'closed' ? 'closed' : item.status
@@ -28,7 +28,6 @@ export default function ProgramList({ onNew, onOpen }: Props) {
     return () => { active = false }
   }, [attempt])
   const retry = () => { setFailed(false); setItems(null); setAttempt((value) => value + 1) }
-  const openTab = (item: OfficerPosting, tab: 'settings' | 'info') => { onOpen(item); routeUrl(`/officer/programs/${item.id}`, { tab }) }
   const remove = async (item: OfficerPosting) => {
     setBusy(true); setNotice(null)
     try {
@@ -52,8 +51,8 @@ export default function ProgramList({ onNew, onOpen }: Props) {
       </div> : <ul className="plist__grid">{items.map((item) => <li key={item.id} className="om-program-card">
         <div className="om-row om-program-top"><span className={`om-chip${displayStatus(item) === 'draft' ? ' om-chip--warning' : displayStatus(item) === 'published' ? ' om-chip--success' : ''}`}>{item.builtin ? item.phase_label : officerLabel(displayStatus(item))}</span>
           <OfficerMenu label={`${item.title} 더보기`} actions={[
-            { label: '수정하기', onSelect: () => openTab(item, 'settings') },
-            { label: '사업 정보', onSelect: () => openTab(item, 'info') },
+            { label: '수정하기', onSelect: () => onOpen(item, 'settings') },
+            { label: '사업 정보', onSelect: () => onOpen(item, 'info') },
             ...(item.builtin ? [] : [{
               label: item.application_count > 0 ? '사업 삭제 (신청서가 있어 불가)' : '사업 삭제',
               danger: true, disabled: busy || item.application_count > 0, onSelect: () => setRemoving(item),
