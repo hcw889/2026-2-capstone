@@ -50,7 +50,25 @@ button.flow__stage-content:hover .flow__stage-label { color: var(--color-text-br
 .receipt__head { display: flex; align-items: center; gap: var(--sp-3); margin: calc(var(--sp-6) * -1) calc(var(--sp-6) * -1) var(--sp-6); padding: var(--sp-6); background: linear-gradient(110deg, var(--brand-tint-a), var(--brand-tint-b)); color: var(--success-60); }
 .receipt__head h2 { color: var(--color-text); }
 .receipt__number { font-size: var(--fs-19); font-weight: var(--fw-bold); }
+.receipt__items { width: 100%; margin-top: var(--sp-5); border-collapse: collapse; font-size: var(--fs-15); }
+.receipt__items th, .receipt__items td { padding: var(--sp-3); border-bottom: 1px solid var(--color-border); text-align: left; }
+.receipt__items th:last-child, .receipt__items td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.receipt__items thead { background: var(--color-surface-subtle); }
+.receipt__items tbody th { font-weight: var(--fw-regular); }
+.receipt__items tfoot { background: var(--color-surface-brand); color: var(--color-text-brand); font-weight: var(--fw-bold); }
+@media screen and (max-width: 480px) {
+  .receipt__items th, .receipt__items td { padding-inline: var(--sp-1); }
+}
 .receipt-alert { margin-bottom: var(--sp-4); }
 .receipt > .pdf-forms__bulk-menu { margin-top: var(--sp-5); }
 @media (max-width: 600px) { .missing__row { align-items: stretch; flex-direction: column; } .flow__overview { padding-block: var(--sp-3); } .flow__body { padding-top: var(--sp-4); } .flow__stages { --marker: 20px; } .flow__stage-content { padding: 0 2px 2px; } .flow__stage-label { font-size: var(--fs-13); } .flow__stage-caption > .flow__stage-count { flex-basis: 100%; } .flow__stage-caption > .flow__stage-count::before { content: none; } .receipt__head { margin: calc(var(--sp-4) * -1) calc(var(--sp-4) * -1) var(--sp-4); padding: var(--sp-4); } }
-@media print { .shell, .site-footer, .flow > .headband, .receipt-alert, .receipt .flow__actions, .receipt details { display: none; } .flow__body { max-width: none; padding: 0; } .receipt { border: 0; } }
+@media print {
+  .shell, .site-footer, .flow > .headband, .flow .receipt-alert, .receipt .flow__actions, .receipt details,
+  .receipt__head svg, .receipt > .pdf-forms__bulk-menu { display: none; }
+  .flow__body { max-width: none; padding: 0; }
+  .receipt { border: 0; box-shadow: none; overflow: visible; }
+  .receipt__head { justify-content: center; background: none; padding-block: var(--sp-3); }
+  .receipt__items { break-inside: avoid; }
+  .receipt__items th, .receipt__items td { border: 1px solid var(--color-border-strong); padding-block: var(--sp-2); }
+  .receipt__items tfoot { color: var(--color-text); }
+}

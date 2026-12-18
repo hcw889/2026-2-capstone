@@ -42,7 +42,8 @@
 .mypage__rejection-date{margin:var(--sp-2) 0 0;color:var(--color-text-subtle);font-size:var(--fs-15)}
 .mypage__supplement--submitted { border-color: var(--info-10); background: var(--info-5); color: var(--info-60); }
 .mypage__target { display: grid; min-width: 0; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--warning-10); overflow-wrap: anywhere; }
-.mypage__target input { width: 100%; min-width: 0; }
+.mypage__file-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.mypage__target input:focus-visible ~ .mypage__file-actions label { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 .mypage__supplement > .btn { justify-self: start; }
 .mypage__supplement .mypage__countdown { flex-wrap: wrap; }
 .mypage__supplement p { margin: 0; }

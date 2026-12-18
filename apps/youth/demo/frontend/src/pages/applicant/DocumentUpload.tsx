@@ -21,6 +21,7 @@ import {
   type UploadedDocument,
 } from '../../api.ts'
 import DownloadLink from '../../components/DownloadLink.tsx'
+import DocumentPagesDialog from '../../components/DocumentPagesDialog.tsx'
 import DocumentFile from './DocumentFile.tsx'
 import { Skeleton, SkeletonCard, SkeletonLine } from '../../components/Skeleton.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
@@ -172,6 +173,7 @@ function SlotInfo({ item }: { item: DocRequirementRow }) {
 
 function SlotCard({
   item,
+  multiPage,
   applicationId,
   job,
   problem,
@@ -183,6 +185,7 @@ function SlotCard({
   onRetry,
 }: {
   item: DocRequirementRow
+  multiPage: boolean
   applicationId: number
   job: QueueItem | null
   problem?: string
@@ -198,6 +201,7 @@ function SlotCard({
   const [interviewPdfReady, setInterviewPdfReady] = useState(false)
   const [interviewHwp, setInterviewHwp] = useState<string | null>(null)
   const [preparing, setPreparing] = useState<{file: File; url: string} | null>(null)
+  const [pages, setPages] = useState<File[] | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const [pickError, setPickError] = useState('')
   const [dateAttempted, setDateAttempted] = useState(false)
@@ -225,6 +229,12 @@ function SlotCard({
       ? `이 사업은 ${formatDate(item.min_issue_date)} 이후 ${basisLabel}만 인정합니다. 서류를 확인해 주세요.`
       : ''
 
+  const startUpload = (file: File) => {
+    setPages(null)
+    setPickError('')
+    setPreparing({ file, url: URL.createObjectURL(file) })
+    void onPick(file).finally(() => setPreparing(null))
+  }
   const pickFiles = (files: FileList | null) => {
     if (doc || job || preparing || !files?.length) return
     if (!dateReady) {
@@ -232,12 +242,13 @@ function SlotCard({
       document.getElementById(`slot-${item.slot_key}`)?.querySelector<HTMLInputElement>('.form-date input')?.focus()
       return
     }
+    if (multiPage && files.length > 1) {
+      setPages(Array.from(files))
+      return
+    }
     const message = slotFileError(files, item.accept)
     setPickError(message)
-    if (message) return
-    const file = files[0]
-    setPreparing({ file, url: URL.createObjectURL(file) })
-    void onPick(file).finally(() => setPreparing(null))
+    if (!message) startUpload(files[0])
   }
 
   useEffect(() => {
@@ -290,6 +301,7 @@ function SlotCard({
             ref={input}
             hidden
             type="file"
+            multiple={multiPage}
             disabled={!dateReady}
             accept={item.accept.map((f) => `.${f}`).join(',')}
             aria-label={`${item.label} 파일 선택`}
@@ -337,10 +349,16 @@ function SlotCard({
                 파일 선택
               </button>
             </div>
+            {multiPage && <div className="dslot__pages">
+              <span>{item.slot_key === 'resident_abstract' ? '초본은 첫 쪽부터 마지막 쪽까지 모두 올려 주세요.' : '같은 서류의 파일을 여러 개 선택할 수 있습니다.'}</span>
+              <button type="button" className="btn btn--small" disabled={!dateReady} onClick={() => setPages([])}>여러 장 올리기</button>
+            </div>}
           </div>
         </div>
       )}
 
+      {pages && <DocumentPagesDialog label={item.label} initial={pages} accepted={item.accept}
+        onClose={() => setPages(null)} onReady={startUpload} />}
       {preparing && <PendingFile file={preparing.file} url={preparing.url} />}
       {!preparing && job && <PendingFile file={job.file} url={job.previewUrl} job={job} onCancel={job.status === 'queued' ? onCancel : undefined} onRetry={job.status === 'failed' ? onSameFile : undefined} />}
       {!preparing && !job && (pickError || problem) && <Notice tone="danger" role="alert">{pickError || problem}</Notice>}
@@ -550,6 +568,7 @@ export default function DocumentUpload({applicationId, onProgress, onPendingChan
           <SlotCard
             key={item.slot_key}
             item={item}
+            multiPage={jobPackage}
             applicationId={applicationId}
             job={slotItem(queue, item.slot_key)}
             problem={problems[item.slot_key]}
