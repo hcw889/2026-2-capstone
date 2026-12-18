@@ -40,3 +40,35 @@ def test_consent_prints_identity_name_with_draft_fallback():
     assert build_consent_form("job_consent", app, []).texts["name"] == "가상신청"
     app.identity_json = {"name": "인증성명"}
     assert build_consent_form("job_consent", app, []).texts["name"] == "인증성명"
+
+
+def test_default_template_path_uses_same_layout_expansion_as_local(tmp_path, monkeypatch):
+    from demo.fixtures import job_templates
+
+    monkeypatch.delenv("YOUTH_JOB_TEMPLATE_DIR", raising=False)
+    monkeypatch.setattr(coords, "FIXTURES", tmp_path)
+    templates = tmp_path / "templates"
+    templates.mkdir()
+    template = templates / "job_application.pdf"
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((30, 40), "SYNTHETIC")
+        doc.save(template)
+    coords.load.cache_clear()
+    try:
+        placeholder = coords.load("job_application")
+        assert placeholder.available
+        coords.load.cache_clear()
+        monkeypatch.setenv("YOUTH_JOB_TEMPLATE_DIR", str(templates))
+        with pytest.raises(AssertionError):
+            coords.load("job_application")
+        monkeypatch.delenv("YOUTH_JOB_TEMPLATE_DIR")
+
+        def expand(path, layout, **kwargs):
+            assert path == template
+            layout["fields"]["bankName"]["box"][2] += 10
+
+        monkeypatch.setattr(job_templates, "expand_application_fields", expand)
+        expanded = coords.load("job_application")
+        assert expanded.fields["bankName"]["box"][2] == placeholder.fields["bankName"]["box"][2] + 10
+    finally:
+        coords.load.cache_clear()

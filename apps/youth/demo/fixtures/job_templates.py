@@ -13,9 +13,13 @@ from .cut_templates import TEMPLATES_SPEC, _verify_page
 SPECS = {spec.key: spec for spec in TEMPLATES_SPEC if spec.key in JOB_FORM_ORDER}
 
 
-def expand_application_fields(template: Path, layout: dict) -> None:
+def expand_application_fields(template: Path, layout: dict, *, allow_placeholder: bool = False) -> None:
     """작성 화면과 출력본에서 전체 소재지와 은행명을 입력할 자리를 확보한다."""
     with pymupdf.open(template) as doc:
+        spec = SPECS["job_application"]
+        if allow_placeholder and "SYNTHETIC" in "".join(doc[0].get_text().split()):
+            return
+        _verify_page(doc[0], spec, spec.pages[0])
         sheet = read_sheet(doc[0], 0)
     fields = layout["fields"]
     locations = [field for key, field in fields.items() if key.endswith(".location")]

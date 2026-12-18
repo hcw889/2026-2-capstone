@@ -76,10 +76,11 @@ def load(form_no: str) -> FormCoords | None:
     if local_dir and form_no in JOB_FORM_ORDER:
         # 설치된 세 서식 중 하나가 없어도 합성 서식을 섞어 내보내지 않는다.
         template_path = Path(local_dir) / f"{form_no}.pdf"
-        if form_no == "job_application" and template_path.is_file():
-            from ...fixtures.job_templates import expand_application_fields
+    if form_no == "job_application" and template_path.is_file():
+        # 서버는 공식 빈 양식을 기본 경로에 설치하고, 로컬은 환경 변수로 지정한다.
+        from ...fixtures.job_templates import expand_application_fields
 
-            expand_application_fields(template_path, raw)
+        expand_application_fields(template_path, raw, allow_placeholder=not local_dir)
     return FormCoords(
         form_no=raw.get("form_no", form_no),
         title=raw.get("title", form_no),
