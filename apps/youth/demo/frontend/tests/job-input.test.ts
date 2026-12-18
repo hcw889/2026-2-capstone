@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addSecondRound, canAddSecondRound, examFields, formatDraftExamCosts, formatJobInput, groupWonDigits, jobInputType, validJobInput } from '../src/forms/job-input.ts'
+import { addSecondRound, canAddSecondRound, formatDraftExamCosts, formatJobInput, groupWonDigits, jobFieldComplete, jobFields, jobInputType, validJobInput } from '../src/forms/job-input.ts'
 import type { SubsidyState } from '../src/api.ts'
 
 test('photo and both exam rounds use date and won formats', () => {
@@ -15,11 +15,45 @@ test('photo and both exam rounds use date and won formats', () => {
   }
 })
 
-test('each selected exam round contributes four required fields', () => {
-  const first = ['job.certificate.1.exam', 'job.certificate.1.organizer', 'job.certificate.1.date', 'job.certificate.1.cost']
-  assert.deepEqual(examFields(0), [])
-  assert.deepEqual(examFields(1), first)
-  assert.deepEqual(examFields(2), [...first, ...first.map(key => key.replace('.1.', '.2.'))])
+function selection(item_type: string, count = 1) {
+  return { item_type, count, receipts: [], linked_interview_indices: [1, 2] }
+}
+
+test('photo needs both payment date and amount immediately after selection', () => {
+  assert.equal(jobFields([]).required.size, 0)
+  const { required } = jobFields([selection('photo')])
+  assert.deepEqual([...required], ['job.photo.paymentDate', 'job.photo.cost'])
+  for (const key of required) {
+    assert.equal(jobFieldComplete(key, ''), false)
+    assert.equal(jobFieldComplete(key, '  '), false)
+  }
+  assert.ok(!jobFieldComplete('job.photo.paymentDate', '2026.02.30'))
+  assert.ok(jobFieldComplete('job.photo.paymentDate', '2026.04.21'))
+  assert.ok(jobFieldComplete('job.photo.cost', '54,000원'))
+})
+
+test('only selected interview, suit and certificate rounds are required', () => {
+  for (const type of ['interview', 'suit', 'certificate']) {
+    const names = type === 'certificate' ? ['exam', 'organizer', 'date', 'cost'] : ['company', 'location', 'date', 'detail']
+    for (const count of [1, 2]) {
+      const { required } = jobFields([selection(type, count)])
+      assert.deepEqual([...required], [1, 2].slice(0, count).flatMap(i => names.map(name => `job.${type}.${i}.${name}`)))
+      for (const key of required) assert.equal(jobFieldComplete(key, ''), false)
+    }
+  }
+  assert.equal(jobInputType('job.suit.1.detail'), 'won')
+  assert.equal(jobInputType('job.interview.1.detail'), undefined)
+  assert.equal(jobInputType('job.interview.2.date'), 'date')
+})
+
+test('a linked suit round only shares fields with a selected interview round', () => {
+  const { required, linked } = jobFields([selection('interview'), selection('suit', 2)])
+  for (const field of ['company', 'location', 'date']) {
+    assert.equal(linked.get('job.suit.1.' + field), 'job.interview.1.' + field)
+    assert.ok(!required.has('job.suit.1.' + field))
+    assert.ok(required.has('job.suit.2.' + field))
+  }
+  assert.ok(required.has('job.suit.1.detail'))
 })
 
 test('restoring a draft formats exam fees without changing the original or other fields', () => {

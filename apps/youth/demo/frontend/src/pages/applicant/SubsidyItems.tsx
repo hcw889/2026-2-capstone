@@ -192,6 +192,7 @@ export default function SubsidyItems({
   const saving = useRef(false)
   useBeforeUnload(busy || (edited && !!error))
   const showSkeleton = useDelayedFlag(!state && !error)
+  const slowSave = useDelayedFlag(busy, 600)
 
   useEffect(() => {
     let active = true
@@ -257,7 +258,7 @@ export default function SubsidyItems({
       <section className="subsidy__intro">
         <h2>지원받을 항목을 고르세요</h2>
         <p className="subsidy__lead">신청서에서 체크한 항목의 횟수와 영수증 금액을 확인해 주세요. 항목을 추가하려면 ‘이전’을 눌러 신청서에서 체크해 주세요.</p>
-        <p className="subsidy__save" role="status" aria-live="polite">{busy ? '저장 중…' : error ? '저장하지 못했습니다' : edited ? '저장했습니다' : '입력하면 자동으로 저장됩니다.'}</p>
+        <p className="subsidy__save" role="status" aria-live="polite">{slowSave ? '저장 중…' : error ? '저장하지 못했습니다' : '입력하면 자동으로 저장됩니다.'}</p>
         {state.notice && <MoreInfo summary="지급 방법 보기"><p>{state.notice}</p></MoreInfo>}
       </section>
 
@@ -294,7 +295,7 @@ export default function SubsidyItems({
       </ul>
 
       <section className="subsidy__sum">
-        <h3>예상 지원금 {busy && <span className="subsidy__busy">계산 중…</span>}</h3>
+        <h3>예상 지원금 {slowSave && <span className="subsidy__busy">계산 중…</span>}</h3>
         {estimate.lines.length === 0 ? (
           <p className="subsidy__empty">아직 고른 항목이 없습니다.</p>
         ) : (

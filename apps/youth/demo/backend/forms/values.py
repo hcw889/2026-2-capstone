@@ -231,14 +231,15 @@ def build_job_application(
         label = labels.get(item.item_type)
         if label:
             _check(filled.checks, f"subsidy.{item.item_type}", label)
-    has_interview = any(item.item_type == "interview" for item in subsidy_items or [])
-    if has_interview:
+    interview_rounds = {item.count_index for item in subsidy_items or [] if item.item_type == "interview"}
+    if interview_rounds:
         for item in subsidy_items or []:
-            if item.item_type != "suit" or item.linked_interview_index is None:
+            if item.item_type != "suit" or item.linked_interview_index not in interview_rounds:
                 continue
             for field_name in ("company", "location", "date"):
                 source_key = f"job.interview.{item.linked_interview_index}.{field_name}"
                 target_key = f"job.suit.{item.count_index}.{field_name}"
+                filled.texts.pop(target_key, None)
                 _put(filled.texts, target_key, form1.get(source_key))
     return filled
 

@@ -17,7 +17,7 @@ import FormSignatureDialog from './FormSignatureDialog.tsx'
 import AccountInputs from './AccountInputs.tsx'
 import type { ConsentValue } from './consent-model.ts'
 import { isValidEmail, normalizeEmail } from './email.ts'
-import { addSecondRound, canAddSecondRound, examFields, formatJobInput, jobInputType, validJobInput } from './job-input.ts'
+import { addSecondRound, canAddSecondRound, formatJobInput, jobFieldComplete, jobFields, jobInputType, validJobInput } from './job-input.ts'
 import { formatPhone, isValidPhone, phoneCursorPosition } from './phone.ts'
 import { EMPTY_FORM1, type Form1Value } from './form1-model.ts'
 import { JOB_PACKAGE_SELF_CHECK_ITEMS, type SelfCheckAnswers } from './form2-model.ts'
@@ -166,6 +166,12 @@ function FormsEditor({
   const [page, setPage] = useState(0)
   const [localError, setLocalError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [manualSaved, setManualSaved] = useState(false)
+  useEffect(() => {
+    if (!manualSaved) return
+    const timer = window.setTimeout(() => setManualSaved(false), 1800)
+    return () => window.clearTimeout(timer)
+  }, [manualSaved])
   const [accountBusy, setAccountBusy] = useState(false)
   useEffect(() => { onBusyChange?.(saving || accountBusy); return () => onBusyChange?.(false) }, [saving, accountBusy, onBusyChange])
   const [resetTarget, setResetTarget] = useState<string | null>(null)
@@ -177,6 +183,7 @@ function FormsEditor({
   const [downloadVersion, setDownloadVersion] = useState(0)
   const [subsidy, setSubsidy] = useState<SubsidyState | null>(null)
   const subsidySelections = subsidy?.selections ?? []
+  const job = jobFields(subsidySelections)
   const selectedItems = subsidySelections.map(item => item.item_type)
   const scrollRef = useRef<HTMLDivElement>(null)
   const sessionEpoch = useRef(0)
@@ -215,6 +222,7 @@ function FormsEditor({
     const epoch = sessionEpoch.current
     const isCurrent = () => epoch === sessionEpoch.current
     pendingOperation.current = epoch
+    setManualSaved(false)
     setSaving(true)
     setLocalError('')
     try {
@@ -291,13 +299,7 @@ function FormsEditor({
       if (key.endsWith('Day')) return String(date.getDate())
     }
     if (key.startsWith('consent.job.')) return ''
-    const suitLink = key.match(/^job\.suit\.(\d+)\.(company|location|date)$/)
-    if (suitLink && selectedItems.includes('interview')) {
-      const selection = subsidySelections.find((item) => item.item_type === 'suit')
-      const interviewTurn = selection?.linked_interview_indices[Number(suitLink[1]) - 1]
-      if (interviewTurn) return String(readForm(form1, `job.interview.${interviewTurn}.${suitLink[2]}`) || '')
-    }
-    const value = readForm(form1, key)
+    const value = readForm(form1, job.linked.get(key) ?? key)
     if (typeof value === 'string') return value
     if (key === 'birth') return dateText(value)
     return ''
@@ -306,10 +308,7 @@ function FormsEditor({
   const requiredItems = (formNo: string): string[] => {
     const keys = generic ? Object.entries(layouts[formNo]?.fields || {}).filter(([, field]) => field.required).map(([key]) => key) : requiredKeys(formNo)
     if (!generic && formNo === 'job_application') {
-      for (const item of subsidySelections) {
-        if (item.item_type === 'photo') keys.push('job.photo.paymentDate', 'job.photo.cost')
-        if (item.item_type === 'certificate') keys.push(...examFields(item.count))
-      }
+      keys.push(...job.required)
     }
     for (const rule of layouts[formNo]?.requirements || []) {
       if (rule.kind === 'all_or_none') {
@@ -327,12 +326,7 @@ function FormsEditor({
       if (field?.type === 'check') return choiceSatisfied(form1 as unknown as Record<string, unknown>, allFields(), key)
       return truthy(readForm(form1, key))
     }
-    const format = jobInputType(key)
-    if (key.startsWith('job.certificate.')) {
-      const value = String(readForm(form1, key) ?? '').trim()
-      return !!value && (!format || validJobInput(format, value))
-    }
-    if (format) return validJobInput(format, String(readForm(form1, key) ?? ''))
+    if (job.required.has(key)) return jobFieldComplete(key, readText(key))
     if (key.startsWith('self_check.')) return !!answers[Number(key.split('.')[1])]
     if (key === 'consent.privacy') return !!consent.privacy
     if (key === 'consent.thirdParty') return !!consent.thirdParty
@@ -651,11 +645,7 @@ function FormsEditor({
     const format = !generic && roundEnabled && photoEnabled ? jobInputType(key) : undefined
     const hint = format === 'date' ? 'YYYY.MM.DD' : format === 'won' ? '예) 15,000원' : undefined
     const invalidFormat = format && !validJobInput(format, value)
-    const suitField = key.match(/^job\.suit\.(\d+)\.(company|location|date)$/)
-    const suitLink = suitField
-      ? subsidySelections.find((item) => item.item_type === 'suit')?.linked_interview_indices[Number(suitField[1]) - 1]
-      : null
-    const suitFieldsLinked = !!suitField && selectedItems.includes('interview') && !!suitLink
+    const suitFieldsLinked = job.linked.has(key)
     const locked = generic ? !!field.readonly : key === 'job.applicantName' || (!!identity && (key === 'name' || key === 'birth'))
     const dateValue = key === 'birth'
       ? (() => {
@@ -691,7 +681,7 @@ function FormsEditor({
         style={{ ...boxStyle, fontSize: fitFont, textAlign: field.align || 'left' }}
         aria-label={label}
         placeholder={readOnly ? undefined : hint}
-        aria-required={(!generic && required && key.startsWith('job.certificate.')) || undefined}
+        aria-required={job.required.has(key) || undefined}
         aria-invalid={(attempted && invalidFormat) || invalidEmail || (attempted && isMissing) || undefined}
         aria-describedby={(attempted && invalidFormat) || invalidEmail || (attempted && isMissing) ? 'pdf-field-guidance' : undefined}
         value={applyFieldFormat(dateValue, field.format)}
@@ -853,7 +843,7 @@ function FormsEditor({
               </ul>
             </nav>
           </aside>
-          <section className="pdf-forms__panel" ref={panelRef} tabIndex={-1} aria-label={preparing ? preparationTitle : '신청 서식 작성'}>
+          <section className="pdf-forms__panel" ref={panelRef} tabIndex={-1} onChangeCapture={() => setManualSaved(false)} aria-label={preparing ? preparationTitle : '신청 서식 작성'}>
             <header className="pdf-forms__panel-head">
               <div className="pdf-forms__panel-heading">
                 <h2>{preparing ? preparationTitle : formLabel(active.formNo)}{!preparing && active.mode === 'preview' && ' 미리보기'}</h2>
@@ -870,7 +860,9 @@ function FormsEditor({
                 {!readOnly && (preparing || active.mode === 'edit' ? (
                   <>
                     {!preparing && <button type="button" className="btn btn--small" disabled={busy} onClick={() => void startPreview(active.formNo)}>미리보기</button>}
-                    <button type="button" className="btn btn--primary btn--small" disabled={busy} onClick={() => void runSavedAction(() => undefined)}>저장</button>
+                    <button type="button" className="btn btn--primary btn--small" disabled={busy} onClick={() => void runSavedAction(() => setManualSaved(true))}>
+                      <span aria-live="polite">{manualSaved ? '저장 완료' : '저장'}</span>
+                    </button>
                   </>
                 ) : (
                   <button type="button" className="btn btn--primary btn--small" disabled={busy} onClick={() => setActive({ ...active, mode: 'edit' })}>작성으로 돌아가기</button>

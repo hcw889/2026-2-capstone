@@ -5,9 +5,23 @@ import pymupdf
 import pytest
 
 from demo.backend.forms import coords
-from demo.backend.forms.values import build_consent_form
+from demo.backend.forms.values import build_consent_form, build_job_application
 from demo.fixtures.job_templates import install
 from demo.form_numbers import JOB_FORM_ORDER
+
+
+def test_suit_shares_only_selected_interview_rounds():
+    app = SimpleNamespace(submitted_at=None, identity_json={}, form1_json={
+        "job.interview.1.company": "면접기업", "job.interview.2.company": "해제된 기업",
+        "job.suit.1.company": "이전 기업", "job.suit.2.company": "직접 입력",
+    })
+    fields = build_job_application(app, [
+        SimpleNamespace(item_type="interview", count_index=1),
+        SimpleNamespace(item_type="suit", count_index=1, linked_interview_index=1),
+        SimpleNamespace(item_type="suit", count_index=2, linked_interview_index=2),
+    ]).texts
+    assert fields["job.suit.1.company"] == "면접기업"
+    assert fields["job.suit.2.company"] == "직접 입력"
 
 
 @pytest.mark.parametrize("pages", [2, 3, 4])
