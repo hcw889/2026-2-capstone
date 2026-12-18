@@ -40,7 +40,7 @@ from ..models import (
 from ..rules.programs import JOB_PACKAGE
 from .common import STORAGE
 from .files import DISPOSITION, INLINE_MEDIA_TYPES
-from .officer import QUEUE_NEEDS_CHECK, _load_entries, queue_of
+from .officer import QUEUE_NEEDS_CHECK, _load_entries, job_queue, queue_of
 
 public_router = APIRouter(prefix="/api/postings", tags=["postings"])
 officer_router = APIRouter(prefix="/api/officer/postings", tags=["officer postings"])
@@ -183,7 +183,7 @@ def _public_detail_dict(posting: ProgramPosting, today: date) -> dict[str, Any]:
 
 
 def _officer_dict(
-    posting: ProgramPosting, today: date, counts: dict[str, tuple[int, int]]
+    posting: ProgramPosting, today: date, counts: dict[str, tuple[int, int, int]]
 ) -> dict[str, Any]:
     """담당자 화면의 사업 한 건.
 
@@ -193,7 +193,7 @@ def _officer_dict(
     data = _public_detail_dict(posting, today)
     has_forms = _stored_file(posting, "forms") is not None
     base = f"/api/officer/postings/{posting.id}/files"
-    application_count, needs_check_count = counts.get(posting.rule_code or f"posting_{posting.id}", (0, 0))
+    application_count, needs_check_count, pending_count = counts.get(posting.rule_code or f"posting_{posting.id}", (0, 0, 0))
     data.update(
         {
             "notice_url": f"{base}/notice.pdf" if data["has_notice"] else None,
@@ -204,6 +204,7 @@ def _officer_dict(
             "forms_file_name": posting.forms_file_name,
             "application_count": application_count,
             "needs_check_count": needs_check_count,
+            "pending_count": pending_count,
             # 이름을 고치고 지울 수 있는 사업인가. 기본 사업도 기간과 안내 문구는 고친다.
             "editable": not data["builtin"],
             "created_at": _iso(posting.created_at),
@@ -214,8 +215,8 @@ def _officer_dict(
     return data
 
 
-def _counts(postings: list[ProgramPosting]) -> dict[str, tuple[int, int]]:
-    """규칙 코드별 (신청 건수, 확인 필요 건수).
+def _counts(postings: list[ProgramPosting]) -> dict[str, tuple[int, int, int]]:
+    """규칙 코드별 (전체, 기존 확인 필요, 취업패키지 신청 탭 건수).
 
     제출된 신청 건만 센다(`_load_entries`가 임시저장을 뺀다). 확인 필요는 담당자
     판단이 아직 없고 AI 판정이 적합이 아닌 건 — 확인필요·부적합·미심사 — 이다.
@@ -225,7 +226,8 @@ def _counts(postings: list[ProgramPosting]) -> dict[str, tuple[int, int]]:
     codes = {p.rule_code or f"posting_{p.id}" for p in postings}
     if not codes:
         return {}
-    tally = {code: [0, 0] for code in codes}
+    now = datetime.now()
+    tally = {code: [0, 0, 0] for code in codes}
     for entry in _load_entries():
         row = tally.get(entry.app.program_code)
         if row is None:
@@ -233,7 +235,9 @@ def _counts(postings: list[ProgramPosting]) -> dict[str, tuple[int, int]]:
         row[0] += 1
         if queue_of(entry) == QUEUE_NEEDS_CHECK:
             row[1] += 1
-    return {code: (total, needs) for code, (total, needs) in tally.items()}
+        if entry.app.program_code == JOB_PACKAGE and job_queue(entry, now) == "applied":
+            row[2] += 1
+    return {code: (total, needs, pending) for code, (total, needs, pending) in tally.items()}
 
 
 def _officer_view(posting: ProgramPosting) -> dict[str, Any]:

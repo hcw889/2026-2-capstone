@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { cancelApplication, fetchStatus, submitSupplement, type ApplicationStatus, type SupplementInfo } from '../../api.ts'
+import { formatJobInput } from '../../forms/job-input.ts'
 import ConfirmDialog from '../../components/ConfirmDialog.tsx'
 import DownloadLink from '../../components/DownloadLink.tsx'
 import FileLink from '../../components/ApplicantFileLink.tsx'
@@ -289,13 +290,17 @@ function SupplementPanel({ request, applicationId, refresh }: {
   const [error, setError] = useState('')
   const submitted = request.state === 'submitted'
   const open = request.state === 'open'
-  const ready = request.targets.length > 0 && request.targets.every(target => files[target.slot_key])
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const changes = Object.fromEntries((request.fields ?? []).filter(field =>
+    draft[field.key] !== undefined && draft[field.key] !== field.value).map(field => [field.key, draft[field.key]]))
+  const ready = request.message ? Object.keys(changes).length > 0 || Object.keys(files).length > 0
+    : request.targets.length > 0 && request.targets.every(target => files[target.slot_key])
   const send = async () => {
     if (!open || !ready || busy) return
     setBusy(true)
     setError('')
     try {
-      await submitSupplement(applicationId, request, files)
+      await submitSupplement(applicationId, request, files, changes)
       refresh()
     } catch (e) {
       setError(friendlyError(e, '보완 서류를 제출하지 못했습니다. 신청 현황을 확인해 주세요.'))
@@ -308,11 +313,32 @@ function SupplementPanel({ request, applicationId, refresh }: {
         <strong>{submitted ? '보완 제출 완료' : request.expired ? '보완 기한 지남' : `보완 요청 · D-${request.days_left}`}</strong>
         <span>{submitted && request.submitted_at ? formatDateTime(request.submitted_at) : `${formatDateTime(request.deadline)}까지`}</span>
       </div>
+      {request.message && <p className="mypage__message"><strong>담당자 요청</strong>{request.message}</p>}
       <p role="status">{request.notice}</p>
+      {request.changes?.map(change => <p key={change.label}>{change.label} · {change.after}</p>)}
+      {open && request.fields?.length ? <details className="mypage__corrections">
+        <summary>신청서 수정하기</summary>
+        <p>최초 작성본은 보관됩니다. 바꾼 내용만 담당자에게 전달되며 비용 수정 시 지급 예정액도 다시 계산됩니다.</p>
+        {request.fields.map(field => <label key={field.key}>
+          <span>{field.group} · {field.label}</span>
+          <input disabled={busy} maxLength={250} value={draft[field.key] ?? field.value}
+            inputMode={field.kind === 'text' ? 'text' : 'numeric'}
+            onChange={event => {
+              setError('')
+              setDraft({ ...draft, [field.key]: event.target.value })
+            }}
+            onBlur={event => {
+              if (field.kind !== 'text' && draft[field.key] !== undefined) {
+                setDraft({ ...draft, [field.key]: formatJobInput(field.kind === 'money' ? 'won' : 'date', event.target.value) })
+              }
+            }} />
+        </label>)}
+      </details> : null}
+      {open && request.message && <strong>보완할 서류만 선택해 주세요.</strong>}
       {request.targets.map(({ slot_key, label, reason }) => (
         <div key={slot_key} className="mypage__target">
           <strong>{label}</strong>
-          <p>{reason}</p>
+          {reason && <p>{reason}</p>}
           {open && <input type="file" accept=".pdf,.png,.jpg,.jpeg" aria-label={`${label} 보완 파일`} disabled={busy}
             onChange={event => {
               const file = event.currentTarget.files?.[0]
@@ -325,7 +351,7 @@ function SupplementPanel({ request, applicationId, refresh }: {
         </div>
       ))}
       {open && <>
-        <small>PDF·JPG·PNG 파일을 서류당 1개씩 올려 주세요. 파일당 20MB, 전체 50MB까지 가능합니다.</small>
+        <small>PDF·JPG·PNG 파일을 서류당 1개씩 올릴 수 있습니다. 파일당 20MB, 전체 50MB까지 가능합니다.</small>
         <button type="button" className="btn btn--primary" disabled={!ready || busy} onClick={() => void send()}>
           {busy ? '제출 중…' : '보완 제출'}
         </button>

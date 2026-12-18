@@ -267,9 +267,9 @@ def _parse_date(value: str | None) -> date | None:
 
 
 def _ocr_json(ocr: OcrResult) -> dict[str, Any]:
-    if ocr.tier == RECEIPT_REVIEW_TIER:
+    if ocr.tier in (RECEIPT_REVIEW_TIER, "manual_evidence"):
         # No fabricated detection, confidence, quality, dates or extracted values.
-        return {"tier": RECEIPT_REVIEW_TIER, "fields": {}, "bboxes": {}}
+        return {"tier": ocr.tier, "fields": {}, "bboxes": {}}
     return mask_data({
         "detected_doc_type": str(ocr.detected_doc_type) if ocr.detected_doc_type else None,
         "confidence": ocr.confidence,

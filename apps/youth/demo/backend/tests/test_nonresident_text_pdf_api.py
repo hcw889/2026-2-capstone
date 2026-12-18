@@ -2,13 +2,14 @@
 from copy import deepcopy
 import pymupdf
 from demo.backend import models
+from demo.backend.tests.ocr_slot_support import ocr_evidence  # noqa: F401
 from demo.backend.api.common import document_fact
 from demo.backend.api.officer import _document_view
 from demo.backend.engine_adapter import to_engine_documents
 from demo.backend.tests.test_portal_uploads import client
 
 
-def test_real_upload_db_and_reuse_never_confirm_hidden_pdf(client,tmp_path):
+def test_real_upload_db_and_reuse_never_confirm_hidden_pdf(ocr_evidence,client,tmp_path):
     from demo.backend.tests.test_nonresident_text_pdf import pdf
     aid=client.post('/api/applications',json={'program_code':'job_package'}).json()['id']
     response=client.post(f'/api/applications/{aid}/subsidy-items',json={'items':[{'item_type':'certificate','count':1}]})

@@ -24,10 +24,14 @@ import { formatDayTime } from '../../posting-format.ts'
 import { bulkActionsFor, queueOf } from './bulk-actions.ts'
 import SortToggle from './SortToggle.tsx'
 import RejectionTable from './RejectionTable.tsx'
-import { LIST_TABS, nextTab, shownTabOf, tabCount, tabOf, tabQuery, type ListTab } from './list-tabs.ts'
+import { YOUTH_PROGRAM } from '../../program-scope.ts'
+import { JOB_TABS, JOB_LABEL, LIST_TABS, nextTab, shownTabOf, tabCount, tabOf, tabQuery, type ListTab } from './list-tabs.ts'
 import './application-list.css'
 
 const QUEUE_COPY: Record<ListTab, { label: string; empty: string }> = {
+  applied: { label: JOB_LABEL.applied, empty: '검토할 신청이 없습니다.' },
+  selected: { label: JOB_LABEL.selected, empty: '선정된 신청이 없습니다.' },
+  supplement: { label: JOB_LABEL.supplement, empty: '보완을 요청한 신청이 없습니다.' },
   needs_check: { label: '확인 필요', empty: '확인이 필요한 신청이 없습니다.' },
   pass: { label: '적합', empty: '적합으로 판정된 미처리 신청이 없습니다.' },
   done: { label: '처리 완료', empty: '처리한 신청이 없습니다.' },
@@ -49,6 +53,16 @@ const needsCheck = (row: OfficerRow) => queueOf(row) === 'needs_check'
 
 /** 처리상태 표기. 판단한 건은 담당자 판단을, 아닌 건은 자동 판정을 보여준다. */
 function StatusChip({ row }: { row: OfficerRow }) {
+  if (row.job_queue) {
+    const tone = row.job_queue === 'selected' ? 'approve' : row.job_queue === 'supplement' ? 'hold' : 'none'
+    return <>
+      <span className={`alist__chip alist__chip--${tone}`}>{JOB_LABEL[row.job_queue]}</span>
+      {row.job_queue === 'applied' && row.supplement_state === 'submitted' && <small>보완 제출</small>}
+      {row.job_queue === 'applied' && row.decision && <small>{row.decision_label}</small>}
+      {row.supplement_state === 'open' && <small>D-{row.supplement_days_left}</small>}
+      {row.supplement_state === 'expired' && <small>기한 지남</small>}
+    </>
+  }
   const ai = automaticStatus(row.ai_status)
   const tone = row.decision ?? ai.tone
   const label = row.decision ? row.decision_label : ai.label
@@ -92,11 +106,13 @@ export default function ApplicationList({
   notice,
 }: Props) {
   const uid = useId()
+  const job = query.program === YOUTH_PROGRAM
+  const order = job ? JOB_TABS : LIST_TABS
   const queue = query.queue ?? 'needs_check'
   /** 보이는 탭. 반려 탭은 처리 완료 중 반려만 거른 것이다. */
   const tab = tabOf(query)
   /** 지금 표에 있는 행이 속한 구분. 탭을 막 옮긴 직후에는 `queue`보다 한 박자 늦다. */
-  const shownQueue = OFFICER_QUEUES.find((key) => key === list.filters.applied.queue) ?? queue
+  const shownQueue = (job ? JOB_TABS : OFFICER_QUEUES).find((key) => key === list.filters.applied.queue) ?? queue
   const canBulk = list.role.can_bulk
   const columnCount = HEADERS.length + 2
 
@@ -167,12 +183,12 @@ export default function ApplicationList({
   }
 
   const pickQueue = (next: ListTab, focus = false) => {
-    if (next !== tab) change({ ...tabQuery(next), page: 1 })
+    if (next !== tab) change({ ...(job ? { queue: next, status: undefined } : tabQuery(next)), page: 1 })
     if (focus) tabs.current[next]?.focus()
   }
 
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const to = nextTab(tab, event.key)
+    const to = nextTab(tab, event.key, order)
     if (!to) return
     event.preventDefault()
     pickQueue(to, true)
@@ -228,9 +244,9 @@ export default function ApplicationList({
     <div className="alist">
       <div className="alist__head">
         <div className="alist__tabs" role="tablist" aria-label="신청 구분">
-          {LIST_TABS.map((key) => {
+          {order.map((key) => {
             const on = key === tab
-            const count = tabCount(list, key)
+            const count = job ? list.queues[key] : tabCount(list, key)
             const loud = key === 'needs_check' && count > 0
             return (
               <button
@@ -334,7 +350,7 @@ export default function ApplicationList({
                 maxLength={2000} value={bulkMemo.value} disabled={busy} onChange={(event) => bulkMemo.onChange(event.target.value)} />
             )}
             {/* 확인 필요 탭에서는 승인을 일괄로 할 수 없다 — 보류·반려만 보인다. */}
-            {bulkActionsFor(shownQueue, list.role.actions).map((action) => (
+            {bulkActionsFor(shownQueue, list.role.actions).filter(action => !job || action.key === 'reject').map((action) => (
               <button
                 key={action.key}
                 type="button"
@@ -352,7 +368,7 @@ export default function ApplicationList({
         )}
 
         <span className="alist__notice" role="status">{notice}</span>
-        <SortToggle value={query.sort} disabled={busy} onChange={(sort) => change({ sort, page: 1 })} />
+        <SortToggle chronological={job} value={query.sort} disabled={busy} onChange={(sort) => change({ sort, page: 1 })} />
       </div>
 
       <div
@@ -398,7 +414,7 @@ export default function ApplicationList({
                   </button>
                 </th>
               ) : <th key={label} scope="col">{label}</th>)}
-              <th scope="col"><span className="alist__sr">확인 필요 사유</span></th>
+              <th scope="col"><span className="alist__sr">{job ? '신청 내역' : '확인 필요 사유'}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -448,7 +464,7 @@ export default function ApplicationList({
                     <td className="alist__time">{formatDayTime(row.submitted_at)}</td>
                     <td><div className="alist__statuses"><StatusChip row={row} /></div></td>
                     <td className="alist__more" onClick={(event) => event.stopPropagation()}>
-                      {(showAllReasons || needsCheck(row)) && (
+                      {!job && (showAllReasons || needsCheck(row)) && (
                         <button
                           type="button"
                           id={`${uid}-more-${id}`}
@@ -608,7 +624,7 @@ export function ApplicationListSkeleton() {
     <Skeleton className="alist" label="신청 목록을 불러오는 중">
       <div className="alist__head">
         <div className="alist__tabs" aria-hidden="true">
-          {LIST_TABS.map((key) => (
+          {JOB_TABS.map((key) => (
             <span key={key} className="alist__tab">{QUEUE_COPY[key].label}</span>
           ))}
         </div>

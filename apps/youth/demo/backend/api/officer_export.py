@@ -7,11 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import select
 
 from .. import generic_programs as generic
-from ..models import ProgramApplicationSnapshot, ProgramPosting, get_session
+from ..models import ProgramApplicationSnapshot, ProgramPosting, SubsidyItem, get_session
 from ..rules.programs import JOB_PACKAGE
+from ..rules.subsidy import ITEM_ORDER, get_limit
 from ..rules.roles import ROLE_CITY, ROLE_PROVINCE
 from ..xlsx_sheet import build_xlsx
-from .officer import application_list_data
+from .officer import JOB_QUEUES, application_list_data
 
 router = APIRouter(prefix="/api/officer", tags=["officer"])
 SHEET_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -90,7 +91,23 @@ def application_sheet(body: SheetRequest) -> Response:
         if any(r["application_id"] not in ids for r in rows):
             raise HTTPException(409, STALE)
 
-    content = build_xlsx(f"{name} 신청 목록", SHEET_COLUMNS, [_sheet_row(r) for r in rows])
+    if body.program == JOB_PACKAGE and body.queue in JOB_QUEUES:
+        columns = (*SHEET_COLUMNS[:4], "지원 항목", "처리 상태", "보완 상태")
+        items = {row["application_id"]: [] for row in rows}
+        ids_to_read = list(items)
+        order = {str(kind): index for index, kind in enumerate(ITEM_ORDER)}
+        with get_session() as session:
+            for start in range(0, len(ids_to_read), 500):
+                query = select(SubsidyItem.application_id, SubsidyItem.item_type, SubsidyItem.count_index).where(
+                    SubsidyItem.application_id.in_(ids_to_read[start:start + 500]))
+                for identifier, kind, index in session.exec(query):
+                    items[identifier].append((order[kind], index, f"{get_limit(kind).label} {index}회차"))
+        values = [[*_sheet_row(row)[:4], ", ".join(label for _, _, label in sorted(items[row["application_id"]])),
+                   JOB_QUEUES[row["job_queue"]],
+                   SUPPLEMENT.get(row["supplement_state"], "")] for row in rows]
+    else:
+        columns, values = SHEET_COLUMNS, [_sheet_row(row) for row in rows]
+    content = build_xlsx(f"{name} 신청 목록", columns, values)
     filename = f"{name}_신청목록_{datetime.now():%Y%m%d}.xlsx"
     return Response(content, media_type=SHEET_MEDIA_TYPE, headers={
         "Content-Disposition": f"attachment; filename=\"application-sheet.xlsx\"; filename*=UTF-8''{quote(filename)}",

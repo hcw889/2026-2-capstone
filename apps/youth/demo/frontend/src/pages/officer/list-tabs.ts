@@ -1,10 +1,14 @@
-import type { OfficerList, OfficerListQuery, OfficerQueue } from '../../api.ts'
+import type { JobQueue, OfficerList, OfficerListQuery, OfficerQueue } from '../../api.ts'
 
 /**
  * 신청 목록 구분 탭. 서버 구분 셋(확인 필요 · 적합 · 처리 완료)에 '반려'를 붙인다.
  * 반려 탭은 처리 완료 가운데 반려한 건만 본다 — 서버에는 queue=done + status=reject로 묻는다.
  */
-export type ListTab = OfficerQueue | 'rejected'
+export type ListTab = OfficerQueue
+export const JOB_TABS: readonly JobQueue[] = ['applied', 'selected', 'supplement', 'rejected']
+export const JOB_LABEL: Record<JobQueue, string> = {
+  applied: '신청', selected: '선정', supplement: '보완요청', rejected: '반려',
+}
 export const LIST_TABS: readonly ListTab[] = ['needs_check', 'pass', 'done', 'rejected']
 
 export const tabOf = (query: Pick<OfficerListQuery, 'queue' | 'status'>): ListTab =>
@@ -23,16 +27,17 @@ export const tabCount = (list: Pick<OfficerList, 'queues' | 'rejected'>, tab: Li
 export const shownTabOf = (list: { filters: { applied: { queue?: string | null; status?: string | null } } } | null | undefined): ListTab | null => {
   if (!list) return null
   const { queue, status } = list.filters.applied
+  if (queue === 'rejected') return queue
   if (queue !== 'needs_check' && queue !== 'pass' && queue !== 'done') return null
   return tabOf({ queue, status: status ?? undefined })
 }
 
 /** 키보드로 탭을 옮길 때 다음 탭. 해당 키가 아니면 null. */
-export function nextTab(current: ListTab, key: string): ListTab | null {
-  const at = LIST_TABS.indexOf(current)
-  const last = LIST_TABS.length - 1
+export function nextTab(current: ListTab, key: string, order: readonly ListTab[] = LIST_TABS): ListTab | null {
+  const at = order.indexOf(current)
+  const last = order.length - 1
   const to = key === 'ArrowRight' ? (at === last ? 0 : at + 1)
     : key === 'ArrowLeft' ? (at === 0 ? last : at - 1)
       : key === 'Home' ? 0 : key === 'End' ? last : -1
-  return to < 0 ? null : LIST_TABS[to]
+  return to < 0 ? null : order[to]
 }

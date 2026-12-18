@@ -14,11 +14,12 @@
  * 같이 돌린다 — 원본을 돌려놓고 근거를 클릭해도 자리가 맞아야 한다.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 import { pdfjsOptions } from '../../lib/pdfjs-options.ts'
+import { fitDocumentScale, pdfCanvasSize } from './viewer-layout.ts'
 import type { BBox, OfficerDocument } from '../../api.ts'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -26,6 +27,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 type Rotation = 0 | 90 | 180 | 270
 
 const ZOOM_STEPS = [0.6, 0.8, 1, 1.25, 1.5, 2, 2.5, 3]
+const FIT = ZOOM_STEPS.indexOf(1)
 
 interface Props {
   doc: OfficerDocument
@@ -70,6 +72,8 @@ function place(
 }
 
 export default function DocumentViewer({ doc, highlight, highlightLabel }: Props) {
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [stageWidth, setStageWidth] = useState(0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const markRef = useRef<HTMLDivElement>(null)
   const [loaded, setLoaded] = useState<{ url: string; pdf: pdfjs.PDFDocumentProxy } | null>(null)
@@ -78,18 +82,19 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
   const [pageCount, setPageCount] = useState(1)
   // 원본이 아직 안 열렸을 때 클릭한 근거가 몇 쪽인지 잃지 않도록 **자르지 않은**
   // 희망 쪽수를 들고 있다가, 실제 표시 쪽수는 렌더 때 총 쪽수로 자른다.
-  const [desiredPage, setDesiredPage] = useState(1)
-  const [zoomIndex, setZoomIndex] = useState(2)
+  const [desiredPage, setDesiredPage] = useState((highlight?.page ?? 0) + 1)
+  const [zoomIndex, setZoomIndex] = useState(FIT)
   const [rotation, setRotation] = useState<Rotation>(0)
   const [pageSize, setPageSize] = useState({ width: 0, height: 0 })
   const [error, setError] = useState('')
 
-  const scale = ZOOM_STEPS[zoomIndex]
+  const zoom = ZOOM_STEPS[zoomIndex]
   const isPdf = doc.file_format === 'pdf'
+  const scale = stageWidth ? fitDocumentScale([pageSize], stageWidth, rotation, isPdf) * zoom : 0
   const pageNo = Math.min(desiredPage, pageCount)
   const pdf = isPdf && loaded?.url === doc.file_url ? loaded.pdf : null
 
-  // 서류 탭이 바뀌면 배율·회전은 유지하고 페이지만 1쪽으로 되돌린다. 심사표 근거를
+  // 새 서류는 너비 맞춤으로 연다. 심사표 근거를
   // 클릭해 넘어온 경우엔 그 근거가 있는 쪽을 연다 (R4.3).
   //
   // 이 조정을 effect가 아니라 렌더 중에 하는 이유: effect로 하면 "이전 서류의 1쪽"을
@@ -105,8 +110,25 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
     else if (docChanged) setDesiredPage(1)
     // A → B → A must not revive A's already-destroyed worker proxy.
     // Regression: capstone handoff/verification/review_workflow.e2e.mjs.
-    if (docChanged) { setError(''); setLoaded(null) }
+    if (docChanged) {
+      setError('')
+      setLoaded(null)
+      setPageSize({ width: 0, height: 0 })
+      setPageCount(1)
+      setZoomIndex(FIT)
+      setRotation(0)
+    }
   }
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setStageWidth(entry.contentRect.width))
+    observer.observe(stageRef.current!)
+    return () => observer.disconnect()
+  }, [])
+
+  useLayoutEffect(() => {
+    stageRef.current?.scrollTo(0, 0)
+  }, [doc.file_url, pageNo, rotation])
 
   // --- PDF 열기. 탭이 바뀔 때마다 이전 문서를 닫아 워커 메모리를 정리한다.
   useEffect(() => {
@@ -131,7 +153,7 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
   // Cancel the old render before reusing the canvas for a page, zoom or document.
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!pdf || !canvas) return
+    if (!pdf || !canvas || !stageWidth) return
     let cancelled = false
     let task: pdfjs.RenderTask | null = null
     const draw = async () => {
@@ -139,17 +161,24 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
       if (cancelled) return
       const base = page.getViewport({ scale: 1, rotation: 0 })
       setPageSize({ width: base.width, height: base.height })
-      const viewport = page.getViewport({ scale, rotation })
-      canvas.width = Math.floor(viewport.width)
-      canvas.height = Math.floor(viewport.height)
-      task = page.render({ canvas, viewport })
+      const pageScale = fitDocumentScale([base], stageWidth, rotation, true) * zoom
+      const viewport = page.getViewport({ scale: pageScale, rotation })
+      const size = pdfCanvasSize(viewport.width, viewport.height, window.devicePixelRatio || 1)
+      canvas.width = size.width
+      canvas.height = size.height
+      canvas.style.width = `${viewport.width}px`
+      canvas.style.height = `${viewport.height}px`
+      task = page.render({
+        canvas, viewport,
+        transform: [size.width / viewport.width, 0, 0, size.height / viewport.height, 0, 0],
+      })
       await task.promise
     }
     void draw().catch((e: unknown) => {
       if (!cancelled) setError(e instanceof Error ? e.message : String(e))
     })
     return () => { cancelled = true; task?.cancel() }
-  }, [pdf, pageNo, scale, rotation])
+  }, [pdf, pageNo, stageWidth, zoom, rotation])
 
   // --- 하이라이트: 위 렌더 중 조정이 쪽을 옮겨두면 여기서 그 자리로 스크롤한다 (R4.3)
   useEffect(() => {
@@ -158,7 +187,7 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
   }, [highlight, pageSize, scale, rotation])
 
   const box =
-    highlight && pageSize.width
+    highlight && highlight.page + 1 === pageNo && pageSize.width
       ? place(highlight, pageSize.width, pageSize.height, scale, rotation)
       : null
 
@@ -182,16 +211,19 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
           </span>
         )}
         <span className="viewer__spacer" />
+        <button type="button" onClick={() => setZoomIndex(FIT)}>너비 맞춤</button>
         <button
           type="button"
+          disabled={zoomIndex === 0}
           onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}
           aria-label="축소"
         >
           −
         </button>
-        <span className="viewer__zoom">{Math.round(scale * 100)}%</span>
+        <span className="viewer__zoom">{Math.round(zoom * 100)}%</span>
         <button
           type="button"
+          disabled={zoomIndex === ZOOM_STEPS.length - 1}
           onClick={() => setZoomIndex((i) => Math.min(ZOOM_STEPS.length - 1, i + 1))}
           aria-label="확대"
         >
@@ -225,12 +257,13 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
         <button type="button" onClick={() => { setError(''); setLoaded(null); setAttempt(a => a + 1) }}>다시 시도</button>
       </div>}
 
-      <div className="viewer__stage" tabIndex={0} role="region" aria-label="원본 문서 보기">
-        <div className="viewer__paper">
+      <div ref={stageRef} className="viewer__stage" tabIndex={0} role="region" aria-label="원본 문서 보기">
+        <div key={JSON.stringify([doc.file_url, pageNo, attempt])} className="viewer__paper">
           {isPdf ? (
             <canvas ref={canvasRef} className="viewer__canvas" aria-label={`${pageNo}쪽 원본`} />
           ) : (
-            <ImagePage doc={doc} scale={scale} rotation={rotation} onSize={setPageSize} />
+            <ImagePage doc={doc} width={pageSize.width * scale} height={pageSize.height * scale}
+              rotation={rotation} onSize={setPageSize} onError={() => setError('image')} />
           )}
           {box && (
             <div
@@ -252,24 +285,33 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
   )
 }
 
-/** 스캔 이미지(jpg/png)는 픽셀 좌표를 그대로 쓴다. */
+/** 회전 전후 모두 화면에 표시되는 크기만큼만 스크롤 영역을 차지한다. */
 function ImagePage({
   doc,
-  scale,
+  width,
+  height,
   rotation,
   onSize,
+  onError,
 }: {
   doc: OfficerDocument
-  scale: number
+  width: number
+  height: number
   rotation: Rotation
   onSize: (size: { width: number; height: number }) => void
+  onError: () => void
 }) {
+  const turned = rotation === 90 || rotation === 270
+  const x = rotation === 90 ? height : rotation === 180 ? width : 0
+  const y = rotation === 180 ? height : rotation === 270 ? width : 0
   return (
+    <div style={{ overflow: 'hidden', width: turned ? height : width, height: turned ? width : height }}>
     <img
       className="viewer__image"
       src={doc.file_url}
       alt={`${doc.label} 원본`}
-      style={{ transform: `rotate(${rotation}deg) scale(${scale})` }}
+      style={{ width, height, transform: `translate(${x}px, ${y}px) rotate(${rotation}deg)` }}
+      onError={onError}
       onLoad={(e) =>
         onSize({
           width: e.currentTarget.naturalWidth,
@@ -277,5 +319,6 @@ function ImagePage({
         })
       }
     />
+    </div>
   )
 }

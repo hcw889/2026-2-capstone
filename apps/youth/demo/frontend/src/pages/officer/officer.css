@@ -376,7 +376,9 @@
 
 .viewer__paper {
   position: relative;
-  display: inline-block;
+  display: block;
+  width: fit-content;
+  margin-inline: auto;
   background: #fff;
   box-shadow: 0 1px 6px rgb(0 0 0 / 40%);
 }
@@ -384,6 +386,7 @@
 .viewer__canvas,
 .viewer__image {
   display: block;
+  max-width: none;
   transform-origin: top left;
 }
 
@@ -661,3 +664,22 @@
 }
 .review__criteria { font-size: 12px; color: #475569; }
 .officer__criteria-tab { margin: 10px 0; padding: 7px 12px; }
+
+.review__job-group + .review__job-group {
+  margin-top: 16px;
+  border-top: 1px solid var(--ui-color-divider);
+  padding-top: 16px;
+}
+.review__job-group h4 { margin: 0 0 8px; }
+.review__job-group dl { margin: 0; }
+.review__job-group dl > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 25%) minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 0;
+}
+.review__job-group dt { color: var(--ui-color-text-secondary); }
+.review__job-group dd { margin: 0; overflow-wrap: anywhere; }
+.review__job-state { color: var(--ui-color-primary); }
+.review__request-record p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.supplement-form textarea { width: 100%; box-sizing: border-box; margin-block: 8px; padding: 10px; font: inherit; }

@@ -21,7 +21,7 @@ import {
   type UploadedDocument,
 } from '../../api.ts'
 import DownloadLink from '../../components/DownloadLink.tsx'
-import FilePreview from '../../components/ApplicantFilePreview.tsx'
+import DocumentFile from './DocumentFile.tsx'
 import { Skeleton, SkeletonCard, SkeletonLine } from '../../components/Skeleton.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import Modal from '../../components/ApplicantModal.tsx'
@@ -74,7 +74,7 @@ function PendingFile({file, url, job, onCancel, onRetry}: { file: File; url: str
     </div>
     <p>{job?.status !== 'failed' && job?.status !== 'queued' && <Spinner />} {label}</p>
     {job?.status === 'sending' && <><ProgressBar indeterminate={percentage === null} value={job.sent} max={job.total} label="파일 전송" />{percentage !== null && <p>{percentage}% 전송</p>}</>}
-    {reading && <><ProgressBar indeterminate label="서류 자동 확인" /><p>{elapsed}초 경과 · 분석이 끝나면 결과를 표시합니다.</p></>}
+    {reading && <><ProgressBar indeterminate label="파일 확인" /><p>{elapsed}초 경과 · 파일을 확인하고 저장하고 있습니다.</p></>}
     {slow && <Notice tone="warning">평소보다 오래 걸리고 있습니다. 창을 닫지 말고 기다려 주세요.</Notice>}
     {job?.error && <Notice tone="danger">{job.error}<p>이 화면을 떠나면 파일을 다시 선택해야 합니다. 서버의 서류 상태를 먼저 확인해 주세요.</p></Notice>}
     {job?.hint && <p>{job.hint}</p>}
@@ -84,58 +84,6 @@ function PendingFile({file, url, job, onCancel, onRetry}: { file: File; url: str
 }
 
 
-/**
- * 판정 도장. 서류 접수 때 찍는 도장처럼 결과를 한 번에 보여준다.
- * 슬롯 머리 오른쪽에 하나만 둔다 — 상태를 여러 곳에서 반복하지 않는다.
- */
-/** 파일 형식 표시 (PDF·JPG·PNG). */
-function fileKind(name: string): string {
-  return (name.split('.').pop() ?? '').toUpperCase().slice(0, 4) || 'FILE'
-}
-
-function isPdf(doc: UploadedDocument): boolean {
-  return (doc.file_format || doc.file_name).toLowerCase().endsWith('pdf')
-}
-
-function DocumentThumbnail({ doc, onClick }: { doc: UploadedDocument; onClick: () => void }) {
-  const [ready, setReady] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const pdf = isPdf(doc)
-  const extension = fileKind(doc.file_name)
-  const kind = extension === 'JPEG' ? 'JPG' : extension
-
-  return (
-    <button
-      type="button"
-      className="dresult__kind"
-      onClick={onClick}
-      aria-label={`${doc.file_name} 크게 보기`}
-    >
-      {!failed && (pdf ? (
-        <PdfPages
-          url={doc.file_url}
-          width={56}
-          maxHeight={76}
-          maxPages={1}
-          className={ready ? 'dresult__pages dresult__pages--ready' : 'dresult__pages'}
-          onReady={() => setReady(true)}
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <img
-          className="dresult__image"
-          src={doc.file_url}
-          alt=""
-          onLoad={() => setReady(true)}
-          onError={() => setFailed(true)}
-        />
-      ))}
-      {(!ready || failed) && <span className="dresult__fallback">{kind}</span>}
-      {ready && !failed && <span className="dresult__badge">{kind}</span>}
-    </button>
-  )
-}
-
 function DocumentResult({
   doc,
   onRetry,
@@ -143,35 +91,15 @@ function DocumentResult({
   doc: UploadedDocument
   onRetry: () => void
 }) {
-  const [viewing, setViewing] = useState(false)
   const status = doc.status ?? 'UPLOADED'
   return (
     <div className={`dresult dresult--${status.toLowerCase()}`}>
-      <div className="dresult__file">
-        <DocumentThumbnail key={doc.file_url} doc={doc} onClick={() => setViewing(true)} />
-        <div className="dresult__body">
-          <button type="button" className="dresult__name" onClick={() => setViewing(true)}>
-            {doc.file_name}
-          </button>
-        </div>
-        <div className="dresult__actions">
-          <button type="button" className="btn btn--small" onClick={() => setViewing(true)}>
-            미리보기
-          </button>
-          <DownloadLink url={doc.file_url} name={doc.file_name} />
-          <button type="button" className="btn btn--small dresult__retry" onClick={onRetry}>
-            다시 올리기
-          </button>
-        </div>
-      </div>
-      {viewing && (
-        <FilePreview
-          url={doc.file_url}
-          name={doc.file_name}
-          kind={(doc.file_format || doc.file_name).toLowerCase().endsWith('pdf') ? 'pdf' : 'image'}
-          onClose={() => setViewing(false)}
-        />
-      )}
+      <DocumentFile doc={doc}>
+        <DownloadLink url={doc.file_url} name={doc.file_name} />
+        <button type="button" className="btn btn--small dresult__retry" onClick={onRetry}>
+          다시 올리기
+        </button>
+      </DocumentFile>
 
       {status === 'REUPLOAD_REQUIRED' && <p className="dresult__automatic">자동 확인 결과입니다. 사유와 해결 방법을 확인한 뒤 다시 올려 주세요.</p>}
       {doc.findings.map((f) => (

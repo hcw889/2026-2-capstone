@@ -355,3 +355,7 @@
 .pdf-form__contents .is-missing:focus-visible { outline-color: var(--danger-60); outline-offset: 3px; }
 .pdf-form__contents.is-attempted .is-missing { outline-width: 2.5px; }
 .pdf-form__contents.is-attempted .pdf-form__group-missing { border-width: 1.5px; }
+/* 취업 신청서의 연속된 행에서는 테두리를 칸 안으로 그려 표의 구분선을 남긴다. */
+.pdf-form__contents[data-job-application] .pdf-form__text:is(.is-missing, :focus-visible) {
+  outline-offset: -3px;
+}

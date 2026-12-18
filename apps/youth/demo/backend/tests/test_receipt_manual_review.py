@@ -212,7 +212,7 @@ def test_invalid_or_automatic_slot_is_rejected_before_processing(client, monkeyp
     assert snapshot() == before
 
 
-def test_mixed_pdf_receipt_slot_does_not_fill_other_slot_and_other_slot_still_uses_ocr(client, monkeypatch):
+def test_mixed_pdf_receipt_slot_does_not_fill_other_slot_and_interview_also_skips_ocr(client, monkeypatch):
     aid = new_job(client, [{"item_type": "suit", "count": 1, "receipts": [10000]}])
     with pymupdf.open(stream=pdf(), filetype="pdf") as mixed:
         page = mixed.new_page()
@@ -231,7 +231,8 @@ def test_mixed_pdf_receipt_slot_does_not_fill_other_slot_and_other_slot_still_us
     monkeypatch.setattr(documents, "read_document", reader)
     other = attachment(client, aid, "interview_1_confirmation", content)
     assert other.status_code == 200, other.text
-    assert calls == [(content, DocType.INTERVIEW_CONFIRMATION)]
+    assert calls == []
+    assert receipt_document(aid, "interview_1_confirmation").ocr_json["tier"] == "manual_evidence"
     assert other.json()["document_id"] != receipt.json()["document_id"]
 
 

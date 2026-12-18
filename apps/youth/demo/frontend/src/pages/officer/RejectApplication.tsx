@@ -17,6 +17,7 @@ import './reject-application.css'
 export interface RejectSummary { name: string; application_no: string; program_name?: string }
 
 interface Props {
+  manual?: boolean
   applicationId: number
   role: string
   /** 머리에 보일 신청자·신청번호. 부모가 이미 읽은 값이 없으면 `load`로 읽는다. */
@@ -29,7 +30,7 @@ interface Props {
   onSaved: () => void
 }
 
-export default function RejectApplication({ applicationId, role, load, extraReasons, onCancel, onSubmit, verify, onSaved }: Props) {
+export default function RejectApplication({ manual = false, applicationId, role, load, extraReasons, onCancel, onSubmit, verify, onSaved }: Props) {
   const [summary, setSummary] = useState<RejectSummary | null>(null)
   const [reasons, setReasons] = useState<string[] | null>(null)
   const [picked, setPicked] = useState<string[]>([])
@@ -51,11 +52,11 @@ export default function RejectApplication({ applicationId, role, load, extraReas
   const uid = useId()
   useEffect(() => {
     let current = true
-    Promise.all([load(), fetchApplicationReasons(applicationId, role), extraReasons ? extraReasons() : Promise.resolve([]), verify()])
-      .then(([info, data, extra, snapshot]) => { if (current) { if (!baseline.current) baseline.current = snapshot; setSummary(info); setReasons(reasonLines(data, extra)); setError('') } })
+    Promise.all([load(), manual ? null : fetchApplicationReasons(applicationId, role), extraReasons ? extraReasons() : Promise.resolve([]), verify()])
+      .then(([info, data, extra, snapshot]) => { if (current) { if (!baseline.current) baseline.current = snapshot; setSummary(info); setReasons(data ? reasonLines(data, extra) : []); setError('') } })
       .catch((problem: unknown) => { if (current) setError(problem instanceof Error ? problem.message : '반려할 신청 정보를 불러오지 못했습니다.') })
     return () => { current = false }
-  }, [applicationId, role, load, extraReasons, verify, attempt])
+  }, [applicationId, role, load, extraReasons, verify, attempt, manual])
   useEffect(() => { if (summary) heading.current?.focus() }, [summary])
   const pick = (reason: string, on: boolean) => {
     setPicked((prior) => on ? [...prior, reason] : prior.filter((value) => value !== reason))
@@ -111,22 +112,22 @@ export default function RejectApplication({ applicationId, role, load, extraReas
         <h1 ref={heading} tabIndex={-1}>반려 처리</h1>
         <p>{summary.name} · {summary.application_no}</p>
       </header>
-      <section className="om-card reject-page__section" aria-labelledby={`${uid}-reasons`}>
+      {!manual && <section className="om-card reject-page__section" aria-labelledby={`${uid}-reasons`}>
         <h2 id={`${uid}-reasons`}>① 반려 사유 고르기</h2>
         <p className="om-subtle">이 신청의 확인 필요 항목입니다. 고른 사유가 신청자 안내에 한 줄씩 들어갑니다.</p>
         {reasons && reasons.length ? <ul className="reject-page__reasons">{reasons.map((reason) => <li key={reason}>
           <label><input type="checkbox" checked={picked.includes(reason)} disabled={busy} onChange={(event) => pick(reason, event.target.checked)} />{reason}</label>
         </li>)}</ul> : <p className="reject-page__empty">기록된 확인 필요 항목이 없습니다. 아래에 반려 사유를 직접 써 주세요.</p>}
-      </section>
+      </section>}
       <section className="om-card reject-page__section" aria-labelledby={`${uid}-notice`}>
-        <h2 id={`${uid}-notice`}>② 신청자에게 보낼 반려 안내</h2>
+        <h2 id={`${uid}-notice`}>{manual ? '①' : '②'} 신청자에게 보낼 반려 안내</h2>
         <label htmlFor={`${uid}-notice-input`} className="om-subtle">신청자 마이페이지에 그대로 보입니다. 내용을 고칠 수 있습니다.</label>
         <textarea id={`${uid}-notice-input`} className="reject-page__notice" rows={7} maxLength={NOTICE_MAX} value={notice} disabled={busy}
           placeholder={`${NOTICE_INTRO}\n- 반려 사유를 적어 주세요.`} onChange={(event) => setNotice(event.target.value)} aria-required="true" />
         <p className="om-subtle reject-page__count">{notice.length.toLocaleString('ko-KR')} / {NOTICE_MAX.toLocaleString('ko-KR')}자</p>
       </section>
       <section className="om-card reject-page__section" aria-labelledby={`${uid}-memo`}>
-        <h2 id={`${uid}-memo`}>③ 내부 메모 <span className="om-subtle">(선택 · 신청자에게 보이지 않음)</span></h2>
+        <h2 id={`${uid}-memo`}>{manual ? '②' : '③'} 내부 메모 <span className="om-subtle">(선택 · 신청자에게 보이지 않음)</span></h2>
         <textarea aria-labelledby={`${uid}-memo`} rows={3} maxLength={2000} value={memo} disabled={busy} onChange={(event) => setMemo(event.target.value)} />
       </section>
       {error && <p className="om-notice" role="alert">{error}</p>}

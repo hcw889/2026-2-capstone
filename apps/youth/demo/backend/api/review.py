@@ -287,16 +287,16 @@ def _blockers(app: Application) -> list[dict[str, Any]]:
     from ..receipt_review import is_receipt
     from . import common
 
-    receipt_slots = {req.slot_key: req for req in checklist if req.upload and is_receipt(req)}
+    manual_slots = {req.slot_key: req for req in checklist if req.upload and (req.manual_evidence or is_receipt(req))}
     for document in documents:
-        req = receipt_slots.get(document.slot_key)
+        req = manual_slots.get(document.slot_key)
         if req is None:
             continue
         original = (common.STORAGE.parent / document.file_path).resolve()
         if not original.is_relative_to(common.STORAGE.resolve()) or not original.is_file():
             items.append({
                 "kind": "document", "target": req.slot_key, "label": req.label,
-                "message": "영수증 원본 파일을 찾을 수 없습니다. 원본을 다시 올려 주세요.", "goto": "upload",
+                "message": f"{'영수증' if is_receipt(req) else '증빙'} 원본 파일을 찾을 수 없습니다. 원본을 다시 올려 주세요.", "goto": "upload",
             })
 
     # 근로확인서류가 있는 사업에서만 근로유형을 묻는다. 취업패키지는 근로요건이
@@ -364,7 +364,8 @@ def _form_summary(app: Application) -> list[dict[str, str]]:
         return str(form1.get(key) or "")
 
     return [
-        {"label": label, "value": value_of(key)}
+        {"label": label, "value": value_of(key),
+         **({"slot_key": "bank_account"} if key == "bankbookFileName" else {})}
         for key, label in program.summary_fields
     ]
 
@@ -420,7 +421,11 @@ def _supplement(
     app: Application, program: ProgramConfig, review: Review | None
 ) -> dict[str, Any] | None:
     if app.program_code == JOB_PACKAGE:
-        return supplement_view(review, supplement_for_application(app))
+        view = supplement_view(review, supplement_for_application(app))
+        if view and view.get("message") and view["state"] == "open":
+            from ..job_fields import job_fields
+            view["fields"] = [f for f in job_fields(app, subsidy_rows(app.id), review) if f["editable"]]
+        return view
     policy = supplement_for_application(app)
     if not policy["allowed"]:
         return None
@@ -517,8 +522,10 @@ def _run_review(app: Application) -> Review:
     requirements = checklist_for(app)
     receipt_slots = {req.slot_key for req in requirements if is_receipt(req)}
     receipt_rows = [row for row in rows if row["slot_key"] in receipt_slots]
-    rows = [row for row in rows if row["slot_key"] not in receipt_slots]
-    engine_requirements = [req for req in requirements if not is_receipt(req)]
+    manual_slots = {req.slot_key: req for req in requirements if req.manual_evidence and not is_receipt(req)}
+    manual_rows = [row for row in rows if row["slot_key"] in manual_slots]
+    rows = [row for row in rows if row["slot_key"] not in receipt_slots and row["slot_key"] not in manual_slots]
+    engine_requirements = [req for req in requirements if not req.manual_evidence and not is_receipt(req)]
 
     # 서식5는 파일이 아니라 전자서명 + 동의 로그로 갈음한다 (R1.2 / E4).
     consents = list_consents(app.id or 0)
@@ -589,6 +596,17 @@ def _run_review(app: Application) -> Review:
     final_status = result.status.value
     non_receipt_final_status = final_status
     stage1_status = result.stage1.status.value
+    if manual_rows:
+        # 원본만 보관하는 증빙에는 분류 실패나 추출값을 만들지 않는다.
+        for row in manual_rows:
+            payload.setdefault("documents", []).append({
+                "document_id": row["document_id"], "slot_key": row["slot_key"],
+                "doc_type": str(manual_slots[row["slot_key"]].doc_type), "file_name": row["file_name"],
+                "file_format": row["file_format"], "file_ref": f"/api/files/{row['document_id']}",
+                "ocr_confidence": None, "status": "NEEDS_REVIEW",
+            })
+        stage1_status = _merge_statuses(stage1_status, "NEEDS_REVIEW")
+        final_status = _merge_statuses(final_status, "NEEDS_REVIEW")
     if receipt_rows:
         for row in receipt_rows:
             payload.setdefault("documents", []).append({

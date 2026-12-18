@@ -16,7 +16,7 @@ import { confirmOfficerLeave } from './review-navigation.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
-  OFFICER_QUEUES,
+
   OFFICER_SORTS,
   fetchOfficerList,
   fetchReviewDetail,
@@ -36,30 +36,21 @@ import ReviewDetail from './ReviewDetail.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import { currentParams, routeUrl } from '../../navigation-url.ts'
 import { YOUTH_PROGRAM } from '../../officer-scope.ts'
+import { JOB_TABS } from './list-tabs.ts'
 import './officer.css'
 
-/** 처음 여는 구분은 확인 필요, 정렬은 중요도순이다 — 담당자가 지금 봐야 할 건부터 보인다. */
+/** 취업패키지는 처음 접수한 순서대로 검토한다. */
 const DEFAULT_QUERY: OfficerListQuery = {
-  role: 'province', program: YOUTH_PROGRAM, sort: 'importance', queue: 'needs_check', page: 1, page_size: 20,
+  role: 'province', program: YOUTH_PROGRAM, sort: 'submitted', queue: 'applied', page: 1, page_size: 20,
 }
 /** 주소에 그대로 싣는 목록 조건. 구분은 기본값이면 싣지 않으므로 따로 다룬다. */
 const QUERY_KEYS = ['region', 'town', 'submitted_from', 'submitted_to', 'q'] as const
 const SEARCH_MAX = 50
 
-/**
- * 주소에서 읽은 구분.
- *
- * 예전 링크에는 구분 대신 처리상태(`status`)와 AI판정(`ai`)이 붙어 있다. 그 조합에
- * 가장 가까운 구분을 연다: 판단한 건은 처리 완료, 미처리이면서 적합은 적합, 그 밖의
- * 미처리는 확인 필요. 그 값들은 첫 주소 쓰기에서 지워진다.
- */
 function savedQueue(params: URLSearchParams): OfficerQueue {
-  const queue = params.get('queue') as OfficerQueue
-  if (OFFICER_QUEUES.includes(queue)) return queue
   const status = params.get('status') ?? params.get('o_status')
-  if (status === 'approve' || status === 'hold' || status === 'reject') return 'done'
-  const ai = params.get('ai') ?? params.get('o_ai_status')
-  return status === 'pending' && ai === 'PASS' ? 'pass' : 'needs_check'
+  const queue = JOB_TABS.find(key => key === params.get('queue'))
+  return queue ?? (status === 'reject' ? 'rejected' : status === 'approve' ? 'selected' : 'applied')
 }
 
 function savedOfficerPage(basePath: string): {
@@ -88,10 +79,8 @@ function savedOfficerPage(basePath: string): {
   }
   query.q = query.q?.trim().slice(0, SEARCH_MAX) || undefined
   query.queue = savedQueue(params)
-  // 반려 탭은 처리 완료 + 반려 필터다(list-tabs.ts).
-  if (query.queue === 'done' && (params.get('status') ?? params.get('o_status')) === 'reject') query.status = 'reject'
   const sort = params.get('sort') as OfficerSort
-  if (OFFICER_SORTS.some((item) => item.key === sort)) query.sort = sort
+  if (sort !== 'importance' && OFFICER_SORTS.some((item) => item.key === sort)) query.sort = sort
   const page = Number(params.get('page') ?? params.get('o_page'))
   const pageSize = Number(params.get('page_size') ?? params.get('o_page_size'))
   if (Number.isSafeInteger(page) && page > 0) query.page = page
@@ -162,13 +151,22 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
 
   useEffect(() => { void reload() }, [reload])
 
-  // 다른 창에서 보완 제출을 마치고 목록으로 돌아오면 최신 상태를 보여 준다.
+  // 보완 대기 중에는 재제출을 반영한다. 일괄 처리 중 선택한 행과 버전은 유지한다.
   useEffect(() => {
-    if (open || showCriteria) return
-    const refresh = () => { void reload() }
+    if (open || showCriteria || busy || selected.length) return
+    let pending = false
+    const refresh = async () => {
+      if (pending || document.hidden) return
+      pending = true
+      try { await reload() } finally { pending = false }
+    }
+    const timer = query.queue === 'supplement' ? window.setInterval(refresh, 15000) : undefined
     window.addEventListener('focus', refresh)
-    return () => window.removeEventListener('focus', refresh)
-  }, [open, showCriteria, reload])
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [open, showCriteria, busy, selected.length, query.queue, reload])
 
   useEffect(() => {
     const path = showCriteria
@@ -219,9 +217,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
     })
       .then(({ processed }) => {
         setSelected([])
-        setNotice(query.queue === 'done'
-          ? `${processed}건의 처리상태를 바꿨습니다.`
-          : `${processed}건을 처리 완료로 옮겼습니다.`)
+        setNotice(`${processed}건의 처리 상태를 바꿨습니다.`)
         return reload()
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
@@ -261,7 +257,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
       {showCriteria && query.role === 'province' ? (
         <section className="panel"><h2 className="panel__title">심사 기준</h2><div className="panel__body"><p>취업지원패키지는 기존에 확정된 기준으로 운영합니다. 사업 설정에서 신청 기간과 안내문을 변경할 수 있습니다.</p></div></section>
       ) : open?.reject ? (
-        <RejectApplication
+        <RejectApplication manual
           key={`reject:${open.id}`}
           applicationId={open.id}
           role={query.role}
@@ -273,7 +269,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
           verify={loadSummary}
           onSaved={() => {
             setOpen(null)
-            setNotice('반려했습니다. 처리 완료 구분에서 확인할 수 있습니다.')
+            setNotice('반려했습니다. 반려 구분에서 확인할 수 있습니다.')
             void reload()
           }}
         />
