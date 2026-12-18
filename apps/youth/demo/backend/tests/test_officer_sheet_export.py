@@ -112,18 +112,52 @@ def test_export_exception_is_limited_to_sheet_files():
     }
 
 
-def job_application(client, number, *, region="전주시", name="가상신청", holder="가상예금주", **kwargs):
+def job_application(client, number, *, region="전주시", address=None, name="가상신청", holder="가상예금주", **kwargs):
     identifier = seeded(client, number, **kwargs)
     with models.get_session() as session:
         app = session.get(models.Application, identifier)
         app.form1_json = {
-            "name": name, "address": f"전북특별자치도 {region} 가상동 0",
+            "name": name, "address": address or f"전북특별자치도 {region} 가상동 0",
             "accountHolder": holder, "bankName": "합성은행", "accountNo": f"00{number}-012-03",
             "email": "private@example.invalid", "job.signature": "synthetic-original",
         }
         session.add(app)
         session.commit()
     return identifier
+
+
+def test_job_list_and_sheets_show_only_explicit_towns(client):
+    examples = [
+        ("전북 완주군 가상5로 0 102동 0000호", "완주군", ""),
+        ("전주시 덕진구 송천동 0 101동", "전주시", "송천동"),
+        ("전북특별자치도 전주시 덕진구 가상로 0 (우아동3가, 가상아파트) 102동", "전주시", "우아동"),
+        ("전라북도 익산시 가상동로 0 제103동", "익산시", ""),
+        ("완주군 봉동읍 가상리 0", "완주군", "봉동읍"),
+        ("전북 완주군 이서면 전주로 0", "완주군", "이서면"),
+        ("전북 익산시 가상로 0 102동 0000호 (영등동)", "익산시", "영등동"),
+        ("전북 전주시 덕진구 송천1동 0", "전주시", ""),
+        ("[00000] 전북특별자치도전주시완산구효자동1가 0", "전주시", "효자동"),
+        ("전북 군산시 가상길 0 202동", "군산시", ""),
+    ]
+    expected = {}
+    for number, (address, region, town) in enumerate(examples, 1):
+        job_application(client, number, address=address)
+        expected[f"FAKE-CANCEL-{number:03}"] = (region, town)
+    for filters in (dict(role="province"), dict(role="city", region="완주군")):
+        scope = {key: pair for key, pair in expected.items() if "region" not in filters or pair[0] == filters["region"]}
+        params = dict(program="job_package", queue="applied", **filters)
+        data = client.get("/api/officer/applications", params=params).json()
+        assert {row["application_no"]: (row["region"], row["town"]) for row in data["rows"]} == scope
+        for all_statuses in (False, True):
+            response = client.post(PATH, json=listing(client, all_statuses=all_statuses, **params))
+            assert response.status_code == 200
+            rows, raw = sheet_cells(response.content)
+            assert {row[0]: (row[1], row[2] or "") for row in rows[1:]} == scope
+            assert "102동" not in raw and "0000호" not in raw
+    town = client.get("/api/officer/applications", params={
+        "role": "town", "program": "job_package", "region": "군산시", "queue": "applied",
+    }).json()
+    assert town["scope"]["towns"] == [] and town["rows"] == []
 
 
 def test_job_tabs_and_all_statuses_export_one_row_per_number(client):

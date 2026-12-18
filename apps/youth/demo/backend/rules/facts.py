@@ -426,6 +426,29 @@ def extract_region(address: str, known_regions: list[str]) -> str:
     return ""
 
 
+def job_officer_location(address: str, known_regions: list[str]) -> tuple[str, str]:
+    """취업패키지 담당자 목록과 엑셀에는 주소에 명시된 행정구역만 표시한다."""
+    # 도로명이나 건물명에 다른 시군의 약칭이 있어도 주소 앞쪽의 시군이 우선이다.
+    tail = re.sub(r"^(?:\[\d{5}\]|\(\d{5}\)|\d{5})\s*", "", address.strip())
+    tail = re.sub(r"^(?:전북특별자치도|전라북도|전북)\s*", "", tail)
+    first = re.split(r"[\s,]", tail, maxsplit=1)[0]
+    region = ""
+    for name in known_regions:
+        if tail.startswith(name) or first == name[:-1]:
+            region = name
+            tail = tail.removeprefix(name if tail.startswith(name) else first).strip()
+            break
+    if region == "전주시":
+        tail = re.sub(r"^(?:완산구|덕진구)\s*", "", tail)
+
+    # 도로명 중간의 '동'과 상세주소의 '102동'은 제외한다. 괄호 안 '송천동1가'도 인식한다.
+    for token in re.split(r"[\s,()（）]+", tail):
+        match = re.fullmatch(r"([가-힣]+(?:읍|면|동))(?:\d+가)?", token)
+        if match:
+            return region, match.group(1)
+    return region, ""
+
+
 #: 읍·면·동 토큰. 주소 문자열의 세 번째 행정단위에 해당한다.
 _TOWN_SUFFIXES = ("읍", "면", "동")
 

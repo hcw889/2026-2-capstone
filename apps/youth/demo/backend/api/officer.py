@@ -48,7 +48,7 @@ from ..models import (
 )
 from ..rules.ocr_trust import project_score_uncertainty
 
-from ..rules.facts import extract_region, extract_town
+from ..rules.facts import extract_region, extract_town, job_officer_location
 from ..rules.age_eligibility import assess_age
 from ..rules.doc_types import DocType
 from ..rules.programs import (
@@ -208,10 +208,12 @@ class Entry:
         self.program = program
         form1 = generic.officer_form_values(app) if generic.is_generic(app.program_code) else app.form1_json or {}
         self.name = str((app.identity_json or {}).get("name") or "") if generic.is_generic(app.program_code) else str(form1.get("name") or "")
-        self.region = extract_region(
-            str(form1.get("address") or ""), program.target_regions
-        )
-        self.town = extract_town(str(form1.get("address") or ""), self.region)
+        address = str(form1.get("address") or "")
+        if app.program_code == JOB_PACKAGE:
+            self.region, self.town = job_officer_location(address, program.target_regions)
+        else:
+            self.region = extract_region(address, program.target_regions)
+            self.town = extract_town(address, self.region)
 
     @property
     def ai_status(self) -> str | None:
@@ -408,7 +410,8 @@ def _scope(
     if role.requires_town:
         towns = sorted({e.town for e in scoped if e.town})
         picked_town = town or (towns[0] if towns else "")
-        scoped = [e for e in scoped if e.town == picked_town]
+        # 취업패키지에서 행정동이 없는 주소끼리 빈 관할로 묶이지 않게 한다.
+        scoped = [e for e in scoped if e.town == picked_town and (picked_town or e.app.program_code != JOB_PACKAGE)]
 
     return picked_region, picked_town, scoped
 
