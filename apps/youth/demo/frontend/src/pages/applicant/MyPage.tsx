@@ -137,11 +137,10 @@ export default function MyPage({ applicationId, onStatus, onRestart }: {
       )}
 
       {/* 심사 안내는 접지 않고 바로 보인다. 접수 순번은 혼란을 주므로 보이지 않는다(서버 안내 문구에도 순번이 있어 쓰지 않는다). */}
-      {!cancelled && (data.result_notice || data.first_come?.quota != null) && (
+      {!cancelled && data.result_notice && (
         <Notice tone="info" title="심사 안내" className="mypage__guide">
           <ul>
-            {data.result_notice && <li>{data.result_notice}</li>}
-            {data.first_come?.quota != null && <li>전체 지원 목표는 항목별 회차를 합해 {data.first_come.quota.toLocaleString('ko-KR')}건입니다.</li>}
+            <li>{data.result_notice}</li>
           </ul>
         </Notice>
       )}
