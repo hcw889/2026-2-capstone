@@ -22,6 +22,8 @@ import {
   type SubsidyState,
 } from '../../api.ts'
 import useBeforeUnload from '../../hooks/useBeforeUnload.ts'
+import { groupWonDigits } from '../../forms/job-input.ts'
+import { phoneCursorPosition } from '../../forms/phone.ts'
 import { friendlyError } from '../../lib/error-copy.ts'
 import MoreInfo from '../../components/MoreInfo.tsx'
 import Notice from '../../components/Notice.tsx'
@@ -30,13 +32,14 @@ import './subsidy-items.css'
 const won = (value: number) => `${value.toLocaleString('ko-KR')}원`
 
 /** 화면 상태: 항목별 회차와 회차별 영수증 금액 문자열. */
-type Draft = Record<string, { count: number; receipts: string[]; links: (number | null)[] }>
+type Draft = Record<string, { selectedInForm: boolean; count: number; receipts: string[]; links: (number | null)[] }>
 
 function toDraft(catalog: SubsidyCatalogItem[], selections: SubsidySelection[]): Draft {
   const draft: Draft = {}
   for (const item of catalog) {
     const hit = selections.find((s) => s.item_type === item.item_type)
     draft[item.item_type] = {
+      selectedInForm: (hit?.count ?? 0) > 0,
       count: hit?.count ?? 0,
       receipts: Array.from({ length: item.max_count }, (_, i) => {
         const value = hit?.receipts[i]
@@ -50,7 +53,7 @@ function toDraft(catalog: SubsidyCatalogItem[], selections: SubsidySelection[]):
 
 function toSelections(draft: Draft): SubsidySelection[] {
   return Object.entries(draft)
-    .filter(([, v]) => v.count > 0)
+    .filter(([, v]) => v.selectedInForm && v.count > 0)
     .map(([item_type, v]) => ({
       item_type,
       count: v.count,
@@ -68,7 +71,7 @@ function ItemCard({
   onInterviewLink,
 }: {
   item: SubsidyCatalogItem
-  draft: { count: number; receipts: string[]; links: (number | null)[] }
+  draft: Draft[string]
   onCount: (count: number) => void
   onReceipt: (index: number, value: string) => void
   interviewMax: number
@@ -79,13 +82,13 @@ function ItemCard({
   const picked = draft.count > 0
 
   return (
-    <li className={picked ? 'sitem sitem--on' : 'sitem'}>
+    <li className={picked ? 'sitem sitem--on' : draft.selectedInForm ? 'sitem' : 'sitem sitem--disabled'}>
       <div className="sitem__head">
         <label className="sitem__check">
           <input
             type="checkbox"
             checked={picked}
-            disabled={!picked && allowedCount === 0}
+            disabled={!draft.selectedInForm || (!picked && allowedCount === 0)}
             onChange={(e) => onCount(e.target.checked ? 1 : 0)}
           />
           <span className="sitem__label">{item.label}</span>
@@ -94,7 +97,7 @@ function ItemCard({
         <span className="sitem__count">{item.count_label}{item.count_scope !== 'application' && ` · 남은 ${allowedCount}회`}</span>
       </div>
 
-      <p className="sitem__desc">{item.description}</p>
+      <p className="sitem__desc">{draft.selectedInForm ? item.description : '신청서에서 선택하지 않은 항목입니다.'}</p>
       {item.note && <MoreInfo summary="자세히 보기" className="sitem__more"><p>{item.note}</p></MoreInfo>}
 
       {picked && (
@@ -134,9 +137,19 @@ function ItemCard({
                   {item.max_count > 1 ? `${i + 1}회차 ` : ''}결제영수증 금액
                   <input
                     inputMode="numeric"
-                    value={draft.receipts[i] ?? ''}
+                    value={groupWonDigits(draft.receipts[i] ?? '')}
                     aria-label={`${item.label} ${i + 1}회차 결제영수증 금액`}
-                    onChange={(e) => onReceipt(i, e.target.value.replace(/\D/g, ''))}
+                    onChange={(e) => {
+                      const input = e.currentTarget
+                      const caret = input.selectionStart ?? input.value.length
+                      const right = input.value.slice(caret).replace(/\D/g, '').length
+                      const digits = input.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '')
+                      const formatted = groupWonDigits(digits)
+                      const pos = phoneCursorPosition(formatted, digits.length - right)
+                      input.value = formatted
+                      input.setSelectionRange(pos, pos)
+                      if (digits !== draft.receipts[i]) onReceipt(i, digits)
+                    }}
                   />
                   <span>원</span>
                 </label>
@@ -162,8 +175,10 @@ function ItemCard({
 export default function SubsidyItems({
   applicationId,
   onChanged,
+  onSaving,
 }: {
   applicationId: number
+  onSaving: (saving: boolean) => void
   /** 저장이 끝났을 때. 상위가 서류 체크리스트를 다시 읽는다. */
   onChanged?: (state: SubsidyState) => void
 }) {
@@ -173,7 +188,8 @@ export default function SubsidyItems({
   const [error, setError] = useState('')
   const [edited, setEdited] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const pendingSaves = useRef(0)
+  const queued = useRef<Draft | null>(null)
+  const saving = useRef(false)
   useBeforeUnload(busy || (edited && !!error))
   const showSkeleton = useDelayedFlag(!state && !error)
 
@@ -189,23 +205,34 @@ export default function SubsidyItems({
     return () => { active = false }
   }, [applicationId, attempt])
 
-  /** 입력이 바뀔 때마다 서버에 저장한다. 지급액 계산은 서버가 단일 소스다. */
-  const save = (next: Draft) => {
+  // API는 전체 항목을 교체한다. 빠르게 입력할 때 이전 금액이 뒤늦게 덮어쓰지 않도록
+  // 진행 중인 저장 뒤에는 가장 최근 입력만 보낸다.
+  const save = async (next: Draft) => {
     setDraft(next)
     setEdited(true)
     setError('')
-    pendingSaves.current += 1
+    queued.current = next
+    if (saving.current) return
+    saving.current = true
     setBusy(true)
-    saveSubsidyItems(applicationId, toSelections(next))
-      .then((s) => {
-        setState(s)
-        onChanged?.(s)
-      })
-      .catch((e: unknown) => setError(friendlyError(e, '지원 항목을 저장하지 못했습니다. 다시 시도해 주세요.')))
-      .finally(() => {
-        pendingSaves.current -= 1
-        if (pendingSaves.current === 0) setBusy(false)
-      })
+    onSaving(true)
+    try {
+      while (queued.current) {
+        const latest = queued.current
+        queued.current = null
+        try {
+          const saved = await saveSubsidyItems(applicationId, toSelections(latest))
+          setState(saved)
+          onChanged?.(saved)
+        } catch (e) {
+          if (!queued.current) setError(friendlyError(e, '지원 항목을 저장하지 못했습니다. 다시 시도해 주세요.'))
+        }
+      }
+    } finally {
+      saving.current = false
+      setBusy(false)
+      onSaving(false)
+    }
   }
 
   if (error && !state) return <Notice tone="danger" role="alert">{error}<button type="button" className="btn" onClick={() => { setError(''); setAttempt((value) => value + 1) }}>다시 시도하기</button></Notice>
@@ -229,8 +256,8 @@ export default function SubsidyItems({
     <div className="subsidy" id="subsidy-items">
       <section className="subsidy__intro">
         <h2>지원받을 항목을 고르세요</h2>
-        <p className="subsidy__lead">여러 개를 함께 고를 수 있습니다. 고른 항목에 따라 올릴 서류가 정해집니다.</p>
-        <p className="subsidy__save" role="status" aria-live="polite">{busy ? '저장 중…' : error ? '저장하지 못했습니다' : edited ? '저장했습니다' : '고르면 자동으로 저장됩니다.'}</p>
+        <p className="subsidy__lead">신청서에서 체크한 항목의 횟수와 영수증 금액을 확인해 주세요. 항목을 추가하려면 ‘이전’을 눌러 신청서에서 체크해 주세요.</p>
+        <p className="subsidy__save" role="status" aria-live="polite">{busy ? '저장 중…' : error ? '저장하지 못했습니다' : edited ? '저장했습니다' : '입력하면 자동으로 저장됩니다.'}</p>
         {state.notice && <MoreInfo summary="지급 방법 보기"><p>{state.notice}</p></MoreInfo>}
       </section>
 
@@ -239,26 +266,25 @@ export default function SubsidyItems({
           <ItemCard
             key={item.item_type}
             item={item}
-            draft={draft[item.item_type] ?? { count: 0, receipts: [], links: [] }}
+            draft={draft[item.item_type]}
             interviewMax={state.catalog.find((item) => item.item_type === 'interview')?.max_count ?? 2}
             onCount={(count) =>
               save({
                 ...draft,
                 [item.item_type]: {
+                  ...draft[item.item_type],
                   count,
-                  receipts: draft[item.item_type]?.receipts ?? [],
-                  links: Array.from({ length: item.max_count }, (_, index) => draft[item.item_type]?.links[index] ?? index + 1),
                 },
               })
             }
             onInterviewLink={(index, value) => {
-              const current = draft.suit ?? { count: 0, receipts: [], links: [] }
+              const current = draft.suit
               const links = [...current.links]
               links[index] = value
               save({ ...draft, suit: { ...current, links } })
             }}
             onReceipt={(index, value) => {
-              const current = draft[item.item_type] ?? { count: 0, receipts: [], links: [] }
+              const current = draft[item.item_type]
               const receipts = [...current.receipts]
               receipts[index] = value
               save({ ...draft, [item.item_type]: { ...current, receipts } })

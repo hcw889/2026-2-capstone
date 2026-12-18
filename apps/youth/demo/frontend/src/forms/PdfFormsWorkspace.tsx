@@ -17,7 +17,7 @@ import FormSignatureDialog from './FormSignatureDialog.tsx'
 import AccountInputs from './AccountInputs.tsx'
 import type { ConsentValue } from './consent-model.ts'
 import { isValidEmail, normalizeEmail } from './email.ts'
-import { addSecondRound, canAddSecondRound, formatJobInput, jobInputType, validJobInput } from './job-input.ts'
+import { addSecondRound, canAddSecondRound, examFields, formatJobInput, jobInputType, validJobInput } from './job-input.ts'
 import { formatPhone, isValidPhone, phoneCursorPosition } from './phone.ts'
 import { EMPTY_FORM1, type Form1Value } from './form1-model.ts'
 import { JOB_PACKAGE_SELF_CHECK_ITEMS, type SelfCheckAnswers } from './form2-model.ts'
@@ -36,6 +36,7 @@ type ActiveForm = { formNo: string; mode: 'edit' | 'preview' }
 interface Props {
   applicationId: number
   generic?: boolean
+  startOnApplication?: boolean
   identity: Identity | null
   form1: Form1Value
   answers: SelfCheckAnswers
@@ -152,13 +153,13 @@ export default function PdfFormsWorkspace(props: Props) {
 }
 
 function FormsEditor({
-  applicationId, identity, form1, answers, consent, generic = false,
+  applicationId, identity, form1, answers, consent, generic = false, startOnApplication = false,
   checkResult, onForm1, onAnswers, onConsent,
   onBusyChange, onFlush, onChangedSubsidy, onContinue, continuing, error, readOnly = false, onProgress, saveStatus,
 }: Props) {
   const [formNos, setFormNos] = useState<string[]>([])
   const [layouts, setLayouts] = useState<Record<string, FormLayout>>({})
-  const [preparing, setPreparing] = useState(!generic)
+  const [preparing, setPreparing] = useState(!generic && !startOnApplication)
   const panelRef = useRef<HTMLElement>(null)
   const availableFormCount = formNos.length ? formNos.length + (generic ? 0 : 1) : 0
   const [active, setActive] = useState<ActiveForm | null>(null)
@@ -307,9 +308,7 @@ function FormsEditor({
     if (!generic && formNo === 'job_application') {
       for (const item of subsidySelections) {
         if (item.item_type === 'photo') keys.push('job.photo.paymentDate', 'job.photo.cost')
-        if (item.item_type === 'certificate') {
-          for (let index = 1; index <= item.count; index++) keys.push(`job.certificate.${index}.date`)
-        }
+        if (item.item_type === 'certificate') keys.push(...examFields(item.count))
       }
     }
     for (const rule of layouts[formNo]?.requirements || []) {
@@ -329,6 +328,10 @@ function FormsEditor({
       return truthy(readForm(form1, key))
     }
     const format = jobInputType(key)
+    if (key.startsWith('job.certificate.')) {
+      const value = String(readForm(form1, key) ?? '').trim()
+      return !!value && (!format || validJobInput(format, value))
+    }
     if (format) return validJobInput(format, String(readForm(form1, key) ?? ''))
     if (key.startsWith('self_check.')) return !!answers[Number(key.split('.')[1])]
     if (key === 'consent.privacy') return !!consent.privacy
@@ -506,7 +509,7 @@ function FormsEditor({
       const first = Object.entries(layouts[formNo].fields).find(([key]) =>
         remaining.includes(key) || remaining.includes(fieldGroup(key)),
       )
-      if (preparing && !focusMissing) focusPanel()
+      if (!generic && !focusMissing) focusPanel()
       setPreparing(false)
       setPage(first?.[1].page ?? 0)
       setSignatureTarget(null)
@@ -688,6 +691,7 @@ function FormsEditor({
         style={{ ...boxStyle, fontSize: fitFont, textAlign: field.align || 'left' }}
         aria-label={label}
         placeholder={readOnly ? undefined : hint}
+        aria-required={(!generic && required && key.startsWith('job.certificate.')) || undefined}
         aria-invalid={(attempted && invalidFormat) || invalidEmail || (attempted && isMissing) || undefined}
         aria-describedby={(attempted && invalidFormat) || invalidEmail || (attempted && isMissing) ? 'pdf-field-guidance' : undefined}
         value={applyFieldFormat(dateValue, field.format)}
@@ -746,6 +750,9 @@ function FormsEditor({
   }
 
   const preparationStatus = itemLabelForStatus()
+  const formIndex = !preparing && active ? formNos.indexOf(active.formNo) : -1
+  const previousForm = formNos[formIndex - 1]
+  const nextForm = formNos[formIndex + 1]
   const hasMissingFields = active && (missing(active.formNo).length > 0 ||
     (active.formNo === 'job_application' && missingPreparation.some(isAccountField)))
   const busy = saving || continuing || accountBusy
@@ -902,6 +909,22 @@ function FormsEditor({
               </div>
             )}
             {viewerContent}
+            {!generic && !readOnly && (
+              <nav className="pdf-forms__form-navigation" aria-label="서식 이동">
+                {!preparing && (
+                  <button type="button" className="btn btn--small" disabled={busy}
+                    onClick={() => previousForm ? selectForm(previousForm) : selectPreparation()}>
+                    이전으로
+                  </button>
+                )}
+                {nextForm && (
+                  <button type="button" className="btn btn--primary btn--small" disabled={busy}
+                    onClick={() => selectForm(nextForm)}>
+                    다음으로
+                  </button>
+                )}
+              </nav>
+            )}
           </section>
         </div>
       )}
@@ -915,11 +938,6 @@ function FormsEditor({
           {formNos.filter((formNo) => missing(formNo).length > 0).map((formNo) => <li key={formNo}><button type="button" className="btn btn--quiet btn--small" disabled={busy} onClick={() => selectForm(formNo, true)}>{formLabel(formNo)} · 남은 {missing(formNo).length}개 작성하기</button></li>)}
         </ul>
       </Notice>}
-      {preparing && active && !allReady && !readOnly && (
-        <div className="flow__actions">
-          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => selectForm(formNos[0])}>신청서 작성하기</button>
-        </div>
-      )}
       {!readOnly && active && (!preparing || allReady) && <div className="flow__actions">
         <button type="button" className="btn btn--primary" disabled={continuing || saving || accountBusy} onClick={submitWorkspace}>
           {continuing && <Spinner />}{continuing ? '저장하는 중' : generic ? '서류 업로드로' : '지원 항목 선택하기'}

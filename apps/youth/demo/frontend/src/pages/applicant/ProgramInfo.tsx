@@ -164,22 +164,6 @@ export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
       </header></div>
       <div className="pinfo">
       <div className={posting.builtin ? 'pinfo__layout pinfo__layout--job' : 'pinfo__layout'}>
-        <aside className="pinfo__aside" aria-label="온라인 신청">
-          <div className="pinfo__card pinfo__apply-card">
-            <h2 className="pinfo__card-title">온라인 신청</h2>
-            <button
-              type="button"
-              className="btn btn--primary btn--lg"
-              disabled={!posting.can_apply}
-              aria-describedby="pinfo-apply-note"
-              onClick={() => onApply(posting.apply_path ?? '/apply/identity')}
-            >
-              신청하기
-            </button>
-            <p className="pinfo__apply-note" id="pinfo-apply-note">{applyNote(posting)}</p>
-          </div>
-        </aside>
-
         <div className="pinfo__main">
           <section className="pinfo__card" aria-labelledby="pinfo-guidance-title">
             <h2 className="pinfo__card-title" id="pinfo-guidance-title">안내</h2>
@@ -208,6 +192,22 @@ export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
             </section>
           )}
         </div>
+
+        <aside className="pinfo__aside" aria-label="온라인 신청">
+          <div className="pinfo__card pinfo__apply-card">
+            <h2 className="pinfo__card-title">온라인 신청</h2>
+            <button
+              type="button"
+              className="btn btn--primary btn--lg"
+              disabled={!posting.can_apply}
+              aria-describedby="pinfo-apply-note"
+              onClick={() => onApply(posting.apply_path ?? '/apply/identity')}
+            >
+              신청하기
+            </button>
+            <p className="pinfo__apply-note" id="pinfo-apply-note">{applyNote(posting)}</p>
+          </div>
+        </aside>
       </div>
 
       {enlarged && noticeUrl && (

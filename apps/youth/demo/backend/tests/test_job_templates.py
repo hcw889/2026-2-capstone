@@ -72,3 +72,12 @@ def test_default_template_path_uses_same_layout_expansion_as_local(tmp_path, mon
         assert expanded.fields["bankName"]["box"][2] == placeholder.fields["bankName"]["box"][2] + 10
     finally:
         coords.load.cache_clear()
+
+
+@pytest.mark.parametrize("turn", [1, 2])
+def test_exam_organizer_fills_same_column_as_cost(turn):
+    fields = coords.load("job_application").fields
+    organizer = fields[f"job.certificate.{turn}.organizer"]
+    cost = fields[f"job.certificate.{turn}.cost"]
+    assert organizer["box"][::2] == cost["box"][::2]
+    assert organizer["x"] == cost["x"]

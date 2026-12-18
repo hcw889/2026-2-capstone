@@ -6,6 +6,9 @@
 .sitems { display: grid; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
 .sitem { min-width: 0; padding: var(--sp-6); border: 1px solid var(--color-border); border-radius: var(--radius-12); background: var(--color-surface); }
 .sitem--on { border-color: var(--color-primary); }
+.sitem--disabled { background: var(--color-surface-subtle); color: var(--color-text-subtle); }
+.sitem--disabled .sitem__amount { color: inherit; }
+.sitem--disabled .sitem__check { cursor: not-allowed; }
 .sitem__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
 .sitem__check { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--control-md); font-size: var(--fs-19); font-weight: var(--fw-bold); cursor: pointer; }
 .sitem input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: var(--color-primary); }

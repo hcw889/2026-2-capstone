@@ -727,12 +727,8 @@ def _build_job_application(doc: Any):
         for field_key, anchor, y in (("exam", "시험명", row_y), ("organizer", "시행처", row_y),
                                      ("date", "응시일", detail_y), ("cost", "시험비용", detail_y)):
             key = f"{prefix}.{field_key}"
-            field = _text_field(sheet, TextField(key, anchor, y_hint=y))
-            if field_key == "organizer":
-                sample = _mask_text(sheet, "한국교통안전공단" if turn == 1 else "한국산업인력공단", 0)
-                field["box"][0] = sample[0]
-                field["x"] = sample[0]
-            fields[key] = field
+            # 시행처 예시 문구는 아래 masks에서 지우고, 입력·출력은 오른쪽 셀 전체를 쓴다.
+            fields[key] = _text_field(sheet, TextField(key, anchor, y_hint=y))
     fields.update(_text_fields(sheet, (
         TextField("job.applicationMonth", "2026년", mode="after", y_hint=647.0, align="center", format="none", auto_date_part="month"),
         TextField("job.applicationDay", "2026년 월", mode="after", y_hint=647.0, align="center", format="none", auto_date_part="day"),

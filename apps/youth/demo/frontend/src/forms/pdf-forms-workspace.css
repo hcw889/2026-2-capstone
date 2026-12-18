@@ -267,6 +267,14 @@
     --control-lg: var(--control-sm);
   }
 }
+.pdf-forms__form-navigation {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-5);
+  border-top: 1px solid var(--color-divider);
+}
+.pdf-forms__form-navigation .btn--primary { margin-left: auto; }
 .pdf-form__contents { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; }
 .pdf-form__legend { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-15); }
 .pdf-form__legend::before { content: ""; width: 20px; height: 14px; background: var(--danger-5); border: 2px solid var(--danger-50); border-radius: var(--radius-4); }

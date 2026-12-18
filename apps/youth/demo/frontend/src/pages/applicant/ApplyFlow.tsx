@@ -37,6 +37,7 @@ import { EMPTY_CONSENT, type ConsentValue } from '../../forms/consent-model.ts'
 import { CONSENT_OPTIONS } from '../../forms/consent-model.ts'
 import { savableEmail, withSavableEmail } from '../../forms/email.ts'
 import { EMPTY_FORM1, type Form1Value } from '../../forms/form1-model.ts'
+import { formatDraftExamCosts } from '../../forms/job-input.ts'
 import type { SelfCheckAnswers } from '../../forms/form2-model.ts'
 import { currentParams, routeUrl } from '../../navigation-url.ts'
 import Icon from '../../components/Icon.tsx'
@@ -128,6 +129,7 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
   /** 지원 항목이 바뀌면 업로드 화면의 체크리스트를 다시 읽게 하는 키. */
   const [checklistKey, setChecklistKey] = useState(0)
   const [selectedSubsidyTypes, setSelectedSubsidyTypes] = useState(0)
+  const [returnToApplication, setReturnToApplication] = useState(false)
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
   const [formContinuing, setFormContinuing] = useState(false)
   const [formError, setFormError] = useState('')
@@ -187,7 +189,8 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
         setAppNo(application.application_no)
         const savedIdentity = application.identity_json
         setIdentity(savedIdentity?.name && savedIdentity.birth ? savedIdentity as Identity : null)
-        const restoredForm1 = lockIdentity({ ...EMPTY_FORM1, ...application.form1_json } as Form1Value, savedIdentity?.name && savedIdentity.birth ? savedIdentity as Identity : null)
+        const storedForm = application.status === 'draft' ? formatDraftExamCosts(application.form1_json) : application.form1_json
+        const restoredForm1 = lockIdentity({ ...EMPTY_FORM1, ...storedForm } as Form1Value, savedIdentity?.name && savedIdentity.birth ? savedIdentity as Identity : null)
         setForm1(restoredForm1)
         savableEmailRef.current = savableEmail(restoredForm1.email, '')
         setAnswers(application.self_check_json as SelfCheckAnswers)
@@ -492,6 +495,7 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
         <PdfFormsWorkspace
           key={`${appId}:${program.code}:${!!submitted}`}
           applicationId={appId}
+          startOnApplication={returnToApplication}
           identity={identity}
           form1={form1}
           answers={answers}
@@ -517,24 +521,30 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
         <>
           <SubsidyItems
             applicationId={appId}
+            onSaving={setWorkspaceBusy}
             onChanged={(state: SubsidyState) => {
               setSelectedSubsidyTypes(state.selections.length)
               setChecklistKey((k) => k + 1)
             }}
           />
           <div className="flow__actions">
-            <button type="button" className="btn" onClick={() => setStage('forms')}>
+            <button type="button" className="btn" disabled={workspaceBusy} onClick={() => {
+              setReturnToApplication(true)
+              setSelectionAttempted(false)
+              setStage('forms')
+            }}>
               이전
             </button>
             <button
               type="button"
               className="btn btn--primary"
+              disabled={workspaceBusy}
               onClick={() => { setSelectionAttempted(true); if (selectedSubsidyTypes > 0) setStage('upload'); else window.requestAnimationFrame(() => document.getElementById('subsidy-missing')?.focus()) }}
             >
               서류 업로드로
             </button>
           </div>
-          {selectionAttempted && selectedSubsidyTypes === 0 && <Notice id="subsidy-missing" tabIndex={-1} tone="warning" role="alert" title="지원 항목 1건을 선택해 주세요."><a href="#subsidy-items">지원 항목 선택으로 이동하기</a></Notice>}
+          {selectionAttempted && selectedSubsidyTypes === 0 && <Notice id="subsidy-missing" tabIndex={-1} tone="warning" role="alert" title="지원 항목을 하나 이상 선택해 주세요.">선택할 수 있는 항목이 없으면 ‘이전’을 눌러 신청서에 체크해 주세요.</Notice>}
         </>
       )}
 

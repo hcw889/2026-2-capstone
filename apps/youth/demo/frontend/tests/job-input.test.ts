@@ -1,16 +1,33 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addSecondRound, canAddSecondRound, formatJobInput, jobInputType, validJobInput } from '../src/forms/job-input.ts'
+import { addSecondRound, canAddSecondRound, examFields, formatDraftExamCosts, formatJobInput, groupWonDigits, jobInputType, validJobInput } from '../src/forms/job-input.ts'
 import type { SubsidyState } from '../src/api.ts'
 
-test('only the two exam dates, photo payment date and photo cost are formatted', () => {
+test('photo and both exam rounds use date and won formats', () => {
   for (const key of ['job.photo.paymentDate', 'job.certificate.1.date', 'job.certificate.2.date']) {
     assert.equal(jobInputType(key), 'date')
   }
-  assert.equal(jobInputType('job.photo.cost'), 'won')
+  for (const key of ['job.photo.cost', 'job.certificate.1.cost', 'job.certificate.2.cost']) {
+    assert.equal(jobInputType(key), 'won')
+  }
   for (const key of ['accountNo', 'job.certificate.1.exam', 'birth', 'job.applicationDay']) {
     assert.equal(jobInputType(key), undefined)
   }
+})
+
+test('each selected exam round contributes four required fields', () => {
+  const first = ['job.certificate.1.exam', 'job.certificate.1.organizer', 'job.certificate.1.date', 'job.certificate.1.cost']
+  assert.deepEqual(examFields(0), [])
+  assert.deepEqual(examFields(1), first)
+  assert.deepEqual(examFields(2), [...first, ...first.map(key => key.replace('.1.', '.2.'))])
+})
+
+test('restoring a draft formats exam fees without changing the original or other fields', () => {
+  const form = { 'job.certificate.1.cost': '13500', 'job.certificate.2.cost': '1만원', accountNo: '00123' }
+  const restored = formatDraftExamCosts(form)
+  assert.deepEqual(restored, { ...form, 'job.certificate.1.cost': '13,500원' })
+  assert.equal(form['job.certificate.1.cost'], '13500')
+  assert.deepEqual(formatDraftExamCosts(restored), restored)
 })
 
 test('typing a date never fills a partial day, and pasted dates use two digits', () => {
@@ -24,6 +41,10 @@ test('typing a date never fills a partial day, and pasted dates use two digits',
   assert.ok(!validJobInput('date', '2026.02.29'))
   assert.ok(!validJobInput('date', '2026.03.0'))
   assert.ok(validJobInput('date', ''))
+})
+
+test('receipt inputs group digits as typed and leave the unit outside the input', () => {
+  assert.deepEqual(['', '0', '00999', '1000', '57700', '1234567'].map(groupWonDigits), ['', '0', '999', '1,000', '57,700', '1,234,567'])
 })
 
 test('won formatting groups thousands without converting other units or rounding', () => {

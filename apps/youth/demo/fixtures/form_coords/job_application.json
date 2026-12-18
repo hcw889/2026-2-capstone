@@ -461,13 +461,13 @@
     "job.certificate.1.organizer": {
       "type": "text",
       "page": 0,
-      "x": 417.45,
+      "x": 388.35,
       "y": 497.72,
       "size": 10.0,
       "align": "left",
       "font_family": "sans",
       "box": [
-        417.45,
+        388.35,
         485.87,
         535.27,
         502.57
@@ -529,13 +529,13 @@
     "job.certificate.2.organizer": {
       "type": "text",
       "page": 0,
-      "x": 417.45,
+      "x": 388.35,
       "y": 545.25,
       "size": 10.0,
       "align": "left",
       "font_family": "sans",
       "box": [
-        417.45,
+        388.35,
         533.34,
         535.27,
         550.16

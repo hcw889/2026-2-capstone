@@ -42,7 +42,7 @@ from ..rules.doc_check import CheckFinding, CheckResult, THRESHOLD_NOTES, check_
 from ..rules.doc_types import DocType
 from ..receipt_review import RECEIPT_REVIEW_TIER
 from ..rules.criteria import for_application, read_criteria
-from ..rules.programs import get_program
+from ..rules.programs import JOB_PACKAGE, get_program
 from ..rules.required_docs import (
     ACCEPTED_FORMATS,
     WORK_CATEGORIES,
@@ -95,8 +95,16 @@ def _require_draft(application_id: int) -> Application:
         raise HTTPException(409, "제출한 신청서는 수정할 수 없습니다.")
     return current
 
-def _requirement_dict(req: DocRequirement, uploaded: list[Document]) -> dict[str, Any]:
+def _requirement_dict(
+    req: DocRequirement, uploaded: list[Document], *, job_package: bool = False,
+) -> dict[str, Any]:
     mine = [d for d in uploaded if d.slot_key == req.slot_key]
+    # 취업패키지의 추가 증빙에는 발급일을 직접 적지 않는다. 업로드 화면용 안내만
+    # 조정하고 기존 신청의 날짜 대조 규칙이나 별도 설정한 결제일 등은 유지한다.
+    hide_issue = (
+        job_package and req.upload
+        and req.slot_key != "resident_abstract" and req.date_basis == "issue_date"
+    )
     return {
         "slot_key": req.slot_key,
         "doc_type": str(req.doc_type),
@@ -107,15 +115,15 @@ def _requirement_dict(req: DocRequirement, uploaded: list[Document]) -> dict[str
         "upload": req.upload,
         "fulfilled_by": req.fulfilled_by,
         "requires_signature": req.requires_signature,
-        "check_declared_date": req.check_declared_date,
+        "check_declared_date": req.check_declared_date and not hide_issue,
         "date_basis": req.date_basis,
         "date_basis_label": {"issue_date": "발급일", "payment_date": "결제일", "interview_date": "면접일", "exam_date": "응시일", "none": "없음"}.get(req.date_basis, "발급일"),
         "min_issue_date": req.min_issue_date.isoformat() if req.min_issue_date else None,
         "max_issue_date": req.max_issue_date.isoformat() if req.max_issue_date else None,
-        "issue_rule_label": req.notes[0] if req.notes else "날짜 기준 없음",
+        "issue_rule_label": "" if hide_issue else (req.notes[0] if req.notes else "날짜 기준 없음"),
         "issuer": req.issuer,
         "issuer_url": req.issuer_url,
-        "notes": req.notes,
+        "notes": req.notes[1:] if hide_issue else req.notes,
         "warnings": req.warnings,
         "alternatives": req.alternatives,
         "accept": req.accept,
@@ -131,7 +139,7 @@ def _checklist_response(app: Application) -> dict[str, Any]:
     criteria_version = for_application(app)
     criteria = read_criteria(criteria_version)
     uploaded = _list_documents(app.id or 0)
-    items = [_requirement_dict(r, uploaded) for r in checklist]
+    items = [_requirement_dict(r, uploaded, job_package=program.code == JOB_PACKAGE) for r in checklist]
     upload_items = [i for i in items if i["upload"]]
     done = [i for i in upload_items if i["documents"]]
     unassigned = [d for d in uploaded if d.slot_key == UNASSIGNED_SLOT]

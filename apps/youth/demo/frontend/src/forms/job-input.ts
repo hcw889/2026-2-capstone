@@ -3,7 +3,31 @@ import { isCompleteYMD } from './ymd.ts'
 
 export function jobInputType(key: string) {
   if (key === 'job.photo.paymentDate' || /^job\.certificate\.[12]\.date$/.test(key)) return 'date'
-  if (key === 'job.photo.cost') return 'won'
+  if (key === 'job.photo.cost' || /^job\.certificate\.[12]\.cost$/.test(key)) return 'won'
+}
+
+export function examFields(count: number) {
+  return [1, 2].filter(round => round <= count).flatMap(round => [
+    `job.certificate.${round}.exam`, `job.certificate.${round}.organizer`,
+    `job.certificate.${round}.date`, `job.certificate.${round}.cost`,
+  ])
+}
+
+/** 기존 임시저장본에서 숫자만 입력했던 시험비용도 다음 저장부터 같은 형식으로 출력한다. */
+export function formatDraftExamCosts(form: Record<string, unknown>) {
+  const draft = { ...form }
+  for (const key of ['job.certificate.1.cost', 'job.certificate.2.cost']) {
+    const value = draft[key]
+    if (typeof value === 'string' && validJobInput('won', value)) {
+      draft[key] = formatJobInput('won', value)
+    }
+  }
+  return draft
+}
+
+/** 원 단위가 별도 표시되는 영수증 칸과 서식의 금액 칸이 같은 자릿수를 쓴다. */
+export function groupWonDigits(digits: string): string {
+  return digits.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
 export function formatJobInput(type: 'date' | 'won', raw: string): string {
@@ -11,8 +35,8 @@ export function formatJobInput(type: 'date' | 'won', raw: string): string {
   if (type === 'won') {
     // 단위가 다른 금액을 임의로 숫자만 남겨 저장하지 않는다.
     if (!/^[₩]?\s*[\d,\s]*원?$/.test(value)) return raw
-    const digits = value.replace(/\D/g, '').replace(/^0+(?=\d)/, '')
-    return digits ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '원' : ''
+    const digits = groupWonDigits(value.replace(/\D/g, ''))
+    return digits ? digits + '원' : ''
   }
   const parts = value.match(/^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})[일.]?$/)
   if (parts && !/^\d{4}\.\d{2}\.\d$/.test(value)) return [parts[1], parts[2].padStart(2, '0'), parts[3].padStart(2, '0')].join('.')
