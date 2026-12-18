@@ -9,6 +9,23 @@ from demo.backend.tests.test_generic_programs import client, pdf  # noqa: F401
 from demo.backend.tests.test_officer_sheet_export import listing, sheet_cells, PATH
 
 
+def test_hub_lists_job_totals_but_generic_review_cannot_decide(client):
+    aid = seeded(client, 1, final="PASS")
+    job = next(item for item in client.get("/api/officer/postings").json()["items"] if item["builtin"])
+    assert job["application_count"] == job["pending_count"] == 1
+    desk = f"/api/officer/applications/{aid}"
+    revision = client.get(desk).json()["revision"]
+    path = f'/api/officer/programs/{job["id"]}/applications/{aid}'
+    assert client.get(path).status_code == 404
+    assert client.put(path + "/checks", json={"fingerprint": "0" * 64}).status_code == 404
+    for decision in ("approve", "reject"):
+        response = client.post(path + "/decision", json={
+            "role": "province", "decision": decision, "memo": "가상 검증", "expected_revision": revision,
+        })
+        assert response.status_code == 404
+    assert client.get(desk).json()["revision"] == revision
+
+
 def test_job_queue_and_message_round_trip(client):
     aid = seeded(client, 1, final="PASS")
     seeded(client, 2, decision="reject", status=models.STATUS_DECIDED)

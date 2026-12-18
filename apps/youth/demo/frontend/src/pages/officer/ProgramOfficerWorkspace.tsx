@@ -10,11 +10,10 @@ import BuiltinProgramSettings from './BuiltinProgramSettings.tsx'
 import ProgramPreviewEditor from './ProgramPreviewEditor.tsx'
 import { OfficerDrawer } from './OfficerModern.tsx'
 import { officerLabel } from './officer-modern-model.ts'
+import { programTab, programTabs, type OfficerTab } from './officer-shell-context.ts'
 import './program-officer-workspace.css'
 import './program-modern-workspace.css'
 
-type Tab = 'applications' | 'settings' | 'info'
-const TABS = [['applications', '신청 목록'], ['settings', '사업 설정'], ['info', '사업 정보']] as const
 export function ProgramHeading({ posting }: { posting: OfficerPosting }) {
   return <header className="officer__program">
     <h1>{posting.title}</h1>
@@ -24,21 +23,22 @@ export function ProgramHeading({ posting }: { posting: OfficerPosting }) {
   </header>
 }
 
-export default function ProgramOfficerWorkspace({ posting, onBack, onApplications }: {
-  posting: OfficerPosting; onBack: () => void; onApplications: (posting: OfficerPosting) => void
+export default function ProgramOfficerWorkspace({ posting, onBack }: {
+  posting: OfficerPosting; onBack: () => void
 }) {
   const base = `/officer/programs/${posting.id}`
   const [savedInfo, setInfo] = useState<OfficerPosting | null>(null)
   const info = savedInfo ?? posting
-  const [tab, setTab] = useState<Tab>(() => { const value = new URLSearchParams(window.location.search).get('tab'); return value === 'settings' || value === 'info' ? value : 'applications' })
+  const availableTabs = programTabs(posting.builtin)
+  const [tab, setTab] = useState(() => programTab(posting.builtin, new URLSearchParams(window.location.search).get('tab')))
   const [application, setApplication] = useState<number | null>(() => { const match = /\/applications\/([1-9]\d*)(?:\/reject)?\/?$/.exec(window.location.pathname); return match ? Number(match[1]) : null })
   const [rejecting, setRejecting] = useState(() => /\/applications\/[1-9]\d*\/reject\/?$/.test(window.location.pathname))
   const id = useId()
-  const tabs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
+  const tabs = useRef<Partial<Record<OfficerTab, HTMLButtonElement | null>>>({})
   const [infoError, setInfoError] = useState('')
   const refreshInfo = () => { setInfoError(''); void fetchOfficerPosting(posting.id).then(setInfo).catch(() => setInfoError('사업 정보를 새로 불러오지 못했습니다.')) }
-  const select = (next: Tab, verified = false) => {
-    if (posting.builtin && next === 'applications') { onApplications(info); return }
+  const select = (next: OfficerTab, verified = false) => {
+    if (posting.builtin && next === 'applications') return
     if (!verified && !confirmOfficerLeave()) return
     setTab(next)
     setApplication(null)
@@ -53,13 +53,15 @@ export default function ProgramOfficerWorkspace({ posting, onBack, onApplication
   const criterionReasons = useCallback(() => application ? fetchGenericReview(posting.id, application).then((data) => data.criteria
     .filter((item) => item.result !== 'PASS').map((item) => `${item.label}: ${item.basis || '공고문 기준을 충족하지 못했습니다.'}`)) : Promise.resolve([]), [posting.id, application])
   const tabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const at = TABS.findIndex(([key]) => key === tab)
-    const next = event.key === 'ArrowRight' ? (at + 1) % TABS.length : event.key === 'ArrowLeft' ? (at + TABS.length - 1) % TABS.length : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : -1
+    const at = availableTabs.findIndex(([key]) => key === tab)
+    const next = event.key === 'ArrowRight' ? (at + 1) % availableTabs.length : event.key === 'ArrowLeft' ? (at + availableTabs.length - 1) % availableTabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? availableTabs.length - 1 : -1
     if (next < 0) return
-    event.preventDefault(); const key = TABS[next][0]; select(key); tabs.current[key]?.focus()
+    event.preventDefault(); const key = availableTabs[next][0]; select(key); tabs.current[key]?.focus()
   }
-  const chipTabs = <div className="om-chips om-workspace__tabs" role="tablist" aria-label="사업 작업 공간">{TABS.map(([key, label]) => <button ref={(element) => { tabs.current[key] = element }} type="button" role="tab" id={`${id}-${key}`} aria-selected={tab === key} aria-controls={`${id}-panel`} tabIndex={tab === key ? 0 : -1} className="om-chip" key={key} onClick={() => select(key)} onKeyDown={tabKey}>{label}</button>)}</div>
-  const infoCard = <section className="om-card om-workspace__info"><h2>사업 정보</h2>{infoError && <p className="om-notice" role="alert">{infoError} <button type="button" className="om-text" onClick={refreshInfo}>다시 시도</button></p>}<dl><dt>신청 기간</dt><dd>{info.apply_start} ~ {info.apply_end}</dd><dt>상태</dt><dd>{posting.builtin ? info.phase_label : officerLabel(info.status)}</dd><dt>신청 수</dt><dd>{info.application_count}건</dd><dt>{posting.builtin ? '검토 대기' : '확인 필요'}</dt><dd>{posting.builtin ? info.pending_count : info.needs_check_count}건</dd></dl></section>
+  const chipTabs = <div className="om-chips om-workspace__tabs" role="tablist" aria-label="사업 작업 공간">{availableTabs.map(([key, label]) => <button ref={(element) => { tabs.current[key] = element }} type="button" role="tab" id={`${id}-${key}`} aria-selected={tab === key} aria-controls={`${id}-panel`} tabIndex={tab === key ? 0 : -1} className="om-chip" key={key} onClick={() => select(key)} onKeyDown={tabKey}>{label}</button>)}</div>
+  const infoCard = <section className="om-card om-workspace__info"><h2>사업 정보</h2>
+    {posting.builtin && <p className="om-subtle">신청서 심사는 취업지원패키지 전용 담당자 화면에서 진행합니다.</p>}
+    {infoError && <p className="om-notice" role="alert">{infoError} <button type="button" className="om-text" onClick={refreshInfo}>다시 시도</button></p>}<dl><dt>신청 기간</dt><dd>{info.apply_start} ~ {info.apply_end}</dd><dt>상태</dt><dd>{posting.builtin ? info.phase_label : officerLabel(info.status)}</dd><dt>신청 수</dt><dd>{info.application_count}건</dd><dt>{posting.builtin ? '검토 대기' : '확인 필요'}</dt><dd>{posting.builtin ? info.pending_count : info.needs_check_count}건</dd></dl></section>
   const heading = <div className="om om-workspace program-officer-workspace__top">
     <OfficerDrawer postingId={posting.id} current={tab} onList={onBack} onTab={select} />
     <ProgramHeading posting={info} />
