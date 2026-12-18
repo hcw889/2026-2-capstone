@@ -26,8 +26,13 @@
 .mypage__agreed { font-weight: var(--fw-bold); }
 .mypage__declined { color: var(--color-text-subtle); }
 .mypage__files { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
-.mypage__files li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--color-divider); }
-.mypage__files li > .btn { flex: none; }
+.mypage__files li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; border-bottom: 1px solid var(--color-divider); }
+.mypage__files .file-link { justify-self: start; min-width: 0; }
+.mypage__files .file-preview-button { width: var(--control-sm); padding: 0; }
+@media (max-width: 600px) {
+  .mypage__files .file-link { grid-column: 1 / -1; }
+  .mypage__files .file-preview-button { grid-column: 2; }
+}
 .mypage__files li:last-child { border-bottom: 0; }
 .mypage__time, .mypage__empty { color: var(--color-text-subtle); font-size: var(--fs-15); }
 @media (max-width: 600px) { .mypage__consents th:nth-child(n), .mypage__consents td:nth-child(n) { width: auto; white-space: normal; } .mypage__box { padding: var(--sp-4); } .mpstep__label { font-size: var(--fs-15); } .mpstep__no { width: var(--sp-6); height: var(--sp-6); font-size: var(--fs-13); } .mpstep + .mpstep::before { top: 11px; } }
@@ -45,3 +50,10 @@
 .mypage__cancel p { margin: 0 0 var(--sp-4); color: var(--color-text-subtle); font-size: var(--fs-15); line-height: 1.6; }
 .mypage__cancelled p { margin: 0; }
 .mypage__cancelled .btn { margin-top: var(--sp-3); }
+
+.mypage__message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mypage__message strong { display: block; margin-bottom: 4px; }
+.mypage__corrections { margin-block: 12px; }
+.mypage__corrections summary { font-weight: 700; cursor: pointer; }
+.mypage__corrections label { display: grid; margin-block: 12px; gap: 4px; }
+.mypage__corrections input { min-width: 0; padding: 10px; border: 1px solid var(--gray-30); border-radius: var(--radius-sm); font: inherit; }

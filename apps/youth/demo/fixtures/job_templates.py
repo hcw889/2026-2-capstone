@@ -22,12 +22,15 @@ def expand_application_fields(template: Path, layout: dict, *, allow_placeholder
         _verify_page(doc[0], spec, spec.pages[0])
         sheet = read_sheet(doc[0], 0)
     fields = layout["fields"]
-    locations = [field for key, field in fields.items() if key.endswith(".location")]
-    for index, field in enumerate(sorted(locations, key=lambda item: item["y"])):
+    locations = [key for key in fields if key.endswith(".location")]
+    for index, key in enumerate(sorted(locations, key=lambda name: fields[name]["y"])):
+        field = fields[key]
         mask = next(m for m in layout["masks"] if m["marker"] == "OO시/군"
                     and m["box"][0] == field["x"] and m["box"][1] < field["y"] < m["box"][3])
         mask["box"] = _mask_text(sheet, "전북특별자치도 OO시/군", index)
-        field["box"][0] = field["x"] = mask["box"][0]
+        # 예시 문구의 여백은 가림에만 쓰고 입력과 출력은 바로 아래 칸과 맞춘다.
+        detail = fields[key.removesuffix(".location") + ".detail"]
+        field["box"][0] = field["x"] = detail["box"][0]
     bank = _mask_text(sheet, "은행")
     # PDF 가림 처리 시 오른쪽 괄호와 닿으면 괄호까지 지워진다.
     bank[2] -= 0.8

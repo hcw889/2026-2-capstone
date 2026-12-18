@@ -10,6 +10,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from fastapi import HTTPException
+
 from .ocr import read_document
 from .models import Document
 from .ocr.base import BBox, OcrResult
@@ -44,10 +46,10 @@ def suggested_other_slot_label(
 def reads_document(req: DocRequirement) -> bool:
     """이 칸의 업로드를 자동 판독(OCR·글자층 판독)하는가.
 
-    False: 결제영수증 원본(수동 검토, receipt_review)과 담당자가 정의한 서류(DocType.UNKNOWN). 이 둘은 판독기를 부르지
+    False: 취업패키지 항목별 증빙, 결제영수증 원본(수동 검토, receipt_review)과 담당자가 정의한 서류(DocType.UNKNOWN). 이 둘은 판독기를 부르지
     않으므로 업로드 처리(api/documents.py)가 판독 차례(ocr_gate)를 기다리지 않는다. `assess_upload`와 같은 조건이다.
     """
-    return not is_receipt(req) and req.doc_type != DocType.UNKNOWN
+    return not req.manual_evidence and not is_receipt(req) and req.doc_type != DocType.UNKNOWN
 
 
 #: 동의서 스캔 검사를 하지 못했을 때의 관측값(검사 함수가 스스로 실패했을 때 돌려주는 값과 같다).
@@ -73,6 +75,14 @@ def assess_upload(
     if is_receipt(req):
         validate_original(path)
         return receipt_assessment()
+    if req.manual_evidence:
+        try:
+            validate_original(path)
+        except HTTPException as exc:
+            raise HTTPException(400, "암호가 없는 정상적인 PDF·JPG·PNG 파일을 올려 주세요.") from exc
+        return OcrResult(tier="manual_evidence"), CheckResult("NEEDS_REVIEW", [CheckFinding(
+            code="JOB_EVIDENCE_REVIEW", message="담당자가 신청 내역과 첨부 원본을 대조합니다.",
+            severity="NEEDS_REVIEW")])
     if req.doc_type == DocType.UNKNOWN:
         # An officer-defined document has no established reader or type rule.
         # Keep its original for inline inspection without sending it to OCR or

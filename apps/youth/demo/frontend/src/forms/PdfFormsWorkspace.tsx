@@ -643,9 +643,11 @@ function FormsEditor({
     const roundEnabled = !round || (subsidySelections.find((item) => item.item_type === round[1])?.count ?? 0) >= Number(round[2])
     const photoEnabled = !key.startsWith('job.photo.') || selectedItems.includes('photo')
     const format = !generic && roundEnabled && photoEnabled ? jobInputType(key) : undefined
-    const hint = format === 'date' ? 'YYYY.MM.DD' : format === 'won' ? '예) 15,000원' : undefined
+    const linkedInterview = job.linked.get(key)?.split('.')[2]
+    const linkedHint = linkedInterview ? `면접비 ${linkedInterview}차에서 자동 입력` : undefined
+    const hint = linkedHint ?? (format === 'date' ? 'YYYY.MM.DD' : format === 'won' ? '예) 15,000원' : undefined)
     const invalidFormat = format && !validJobInput(format, value)
-    const suitFieldsLinked = job.linked.has(key)
+    const suitFieldsLinked = !!linkedInterview
     const locked = generic ? !!field.readonly : key === 'job.applicantName' || (!!identity && (key === 'name' || key === 'birth'))
     const dateValue = key === 'birth'
       ? (() => {
@@ -681,6 +683,8 @@ function FormsEditor({
         style={{ ...boxStyle, fontSize: fitFont, textAlign: field.align || 'left' }}
         aria-label={label}
         placeholder={readOnly ? undefined : hint}
+        title={linkedHint}
+        aria-description={linkedHint}
         aria-required={job.required.has(key) || undefined}
         aria-invalid={(attempted && invalidFormat) || invalidEmail || (attempted && isMissing) || undefined}
         aria-describedby={(attempted && invalidFormat) || invalidEmail || (attempted && isMissing) ? 'pdf-field-guidance' : undefined}
@@ -747,7 +751,8 @@ function FormsEditor({
     (active.formNo === 'job_application' && missingPreparation.some(isAccountField)))
   const busy = saving || continuing || accountBusy
   const viewerContent = !preparing && active && currentLayout ? (
-    <fieldset className={`pdf-form__contents${attempted ? ' is-attempted' : ''}`} disabled={busy}>
+    <fieldset className={`pdf-form__contents${attempted ? ' is-attempted' : ''}`} disabled={busy}
+      data-job-application={!generic && active.formNo === 'job_application' ? true : undefined}>
       <p id="pdf-field-guidance" className="sr-only">필수 입력 칸을 작성하고 형식 오류를 확인해 주세요.</p>
       <div className="pdf-form__toolbar">
         {active.mode === 'edit' && !readOnly && hasMissingFields && (

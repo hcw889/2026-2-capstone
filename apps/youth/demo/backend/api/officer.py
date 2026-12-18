@@ -82,9 +82,12 @@ from .common import (
     list_documents_bulk,
     load_application,
     subsidy_estimate,
+    subsidy_rows,
 )
 from .forms import form_links
 from .job_support import job_support_summary
+from ..job_fields import job_fields
+from ..rules.supplement import MESSAGE_SLOT
 
 get_program = generic.program
 
@@ -267,6 +270,19 @@ SORTS = {
     "submitted": "등록순",
     "score": "점수순 (두배적금)",
 }
+
+
+JOB_QUEUES = {"applied": "신청", "selected": "선정", "supplement": "보완요청", "rejected": "반려"}
+
+
+def job_queue(entry: Entry, now: datetime) -> str:
+    if entry.decision == DECISION_REJECT:
+        return "rejected"
+    if entry.decision == DECISION_APPROVE and entry.review.officer_role == ROLE_PROVINCE:
+        return "selected"
+    if supplement_state(entry.review, now) in (STATE_OPEN, "expired"):
+        return "supplement"
+    return "applied"
 
 
 def queue_of(entry: Entry) -> str:
@@ -625,7 +641,8 @@ def application_list_data(
 
     if status and status != PENDING and status not in DECISIONS:
         raise HTTPException(400, f"알 수 없는 처리상태: {status}")
-    if queue and queue not in QUEUES:
+    job_view = program == JOB_PACKAGE and queue in JOB_QUEUES
+    if queue and not job_view and queue not in QUEUES:
         raise HTTPException(400, f"알 수 없는 목록 구분: {queue}")
     needle = _search_text(q)
     day_from = _parse_day(submitted_from, "신청일 시작")
@@ -646,14 +663,18 @@ def application_list_data(
         rows = [
             e for e in rows if e.app.submitted_at and e.app.submitted_at.date() <= day_to
         ]
-    queue_counts = dict.fromkeys(QUEUES, 0)
+    now = datetime.now()
+    def group(entry: Entry) -> str:
+        return job_queue(entry, now) if job_view else queue_of(entry)
+
+    queue_counts = dict.fromkeys(JOB_QUEUES if job_view else QUEUES, 0)
     for e in rows:
-        queue_counts[queue_of(e)] += 1
+        queue_counts[group(e)] += 1
     # 처리 완료 가운데 반려한 건. 목록의 '반려' 탭 건수이며 처리 완료 건수에 이미 들어 있다.
     rejected_count = sum(1 for e in rows if e.decision == DECISION_REJECT)
 
     if queue:
-        rows = [e for e in rows if queue_of(e) == queue]
+        rows = [e for e in rows if group(e) == queue]
     if ai_status:
         rows = [e for e in rows if e.ai_status == ai_status]
     if status == PENDING:
@@ -687,7 +708,7 @@ def application_list_data(
     page_size = max(1, total) if page_size is None else max(1, min(page_size, 200))
     start = (page - 1) * page_size
     window = rows[start : start + page_size]
-    if sort_key != "importance":
+    if sort_key != "importance" and not job_view:
         counts = _check_counts(window)
 
     # 서류 상태는 **이 페이지의 행만** 필요하다. 행마다 조회하면 한 페이지에
@@ -740,6 +761,7 @@ def application_list_data(
         "page_count": max(1, math.ceil(total / page_size)),
         "rows": [
             {**_row(e, ranks.get(e.app.id or 0), docs_by_app.get(e.app.id or 0, [])),
+             **({"job_queue": group(e)} if job_view else {}),
              "check_count": counts.get(e.app.id or 0, 0)}
             for e in window
         ],
@@ -1069,6 +1091,8 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
         "application_no": app.application_no,
         "criteria_version": app.criteria_version,
         "name": entry.name,
+        **({"job_queue": job_queue(entry, datetime.now()), "job_fields": job_fields(app, subsidy_rows(application_id), review)}
+           if app.program_code == JOB_PACKAGE else {}),
         # 본인인증 여부. 연락처 등 원문은 내보내지 않는다.
         "identity": {
             "verified": bool(app.identity_json),
@@ -1405,6 +1429,7 @@ class SupplementRequestBody(BaseModel):
     expected_revision: StrictInt | None = Field(default=None, ge=1, le=MAX_EXPECTED_REVISION)
     role: str = ROLE_PROVINCE
     targets: list[SupplementTargetBody] = Field(default_factory=list)
+    message: str | None = None
 
 
 def _supplement_conflict(code: str, message: str) -> HTTPException:
@@ -1440,7 +1465,8 @@ def _validated_targets(app: Application, targets: list[SupplementTargetBody]) ->
 
 @transactional_write
 def _apply_supplement_request(
-    application_id: int, role: OfficerRole, targets: list[SupplementTargetBody], expected_revision: int | None
+    application_id: int, role: OfficerRole, targets: list[SupplementTargetBody], expected_revision: int | None,
+    message: str | None = None,
 ) -> dict[str, Any]:
     with get_session() as s:
         app = s.get(Application, application_id)
@@ -1462,7 +1488,14 @@ def _apply_supplement_request(
         now = datetime.now()
         if supplement_state(review, now) == STATE_OPEN:
             raise _supplement_conflict("SUPPLEMENT_ALREADY_OPEN", "이미 진행 중인 보완 요청이 있습니다.")
-        stored = _validated_targets(app, targets)
+        if message is None:
+            stored = _validated_targets(app, targets)
+        else:
+            if targets or not 1 <= len(message.strip()) <= MAX_REASON_LENGTH:
+                raise HTTPException(400, f"보완 요청 내용만 1~{MAX_REASON_LENGTH}자로 입력해 주세요.")
+            stored = [{"slot_key": MESSAGE_SLOT, "label": "보완 요청", "reason": message.strip()}]
+            stored.extend({"slot_key": req.slot_key, "label": req.label, "reason": ""}
+                          for req in checklist_for(app) if req.upload or req.slot_key == "bank_account")
         history = list(review.supplement_history_json or [])
         if review.supplement_requested_at is not None:
             history.append(history_entry(review))
@@ -1486,4 +1519,4 @@ def request_supplement(application_id: int, body: SupplementRequestBody) -> dict
         raise HTTPException(400, str(exc)) from None
     if role.key not in SUPPLEMENT_REQUEST_ROLES:
         raise HTTPException(403, f"'{role.name}' 역할에서는 보완을 요청할 수 없습니다.")
-    return _apply_supplement_request(application_id, role, body.targets, body.expected_revision)
+    return _apply_supplement_request(application_id, role, body.targets, body.expected_revision, body.message)

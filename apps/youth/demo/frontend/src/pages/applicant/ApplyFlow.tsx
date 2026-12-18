@@ -20,7 +20,6 @@ import {
   type Identity,
   type Program,
   type SelfCheckResult,
-  type SubmitResult,
   type SubsidyState,
 } from '../../api.ts'
 import SaveStatus from '../../components/SaveStatus.tsx'
@@ -46,7 +45,7 @@ import Spinner from '../../components/Spinner.tsx'
 import useDocumentTitle from '../../hooks/useDocumentTitle.ts'
 import useBeforeUnload from '../../hooks/useBeforeUnload.ts'
 import { friendlyError } from '../../lib/error-copy.ts'
-import { readReceiptSteps } from '../../lib/receipt-steps.ts'
+import { receiptDetails } from '../../lib/receipt.ts'
 import { formatDateTime } from '../../lib/format.ts'
 import { ACTIVE_APPLICATION_KEY, createIdentitySession } from '../../lib/identity-session.ts'
 import { YOUTH_PROGRAM as YOUTH_PROGRAM_CODE } from '../../program-scope.ts'
@@ -123,7 +122,7 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
   const [consentDirty, setConsentDirty] = useState(false)
   const saveFailed = useRef(false)
 
-  const [submitted, setSubmitted] = useState<SubmitResult | null>(null)
+  const [submitted, setSubmitted] = useState<ReturnType<typeof receiptDetails> | null>(null)
   /** 신청자가 마이페이지에서 취소한 신청. 마이페이지만 보이고 작성 단계로 돌아가지 않는다. */
   const [cancelled, setCancelled] = useState(false)
   /** 지원 항목이 바뀌면 업로드 화면의 체크리스트를 다시 읽게 하는 키. */
@@ -202,7 +201,7 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
         setConsent({ privacy: consentValue('privacy'), thirdParty: consentValue('third_party') })
         const isCancelled = status.status === 'cancelled'
         if (isCancelled) setCancelled(true)
-        else if (status.status !== 'draft') setSubmitted(receiptFromStatus(application.id, status))
+        else if (status.status !== 'draft') setSubmitted(receiptDetails(status))
         const requestedStage = restored && initialPage ? initialPage.stage : 'identity'
         // 제출을 마친 신청은 서류 업로드 화면(자동 판독 결과가 보이는 곳)을 열지 않고 접수증으로 보낸다. 취소한 신청은 마이페이지만 연다.
         setStage(isCancelled ? 'mypage' : requestedStage === 'complete' && status.status === 'draft' ? 'final'
@@ -249,7 +248,7 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
       setStage('mypage')
       return
     }
-    setSubmitted(receiptFromStatus(appId, status))
+    setSubmitted(receiptDetails(status))
     if (status.rejection) setStageBeforeMypage('complete')
   }, [appId])
   /** 취소한 신청의 '새로 신청하기': 이 탭의 진행 중인 신청 번호를 지우고 본인인증부터 다시 연다. */
@@ -589,8 +588,7 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
             onPendingChange={setUploadPending}
             applicationId={appId}
             onSubmitted={(result) => {
-              setSubmitted(result)
-              try { window.sessionStorage.setItem(`applicant.receiptSteps.${appId}`, JSON.stringify(result.next_steps)) } catch { /* A storage-disabled browser shows current status on refresh. */ }
+              setSubmitted(receiptDetails(result))
               setStage('complete')
               window.scrollTo({ top: 0 })
             }}
@@ -603,18 +601,17 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
       {/* ── 제출 완료 ── */}
       {stage === 'complete' && submitted && appId !== null && (
         <>
+          {submitted.rejected && <Notice className="receipt-alert" tone="danger" role="status">신청이 반려되었습니다. 마이페이지에서 사유를 확인해 주세요.</Notice>}
+          {submitted.deadline && <Notice className="receipt-alert" tone="warning" role="status">보완 요청이 있습니다. {formatDateTime(submitted.deadline)}까지 마이페이지에서 서류를 제출해 주세요.</Notice>}
           <section className="receipt card" aria-labelledby="receipt-title">
-            <header className="receipt__head"><Icon name="checkCircle" size={32} /><h2 id="receipt-title">{submitted.status === 'decided' ? '신청 접수증' : '신청이 접수되었습니다'}</h2></header>
+            <header className="receipt__head"><Icon name="checkCircle" size={32} /><h2 id="receipt-title">접수증</h2></header>
             <dl className="fact-list">
               <div><dt>신청번호</dt><dd className="receipt__number">{submitted.application_no}</dd></div>
               {submitted.submitted_at && <div><dt>접수 일시</dt><dd>{formatDateTime(submitted.submitted_at)}</dd></div>}
               <div><dt>사업명</dt><dd>{program.name}</dd></div>
-              {submitted.first_come && <div><dt>접수 순번</dt><dd>{submitted.first_come.position}번</dd></div>}
-              {submitted.subsidy && submitted.subsidy.lines.length > 0 && <div><dt>지급 예정액</dt><dd>{submitted.subsidy.total_granted.toLocaleString('ko-KR')}원</dd></div>}
+              {submitted.position != null && <div><dt>접수 순번</dt><dd>{submitted.position}번</dd></div>}
+              {submitted.amount != null && <div><dt>지급 예정액</dt><dd>{submitted.amount.toLocaleString('ko-KR')}원</dd></div>}
             </dl>
-            {submitted.next_steps.length > 0 && <><h3>다음 절차</h3><ol>{submitted.next_steps.map((step) => <li key={step}>{step}</li>)}</ol></>}
-            {submitted.supplement?.state === 'open' && <p>보완 요청이 있습니다. {formatDateTime(submitted.supplement.deadline)}까지 마이페이지에서 서류를 제출해 주세요.</p>}
-            {submitted.notice && <p>{submitted.notice}</p>}
             <ApplicantFormsBulkMenu applicationId={appId} refreshKey={1} />
             <div className="flow__actions"><button type="button" className="btn" onClick={() => window.print()}><Icon name="printer" />접수증 인쇄하기</button><button type="button" className="btn btn--primary" onClick={openMyPage}>마이페이지 열기</button></div>
           </section>
@@ -633,17 +630,4 @@ export default function ApplyFlow({ headerHost }: { headerHost: HTMLElement | nu
       </div>
     </div>
   )
-}
-
-function receiptFromStatus(id: number, status: ApplicationStatus): SubmitResult {
-  let nextSteps: string[] = []
-  if (!status.rejection) {
-    try { nextSteps = readReceiptSteps(window.sessionStorage.getItem(`applicant.receiptSteps.${id}`)) } catch { /* Storage is optional. */ }
-  }
-  return {
-    application_no: status.application_no, submitted_at: status.submitted_at,
-    status: status.status, message: '신청이 완료되었습니다.', next_steps: nextSteps,
-    first_come: status.first_come, supplement: status.supplement, subsidy: status.subsidy,
-    notice: status.rejection ? '신청이 반려되었습니다. 마이페이지에서 사유를 확인해 주세요.' : status.result_notice,
-  }
 }

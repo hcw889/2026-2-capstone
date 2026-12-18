@@ -5,7 +5,7 @@ import { registerOfficerGuard, registerOfficerHistory } from './review-navigatio
 /** Guard drafts in mounted memory. Native unload warns; it cannot restore after reload. */
 export function useOfficerDraftGuard(protectedInput: boolean, source?: { readonly protected: boolean }) {
   useLayoutEffect(() => {
-    const protectedNow = () => source?.protected ?? protectedInput
+    const protectedNow = () => protectedInput || source?.protected === true
     const confirm = () => !protectedNow() || window.confirm('저장하지 않은 입력 또는 확인하지 못한 저장 결과가 있습니다. 이 화면을 떠나 입력을 버릴까요? 취소하면 계속 편집합니다.')
     const unregister = registerOfficerGuard(confirm)
     const unload = (event: BeforeUnloadEvent) => { if (protectedNow()) { event.preventDefault(); event.returnValue = '' } }
@@ -36,6 +36,7 @@ export function useOfficerDraftGuard(protectedInput: boolean, source?: { readonl
 
 export function useReviewDraft<T extends ReviewSnapshot>(options: {
   load: () => Promise<T>; write: (decision: string, memo: string, expectedRevision: number) => Promise<unknown>
+  hasPendingInput?: boolean
   errorText: (error: unknown) => string; onSaved?: () => void
 }) {
   const [editor] = useState(() => new ReviewDraft(options.load, options.write, options.errorText, options.onSaved))
@@ -45,6 +46,6 @@ export function useReviewDraft<T extends ReviewSnapshot>(options: {
     editor.activate()
     return () => { editor.dispose(); unsubscribe() }
   }, [editor])
-  useOfficerDraftGuard(editor.protected, editor)
+  useOfficerDraftGuard(!!options.hasPendingInput, editor)
   return { ...state, editor, dirty: editor.dirty }
 }

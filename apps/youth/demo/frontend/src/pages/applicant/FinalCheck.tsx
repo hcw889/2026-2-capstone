@@ -12,6 +12,7 @@ import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import ConfirmDialog from '../../components/ConfirmDialog.tsx'
 import MoreInfo from '../../components/MoreInfo.tsx'
 import MissingItems, { type ApplicantStage } from './MissingItems.tsx'
+import DocumentFile from './DocumentFile.tsx'
 import Notice from '../../components/Notice.tsx'
 import Spinner from '../../components/Spinner.tsx'
 import useBeforeUnload from '../../hooks/useBeforeUnload.ts'
@@ -114,12 +115,19 @@ export default function FinalCheck({
 
       <MoreInfo variant="card" open summary="작성한 내용 확인하기" meta={data.form_summary.some((f) => !f.value) ? `미입력 ${data.form_summary.filter((f) => !f.value).length}개` : '모두 입력'}>
         <dl className="fcheck__summary">
-          {data.form_summary.map((f) => (
-            <div key={f.label}>
-              <dt>{f.label}</dt>
-              <dd className={f.value ? undefined : 'is-empty'}>{f.value || '미입력'}</dd>
-            </div>
-          ))}
+          {data.form_summary.map((field) => {
+            const linkedDocument = field.slot_key && data.documents.find(doc => doc.slot_key === field.slot_key)
+            return (
+              <div key={field.label}>
+                <dt>{field.label}</dt>
+                {linkedDocument && linkedDocument.file_url ? (
+                  <dd><DocumentFile key={linkedDocument.file_url} doc={linkedDocument} /></dd>
+                ) : (
+                  <dd className={field.value ? undefined : 'is-empty'}>{field.value || '미입력'}</dd>
+                )}
+              </div>
+            )
+          })}
         </dl>
       </MoreInfo>
 

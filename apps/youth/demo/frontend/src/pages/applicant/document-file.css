@@ -1,0 +1,9 @@
+.dresult__file { display: flex; align-items: start; gap: var(--sp-4); }
+.dresult__kind { position: relative; display: grid; flex: none; place-items: center; width: 64px; min-height: 80px; overflow: hidden; padding: var(--sp-1); border: 1px solid var(--color-border); border-radius: var(--radius-6); background: var(--color-surface); color: var(--color-text-subtle); cursor: zoom-in; }
+.dresult__image { max-width: 100%; max-height: 76px; object-fit: contain; }
+.dresult__badge { position: absolute; bottom: 0; padding: 0 var(--sp-1); background: var(--color-surface); font-size: var(--fs-13); }
+.dresult__fallback { font-size: var(--fs-13); }
+.dresult__body { flex: 1; min-width: 0; }
+.dresult__name { min-height: var(--control-sm); max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--color-text-brand); text-align: left; font: inherit; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
+.dresult__actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+@media (max-width: 900px) { .dresult__file { flex-wrap: wrap; } .dresult__actions { flex-basis: 100%; } }

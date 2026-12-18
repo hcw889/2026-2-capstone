@@ -16,7 +16,7 @@ PUBLIC_KEYS = {"id", "title", "apply_start", "apply_end", "phase", "phase_label"
                "builtin", "can_apply", "apply_path", "has_notice"}
 DETAIL_KEYS = PUBLIC_KEYS | {"guidance_text", "notice_url"}
 OFFICER_KEYS = DETAIL_KEYS | {"status", "has_forms", "forms_url", "notice_file_name",
-                              "forms_file_name", "application_count", "needs_check_count",
+                              "forms_file_name", "application_count", "needs_check_count", "pending_count",
                               "editable", "created_at", "updated_at", "published_at"}
 TODAY = date(2026, 11, 14)
 MISSING = object()

@@ -6,6 +6,7 @@
 import { useState } from 'react'
 
 import FilePreview from './ApplicantFilePreview.tsx'
+import Icon from './Icon.tsx'
 
 interface Props {
   url: string
@@ -20,6 +21,10 @@ export default function FileLink({ url, name, format }: Props) {
     <>
       <button type="button" className="file-link" onClick={() => setOpen(true)}>
         {name}
+      </button>
+      <button type="button" className="btn btn--small file-preview-button"
+        aria-label={`${name} 미리보기`} aria-haspopup="dialog" title="미리보기" onClick={() => setOpen(true)}>
+        <Icon name="eye" size={20} />
       </button>
       {open && <FilePreview url={url} name={name} kind={kind} onClose={() => setOpen(false)} />}
     </>

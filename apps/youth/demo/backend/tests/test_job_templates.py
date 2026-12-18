@@ -1,4 +1,5 @@
 """취업패키지 서식 분리와 작성본 회귀 검사. 실제 서식 파일은 사용하지 않는다."""
+import json
 from types import SimpleNamespace
 
 import pymupdf
@@ -95,3 +96,24 @@ def test_exam_organizer_fills_same_column_as_cost(turn):
     cost = fields[f"job.certificate.{turn}.cost"]
     assert organizer["box"][::2] == cost["box"][::2]
     assert organizer["x"] == cost["x"]
+
+
+def test_location_uses_full_column_even_when_example_text_is_indented(tmp_path, monkeypatch):
+    from demo.fixtures import job_templates
+
+    template = tmp_path / "job_application.pdf"
+    with pymupdf.open() as doc:
+        doc.new_page()
+        doc.save(template)
+    layout = json.loads((coords.COORDS_DIR / "job_application.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(job_templates, "_verify_page", lambda *_: None)
+    monkeypatch.setattr(job_templates, "read_sheet", lambda *_: None)
+    monkeypatch.setattr(job_templates, "_mask_text", lambda *_: [400, 100, 510, 115])
+    job_templates.expand_application_fields(template, layout)
+    for item in ("interview", "suit"):
+        for turn in (1, 2):
+            prefix = f"job.{item}.{turn}."
+            location = layout["fields"][prefix + "location"]
+            detail = layout["fields"][prefix + "detail"]
+            assert location["box"][::2] == detail["box"][::2]
+            assert location["x"] == detail["x"]

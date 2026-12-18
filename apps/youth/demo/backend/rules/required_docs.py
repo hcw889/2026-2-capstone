@@ -105,6 +105,8 @@ class DocRequirement:
     fulfilled_by: str = ""
     accept: list[str] = field(default_factory=lambda: list(ACCEPTED_FORMATS))
 
+    manual_evidence: bool = False
+
     @property
     def doc_type_choices(self) -> list[DocType]:
         return self.accepted_doc_types or [self.doc_type]
@@ -140,10 +142,11 @@ def _make(
     max_issue_date: date | None = None,
     accepted_doc_types: list[DocType] | None = None,
     required_fields: list[str] | None = None,
+    manual_evidence: bool = False,
 ) -> DocRequirement:
     issuer, issuer_url = _issuer(doc_type)
     return DocRequirement(
-        slot_key=slot_key,
+        slot_key=slot_key, manual_evidence=manual_evidence,
         doc_type=doc_type,
         label=label or str(doc_type),
         accepted_doc_types=accepted_doc_types or [],
@@ -335,9 +338,8 @@ def _job_package_checklist(
                         warnings=list(extra.warnings),
                         min_issue_date=program.document_cutoff,
                         date_basis=extra.date_basis,
-                        # 영수증·확인서는 발급일 직접 입력을 받지 않는다. 신청자가
-                        # 회차마다 날짜를 다시 적게 하면 이탈이 늘고, 인정 기준일
-                        # 검사는 판독된 날짜만으로 충분하다.
+                        # 날짜와 금액은 담당자가 신청서 및 원본에서 직접 확인한다.
+                        manual_evidence=True,
                         check_declared_date=False,
                     )
                 )

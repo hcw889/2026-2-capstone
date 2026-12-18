@@ -67,7 +67,7 @@ export default function ProgramList({ onNew, onOpen }: Props) {
           <strong className="plist__name">{item.title}</strong>
           <span className="plist__period">{formatPeriod(item.apply_start, item.apply_end)}</span>
           <span className="plist__stats"><span>신청 <strong>{count(item.application_count)}</strong></span>
-            <span className={item.needs_check_count > 0 ? 'om-program-pending' : undefined}>확인 필요 <strong>{count(item.needs_check_count)}</strong></span>
+            <span className={(item.builtin ? item.pending_count : item.needs_check_count) > 0 ? 'om-program-pending' : undefined}>{item.builtin ? '검토 대기' : '확인 필요'} <strong>{count(item.builtin ? item.pending_count : item.needs_check_count)}</strong></span>
           </span>
         </a>
       </li>)}</ul>}

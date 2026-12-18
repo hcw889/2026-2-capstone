@@ -140,6 +140,8 @@ def checklist(app: Application) -> list[DocRequirement]:
     requirements=[]
     for raw in snapshot(app).snapshot_json['requirements']:
         value=deepcopy(raw)
+        # 취업패키지 서류를 기반으로 만든 공고도 자체 판독 정책을 따른다.
+        value['manual_evidence'] = False
         value['doc_type']=DocType(value['doc_type'])
         value['accepted_doc_types']=[DocType(x) for x in value.get('accepted_doc_types',[])]
         for key in ('min_issue_date','max_issue_date'):

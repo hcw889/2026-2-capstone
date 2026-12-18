@@ -121,6 +121,10 @@ export interface SupplementPolicy {
   slots: SupplementSlot[]
 }
 export interface SupplementInfo {
+  message?: string
+  fields?: JobField[]
+  changes?: {label: string; before: string; after: string}[]
+  history?: {message: string; requested_at: string; targets: SupplementInfo['targets']; changes: SupplementInfo['changes']}[]
   state: Exclude<SupplementState, 'none'>
   requested_at: string
   submitted_at: string | null
@@ -289,7 +293,7 @@ export interface FinalCheck {
   already_submitted: boolean
   blockers: Blocker[]
   warnings: string[]
-  form_summary: { label: string; value: string }[]
+  form_summary: { label: string; value: string; slot_key?: string }[]
   documents: UploadedDocument[]
 }
 
@@ -700,6 +704,7 @@ export interface OfficerRole {
 }
 
 export interface OfficerRow {
+  job_queue?: JobQueue
   supplement_state?: SupplementState
   supplement_days_left?: number | null
   revision?: number | null
@@ -740,7 +745,16 @@ export interface OfficerRow {
  *   pass         담당자 판단이 없고 자동 판정이 적합인 건
  *   done         담당자가 판단한 건 (보류 포함)
  */
-export type OfficerQueue = 'needs_check' | 'pass' | 'done'
+export type JobQueue = 'applied' | 'selected' | 'supplement' | 'rejected'
+export type OfficerQueue = 'needs_check' | 'pass' | 'done' | JobQueue
+export interface JobField {
+  key: string
+  label: string
+  value: string
+  group: string
+  kind: 'date' | 'money' | 'text'
+  editable: boolean
+}
 
 /** 신청 목록 정렬. 중요도순은 확인 필요 항목이 많은 건부터, 등록순은 먼저 접수한 건부터다. */
 export type OfficerSort = 'importance' | 'latest' | 'submitted'
@@ -920,6 +934,8 @@ export interface FormExport {
 }
 
 export interface ReviewDetailData {
+  job_queue?: JobQueue
+  job_fields?: JobField[]
   revision: number | null
   application_id: number
   application_no: string
@@ -1016,18 +1032,20 @@ export const fetchApplicationReasons = async (applicationId: number, role: strin
   return json<ApplicationReasons>(`/api/officer/applications/${applicationId}/reasons?${query({ role })}`)
 }
 
-export async function postSupplementRequest(id: number, targets: { slot_key: string; reason: string }[], role: string, expectedRevision: number) {
+export async function postSupplementRequest(id: number, message: string, role: string, expectedRevision: number) {
   requireReviewRevision(expectedRevision)
   return json(`/api/officer/applications/${id}/supplement-request`, {
-    method: 'POST', body: JSON.stringify({ targets, role, expected_revision: expectedRevision }),
+    method: 'POST', body: JSON.stringify({ message, role, expected_revision: expectedRevision }),
     signal: AbortSignal.timeout(15000),
   })
 }
 
-export function submitSupplement(id: number, request: SupplementInfo, files: Record<string, File>) {
+export function submitSupplement(id: number, request: SupplementInfo, files: Record<string, File>, changes: Record<string, string> = {}) {
   const body = new FormData()
   body.set('requested_at', request.requested_at)
+  if (request.message) body.set('changes', JSON.stringify(changes))
   for (const { slot_key } of request.targets) {
+    if (!files[slot_key]) continue
     body.append('slot_keys', slot_key)
     body.append('files', files[slot_key])
   }
@@ -1102,6 +1120,7 @@ export interface OfficerPosting extends PublicPostingDetail {
   application_count: number
   /** 담당자 판단이 없고 AI 판정이 적합이 아닌 건. 보류한 건은 판단한 것으로 센다. */
   needs_check_count: number
+  pending_count: number
   /** 사업명을 고치거나 지울 수 있는지. 기본 사업은 false다. */
   editable: boolean
   created_at: string | null

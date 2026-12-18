@@ -1,13 +1,14 @@
 """Actual upload/SQLite/officer projection/submission reuse for missing dates."""
 from sqlmodel import select
 from demo.backend import models
+from demo.backend.tests.ocr_slot_support import ocr_evidence  # noqa: F401
 from demo.backend.tests.test_portal_uploads import client
 from demo.backend.tests.test_interview_required_evidence import pdf
 from demo.backend.tests.run_p5_scenarios import create_job_application,S10_SELECTION,S10_UPLOADS
 from demo.backend.tests.test_portal_uploads import assert_upload_status
 
 
-def test_missing_interview_date_api_db_officer_and_whole_review(client,tmp_path,monkeypatch):
+def test_missing_interview_date_api_db_officer_and_whole_review(ocr_evidence,client,tmp_path,monkeypatch):
     from demo.backend.api import common,forms
     monkeypatch.setattr(forms,'STORAGE',common.STORAGE)
     aid=create_job_application(client,selections=S10_SELECTION,uploads=S10_UPLOADS)
@@ -34,7 +35,7 @@ def test_missing_interview_date_api_db_officer_and_whole_review(client,tmp_path,
 
 
 
-def test_low_auxiliary_birth_cannot_erase_certain_issue_failure_in_upload_and_db(client,tmp_path,monkeypatch):
+def test_low_auxiliary_birth_cannot_erase_certain_issue_failure_in_upload_and_db(ocr_evidence,client,tmp_path,monkeypatch):
     from dataclasses import replace
     from datetime import date
     import json

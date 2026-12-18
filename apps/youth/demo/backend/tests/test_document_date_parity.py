@@ -211,12 +211,14 @@ def test_legacy_type_only_model_constructor_order_remains_compatible():
 from demo.backend.tests.test_portal_uploads import client
 
 
+from demo.backend.tests.ocr_slot_support import ocr_evidence  # noqa: F401
+
 @pytest.mark.parametrize('printed,declared,expected', [
     ('2026-11-22', '2026-11-22', 'PASS'),
     ('2026-11-22', '2026-11-21', 'FAIL'),
     (None, '2026-11-22', 'NEEDS_REVIEW'),
 ])
-def test_actual_upload_final_check_submit_and_officer_detail_dates(client, tmp_path, monkeypatch,
+def test_actual_upload_final_check_submit_and_officer_detail_dates(ocr_evidence, client, tmp_path, monkeypatch,
                                                                   printed, declared, expected):
     from demo.backend import models
     from demo.backend.api import common, forms
@@ -323,7 +325,7 @@ from demo.backend.tests.run_p16_job_docs_scenarios import make_text_pdf
 from demo.backend.tests.security_support import authenticate_officer
 
 
-def test_old_issue_date_cannot_be_hidden_by_later_interview_slot(client,tmp_path,monkeypatch):
+def test_each_interview_original_is_saved_without_automatic_issue_date_decisions(client,tmp_path,monkeypatch):
     monkeypatch.setattr(forms,'STORAGE',common.STORAGE)
     authenticate_officer(client,monkeypatch)
     aid=create_job_application(client,selections=S10_SELECTION,uploads=S10_UPLOADS)
@@ -346,11 +348,10 @@ def test_old_issue_date_cannot_be_hidden_by_later_interview_slot(client,tmp_path
         result={'documents':observed,'can_submit':readiness['can_submit'],'submit_http':submitted.status_code,
                 'stage1':review.stage1_status if review else None,'final':review.final_status if review else None,
                 'reason_codes':[r['code'] for r in review.review_payload_json['reasons']] if review else []}
-    print(result)
-    assert observed[0]['status']=='FAIL',result
-    assert 'DOCUMENT_ISSUED_TOO_EARLY' in observed[0]['codes'],result
-    # Youth blocks confirmed upload FAIL; officer keeps its existing private-date projection.
-    assert readiness['can_submit'] is False and submitted.status_code==400,result
+    assert all(doc['status'] == 'NEEDS_REVIEW' and doc['fields'] == {} for doc in observed), result
+    assert all(doc['codes'] == ['JOB_EVIDENCE_REVIEW'] for doc in observed), result
+    assert readiness['can_submit'] and submitted.status_code == 200, result
+    assert result['stage1'] == 'NEEDS_REVIEW', result
 
 
 # Preserve this module's original parser/policy predicate independently of D10-b.

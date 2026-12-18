@@ -93,7 +93,14 @@ def test_missing_account_fields_disappear_after_holder_and_real_attachment(clien
         assert session.get(models.Document, uploaded["document_id"]).stage1_status == "NEEDS_REVIEW"
     assert not ({"engine", "fallback_reason", "file_path"} & uploaded.keys())
     assert not ({"accountHolder", "bankbookFileName"} & targets(client, aid).keys())
-    preview = client.get(uploaded["file_url"])
+    final = client.get(f"/api/applications/{aid}/final-check").json()
+    attachments = [item for item in final["form_summary"] if item.get("slot_key")]
+    assert len(attachments) == 1
+    assert attachments[0]["slot_key"] == "bank_account"
+    copy = next(doc for doc in final["documents"] if doc["slot_key"] == attachments[0]["slot_key"])
+    assert copy["file_name"] == attachments[0]["value"]
+    assert copy["file_url"] == uploaded["file_url"]
+    preview = client.get(copy["file_url"])
     assert preview.status_code == 200
     assert preview.headers["content-disposition"].startswith("inline")
     assert preview.content.startswith(b"%PDF-")
