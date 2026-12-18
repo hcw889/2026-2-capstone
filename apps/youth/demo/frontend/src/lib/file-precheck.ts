@@ -39,6 +39,18 @@ export function fileExtension(name: string): string {
   return dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
 }
 
+/** 선택 창과 끌어놓기 모두 서류 한 칸에 파일 하나만 받는다. */
+export function slotFileError(files: ArrayLike<File>, accepted: readonly string[]): string {
+  if (files.length !== 1) return '이 칸에는 파일을 하나씩 올려 주세요.'
+  const extension = fileExtension(files[0].name)
+  if (extension === 'heic' || extension === 'heif') return PRECHECK_MESSAGES.heic
+  const normalize = (format: string) => format.toLowerCase().replace(/^jpeg$/, 'jpg')
+  if (accepted.length && !accepted.some((format) => normalize(format) === normalize(extension))) {
+    return `이 칸에는 ${accepted.join(', ').toUpperCase()} 파일을 올려 주세요.`
+  }
+  return ''
+}
+
 export function isPasswordError(err: unknown): boolean {
   return err !== null && typeof err === 'object' && (err as { name?: unknown }).name === 'PasswordException'
 }

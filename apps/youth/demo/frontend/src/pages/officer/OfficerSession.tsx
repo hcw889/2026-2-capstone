@@ -10,18 +10,16 @@ import './officer-modern.css'
 import './officer-entry-modern.css'
 
 export default function OfficerSession({ children, headerHost = null }: { children: ReactNode; headerHost?: HTMLElement | null }) {
-  const mock = new URLSearchParams(window.location.search).get('mock') === '1'
   const loginPage = window.location.pathname === '/officer/login'
   const [reauthenticate, setReauthenticate] = useState(false)
   const [sessionCheck, setSessionCheck] = useState(0)
-  const [ready, setReady] = useState(mock)
+  const [ready, setReady] = useState(false)
   const [modernDrawerCount, setModernDrawerCount] = useState(0)
   const [registerModernDrawer] = useState(() => createModernNavigationRegistration(setModernDrawerCount))
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    if (mock) return
     let active = true
     let expiryTimer: ReturnType<typeof setTimeout> | undefined
     const expired = () => {
@@ -49,9 +47,8 @@ export default function OfficerSession({ children, headerHost = null }: { childr
       }).catch(() => { if (active) setError('서버에 연결하지 못했습니다. 다시 시도해 주세요.') })
     }
     return () => { active = false; clearTimeout(expiryTimer); window.removeEventListener('officer-session-expired', expired) }
-  }, [mock, loginPage, sessionCheck])
+  }, [loginPage, sessionCheck])
 
-  if (mock) return children
   const login = async (event: FormEvent) => {
     event.preventDefault()
     if (busy) return

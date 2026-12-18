@@ -288,6 +288,7 @@ def form_layout(application_id: int, form_no: str) -> dict[str, Any]:
         "title": spec.title,
         "public_form": spec.public_form,
         "page_sizes": sizes,
+        "template_version": sha256(spec.template.read_bytes()).hexdigest()[:16],
         "fields": public_fields,
         "requirements": public_requirements,
         "masks": spec.masks or [],

@@ -141,7 +141,7 @@ export default function MyPage({ applicationId, onStatus, onRestart }: {
         <Notice tone="info" title="심사 안내" className="mypage__guide">
           <ul>
             {data.result_notice && <li>{data.result_notice}</li>}
-            {data.first_come?.quota != null && <li>총 지원규모 {data.first_come.quota.toLocaleString('ko-KR')}건</li>}
+            {data.first_come?.quota != null && <li>전체 지원 목표는 항목별 회차를 합해 {data.first_come.quota.toLocaleString('ko-KR')}건입니다.</li>}
           </ul>
         </Notice>
       )}

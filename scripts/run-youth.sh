@@ -8,6 +8,13 @@ for p in $YOUTH_API_PORT $YOUTH_UI_PORT; do port_free $p || die "포트 $p 사�
 (cd "$YOUTH" && .venv/bin/python -c "from engine_v2.tools.fetch_own_models import verify_models; verify_models()") \
   || die "OCR 모델 없음/해시 불일치 — scripts/fetch-models.sh"
 mkdir -p "$RUN_DIR"
+if [[ -d "$RUN_DIR/youth-forms" ]]; then
+  export YOUTH_JOB_TEMPLATE_DIR="$RUN_DIR/youth-forms"
+fi
+if [[ -n "${YOUTH_JOB_TEMPLATE_DIR:-}" ]]; then
+  (cd "$YOUTH" && .venv/bin/python -m demo.fixtures.job_templates --check "$YOUTH_JOB_TEMPLATE_DIR") \
+    || die "취업패키지 서식 3종을 확인하세요."
+fi
 start() { local name=$1 dir=$2; shift 2; (cd "$dir" && nohup "$@" > "$RUN_DIR/$name.log" 2>&1 & print $! > "$RUN_DIR/$name.pid"); }
 start youth-api "$YOUTH" .venv/bin/python -m uvicorn demo.backend.main:app --env-file .env --host 127.0.0.1 --port $YOUTH_API_PORT
 (export VITE_API_TARGET=http://127.0.0.1:$YOUTH_API_PORT; start youth-ui "$YOUTH/demo/frontend" node node_modules/vite/bin/vite.js --port $YOUTH_UI_PORT --strictPort)

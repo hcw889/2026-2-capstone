@@ -1,5 +1,6 @@
+import { automaticStatus } from './automatic-status.ts'
 import { useRef, useState } from 'react'
-import { fetchReviewDetail, postDecision, type BBox, type DecisionKey, type DocStatus, type OfficerDocument, type RoleKey, type ScoreItemRow } from '../../api.ts'
+import { fetchReviewDetail, postDecision, type BBox, type DecisionKey, type OfficerDocument, type RoleKey, type ScoreItemRow } from '../../api.ts'
 import StatusBadge from '../../components/StatusBadge.tsx'
 import AiSummaryCard from './AiSummaryCard.tsx'
 import ApplicationFormPanel from './ApplicationFormPanel.tsx'
@@ -26,12 +27,6 @@ interface Props {
   slotKey: string | null
   onBack: () => void
   onSelect: (documentId: number, slotKey: string) => void
-}
-
-const TAB_STATUS: Record<DocStatus, { icon: string; label: string }> = {
-  PASS: { icon: '✓', label: '적합' },
-  NEEDS_REVIEW: { icon: '?', label: '확인필요' },
-  FAIL: { icon: '!', label: '부적합' },
 }
 
 const BUTTON_TONE: Record<string, string> = {
@@ -128,14 +123,14 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
       <nav className="review__tabs" aria-label="신청 서류 (← → 키로 이동)" onKeyDown={moveTab}>
         {detail.documents.map((doc) => {
           const displayStatus = sourceReviewStatus(doc.status, doc.ocr_fallback_reason, doc.ocr_confidence)
-          const status = displayStatus ? TAB_STATUS[displayStatus] : null
+          const status = automaticStatus(displayStatus)
           const on = activeDoc?.document_id === doc.document_id
           return <button key={doc.document_id} type="button" aria-current={on ? 'true' : undefined}
-            className={`review__tab review__tab--${displayStatus?.toLowerCase() ?? 'none'}${on ? ' review__tab--on' : ''}`}
+            className={`review__tab review__tab--${status.tone}${on ? ' review__tab--on' : ''}`}
             onClick={() => selectOriginal(doc.document_id, doc.slot_key)}>
-            <span className={`review__tab-status review__tab-status--${displayStatus?.toLowerCase() ?? 'none'}`} aria-hidden="true">{status?.icon ?? '–'}</span>
+            <span className={`review__tab-status review__tab-status--${status.tone}`} aria-hidden="true">{status.icon}</span>
             {doc.label}
-            <span className="sr-only">({status?.label ?? '판정 없음'})</span>
+            <span className="sr-only">({status.label})</span>
           </button>
         })}
       </nav>
@@ -215,6 +210,7 @@ export default function ReviewDetail({ role, applicationId, documentId, slotKey,
           <section className="panel" aria-labelledby="panel-ocr">
             <div className="panel__head">
               <h2 id="panel-ocr"><span className="panel__step">4</span>판독 결과{activeDoc && <small>{activeDoc.label}</small>}</h2>
+              {activeDoc?.status === 'FAIL' && <strong>기준 미충족 근거</strong>}
               {activeDoc?.status && <StatusBadge status={sourceReviewStatus(activeDoc.status, activeDoc.ocr_fallback_reason, activeDoc.ocr_confidence)!} />}
             </div>
             {activeDoc ? <>

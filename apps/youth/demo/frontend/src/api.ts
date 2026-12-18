@@ -9,15 +9,6 @@ import { YOUTH_PROGRAM } from './program-scope.ts'
 import { HttpError } from './lib/http-error.ts'
 import { officerSessionResponse } from './officer-session.ts'
 
-type OfficerMocks = typeof import('./pages/officer/mock-data.ts')
-let loadedOfficerMocks: OfficerMocks | null = null
-const loadOfficerMocks = async (): Promise<OfficerMocks> =>
-  loadedOfficerMocks ??= await import('./pages/officer/mock-data.ts')
-
-/** Loaded only by officer requests; synchronous membership supports the officer banner. */
-export const isOfficerMockId = (applicationId: number): boolean =>
-  loadedOfficerMocks?.isMockId(applicationId) ?? false
-
 /**
  * 사업 설정. 화면 분기는 전부 이 값으로 한다.
  *
@@ -450,6 +441,7 @@ export interface FormFieldLayout {
 
 export interface FormLayout {
   form_no: string
+  template_version?: string
   title: string
   public_form: string | null
   page_sizes: { width: number; height: number }[]
@@ -797,15 +789,32 @@ export interface OfficerList {
    * 달라져도 같은 배열로 헤더와 셀을 렌더링한다.
    */
   columns: { key: string; label: string }[]
-  /** 취업지원패키지 접수 진행률. */
+  /** 취업지원패키지 전체. applied·selected는 신청서 수, cases와 remaining은 지원 회차 수다. */
   first_come: {
     program_code: string
     program_name: string
     quota: number
     applied: number
     selected: number
+    requested_cases: number
+    selected_cases: number
     remaining: number
     rate_percent: number
+    items: {
+      item_type: string
+      label: string
+      target: number
+      requested_cases: number
+      selected_cases: number
+      selected_amount: number
+    }[]
+    budget: {
+      total: number
+      operations: number
+      support: number
+      selected_amount: number
+      balance: number
+    }
     supplement_days: number | null
     notice: string
   } | null
@@ -916,7 +925,7 @@ export interface ReviewDetailData {
   application_no: string
   criteria_version?: number | null
   name: string
-  /** 본인인증 여부. 목업 데이터에는 없다. */
+  /** 본인인증 여부. */
   identity?: {
     verified: boolean
     method: string | null
@@ -971,34 +980,6 @@ function query(params: Record<string, unknown>): string {
   return search.toString()
 }
 
-// ---------------------------------------------------------------- 담당자 목업
-
-/**
- * 담당자 화면 목업 전환 (`pages/officer/mock-data.ts`).
- *
- * 켜지는 조건은 둘이다.
- *
- *   - `?mock=1` — 강제로 켠다. 백엔드가 떠 있어도 목업을 본다.
- *   - 자동 — 신청 목록 API가 실패했거나 **접수 건이 0건**일 때. (사업 목록은 항상 백엔드에서
- *     읽으므로, 백엔드가 꺼져 있으면 신청 목록까지 들어갈 수 없다.) 빈 표를 띄우고
- *     "데이터가 없습니다"로 시연이 끊기는 것보다, 예시로 채운 화면을 보여주고
- *     목업임을 상단에 밝히는 편이 낫다.
- *
- * `?mock=0`을 붙이면 어떤 경우에도 목업을 쓰지 않는다 — 실제 접수 건이 0건인 것을
- * 확인해야 할 때 쓴다.
- */
-function mockMode() {
-  const value = new URLSearchParams(window.location.search).get('mock')
-  return { forced: value === '1' || value === 'on', blocked: value === '0' || value === 'off' }
-}
-
-let mockActive = false
-
-export const isOfficerMockActive = () => {
-  const mode = mockMode()
-  return !mode.blocked && (mode.forced || mockActive)
-}
-
 const youthList = (list: OfficerList): OfficerList => ({
   ...list,
   role: youthOfficerRole(list.role),
@@ -1011,47 +992,19 @@ const youthList = (list: OfficerList): OfficerList => ({
   rows: list.rows.filter((row) => row.program_code === YOUTH_PROGRAM),
 })
 
-export const fetchOfficerRoles = async (): Promise<OfficerRole[]> => {
-  if (isOfficerMockActive()) return (await loadOfficerMocks()).MOCK_ROLES.map(youthOfficerRole)
-  try {
-    return (await json<OfficerRole[]>('/api/officer/roles')).map(youthOfficerRole)
-  } catch (error) {
-    if (mockMode().blocked) throw error
-    mockActive = true
-    return (await loadOfficerMocks()).MOCK_ROLES.map(youthOfficerRole)
-  }
-}
+export const fetchOfficerRoles = async (): Promise<OfficerRole[]> =>
+  (await json<OfficerRole[]>('/api/officer/roles')).map(youthOfficerRole)
 
 export const fetchOfficerList = async (params: OfficerListQuery): Promise<OfficerList> => {
-  // Published programs keep their own server list and never receive synthetic fallback rows.
   if (params.program?.startsWith('posting_')) {
-    return json<OfficerList>(`/api/officer/applications?${query({ ...params })}`)
+    return json<OfficerList>(`/api/officer/applications?${query({ ...params })}`, { cache: 'no-store' })
   }
   const scoped = { ...params, program: YOUTH_PROGRAM, sort: params.sort || 'submitted' }
-  const mockList = async () => youthList((await loadOfficerMocks()).mockOfficerList(scoped))
-  if (isOfficerMockActive()) return mockList()
-  try {
-    const body = await json<OfficerList>(`/api/officer/applications?${query(scoped)}`)
-    const unfiltered = !params.region && !params.town && !params.q
-      && !params.submitted_from && !params.submitted_to
-    const received = body.queues.needs_check + body.queues.pass + body.queues.done
-    if (received === 0 && unfiltered && !mockMode().blocked) {
-      mockActive = true
-      return mockList()
-    }
-    return youthList(body)
-  } catch (error) {
-    if (mockMode().blocked) throw error
-    mockActive = true
-    return mockList()
-  }
+  return youthList(await json<OfficerList>(`/api/officer/applications?${query(scoped)}`, { cache: 'no-store' }))
 }
 
 export const fetchReviewDetail = async (applicationId: number, role: string): Promise<ReviewDetailData> => {
-  const mocks = mockMode().blocked ? null : await loadOfficerMocks()
-  const detail = mocks?.isMockId(applicationId)
-    ? mocks.mockReviewDetail(applicationId, role)
-    : await json<ReviewDetailData>(`/api/officer/applications/${applicationId}?${query({ role })}`, { signal: AbortSignal.timeout(15000), cache: 'no-store' })
+  const detail = await json<ReviewDetailData>(`/api/officer/applications/${applicationId}?${query({ role })}`, { signal: AbortSignal.timeout(15000), cache: 'no-store' })
   if (detail.program_code !== YOUTH_PROGRAM) {
     throw new Error('이 화면에서는 청년 취업지원패키지 신청만 확인할 수 있습니다.')
   }
@@ -1060,16 +1013,11 @@ export const fetchReviewDetail = async (applicationId: number, role: string): Pr
 
 /** 행을 펼쳤을 때 읽는 확인 필요 사유. 저장된 규칙 판정 결과만 온다. */
 export const fetchApplicationReasons = async (applicationId: number, role: string): Promise<ApplicationReasons> => {
-  const mocks = mockMode().blocked ? null : await loadOfficerMocks()
-  return mocks?.isMockId(applicationId)
-    ? mocks.mockApplicationReasons(applicationId)
-    : json<ApplicationReasons>(`/api/officer/applications/${applicationId}/reasons?${query({ role })}`)
+  return json<ApplicationReasons>(`/api/officer/applications/${applicationId}/reasons?${query({ role })}`)
 }
 
 export async function postSupplementRequest(id: number, targets: { slot_key: string; reason: string }[], role: string, expectedRevision: number) {
   requireReviewRevision(expectedRevision)
-  const mocks = mockMode().blocked ? null : await loadOfficerMocks()
-  if (mocks?.isMockId(id)) return mocks.mockSupplementRequest(id, targets, role, expectedRevision)
   return json(`/api/officer/applications/${id}/supplement-request`, {
     method: 'POST', body: JSON.stringify({ targets, role, expected_revision: expectedRevision }),
     signal: AbortSignal.timeout(15000),
@@ -1090,12 +1038,6 @@ export const postDecision = async (
   applicationId: number,
   body: { role: string; decision: DecisionKey; memo: string; notice?: string; expected_revision: number },
 ) => {
-  const mocks = mockMode().blocked ? null : await loadOfficerMocks()
-  if (mocks?.isMockId(applicationId)) {
-    mocks.mockDecide([applicationId], body.role, body.decision, body.memo)
-    const detail = mocks.mockReviewDetail(applicationId, body.role)
-    return { decision: body.decision, label: detail.decision.label, decided_at: detail.decision.decided_at }
-  }
   requireReviewRevision(body.expected_revision)
   return json<{ decision: string; label: string; decided_at: string | null }>(
     `/api/officer/applications/${applicationId}/decision`,
@@ -1110,12 +1052,6 @@ export const postBulkDecision = async (body: {
   application_ids: number[]
   expected_revisions: Record<number, number | null | undefined>
 }) => {
-  const mocks = mockMode().blocked ? null : await loadOfficerMocks()
-  if (mocks && body.application_ids.every(mocks.isMockId)) {
-    const refusal = mocks.mockBulkRefusal(body.application_ids, body.role, body.decision)
-    if (refusal) throw new Error(refusal)
-    return { processed: mocks.mockDecide(body.application_ids, body.role, body.decision, body.memo) }
-  }
   requireReviewRevisions(body.application_ids, body.expected_revisions)
   return json<{ processed: number }>('/api/officer/applications/decisions', {
     method: 'POST', body: JSON.stringify(body),
@@ -1211,25 +1147,6 @@ async function writePosting<T>(path: string, init: RequestInit): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
-/** 기본 사업의 건수를 목업 목록에서 셌는지. 사업 목록의 목업 안내에 쓴다. */
-let mockCountsUsed = false
-export const isOfficerMockCounted = () => mockCountsUsed
-
-/**
- * 신청 목록이 목업으로 채워지는 경우에는 기본 사업의 건수도 목업 목록에서 센다.
- * 카드의 숫자와 그 카드를 눌러 들어간 목록의 숫자가 같아야 한다. 신청 목록은
- * `?mock=1`이거나, `?mock=0`이 아니면서 실제 접수 건이 0건일 때 목업으로 바뀐다.
- */
-async function withMockCounts(posting: OfficerPosting): Promise<OfficerPosting> {
-  if (!posting.builtin) return posting
-  const mode = mockMode()
-  const mocked = !mode.blocked && (mode.forced || posting.application_count === 0)
-  mockCountsUsed = mocked
-  if (!mocked) return posting
-  const list = (await loadOfficerMocks()).mockOfficerList({ role: 'province', program: YOUTH_PROGRAM, sort: 'submitted', page: 1, page_size: 1 })
-  return { ...posting, application_count: list.total, needs_check_count: list.queues.needs_check }
-}
-
 /** 신청자 화면: 게시됐거나 마감된 사업. 접수 중 → 접수 예정 → 마감 순으로 온다. */
 export const fetchPostings = async (): Promise<PublicPosting[]> =>
   (await json<{ items: PublicPosting[] }>('/api/postings')).items
@@ -1237,15 +1154,11 @@ export const fetchPostings = async (): Promise<PublicPosting[]> =>
 export const fetchPosting = (id: number) => json<PublicPostingDetail>(`/api/postings/${id}`)
 
 /** 담당자 화면: 작성 중인 사업까지. 작성 중이 맨 앞에 온다. */
-export const fetchOfficerPostings = async (): Promise<OfficerPosting[]> => {
-  if (mockMode().forced) return [await withMockCounts((await loadOfficerMocks()).mockPosting())]
-  return Promise.all((await json<{ items: OfficerPosting[] }>('/api/officer/postings')).items.map(withMockCounts))
-}
+export const fetchOfficerPostings = async (): Promise<OfficerPosting[]> =>
+  (await json<{ items: OfficerPosting[] }>('/api/officer/postings', { cache: 'no-store' })).items
 
-export const fetchOfficerPosting = async (id: number): Promise<OfficerPosting> => {
-  if (mockMode().forced) return withMockCounts((await loadOfficerMocks()).mockPosting())
-  return withMockCounts(await json<OfficerPosting>(`/api/officer/postings/${id}`))
-}
+export const fetchOfficerPosting = (id: number) =>
+  json<OfficerPosting>(`/api/officer/postings/${id}`, { cache: 'no-store' })
 
 /** 작성 중 상태로 만든다. multipart라 Content-Type은 브라우저가 붙인다. */
 export function createPosting(fields: NewPostingFields) {
@@ -1279,6 +1192,5 @@ export const closePosting = (id: number) =>
 export const deletePosting = (id: number) =>
   writePosting<void>(`/api/officer/postings/${id}`, { method: 'DELETE' })
 
-export const fetchReasonExplanation = (id: number, role: string) => mockMode().forced
-  ? Promise.resolve({ text: '제출 원본과 규칙 결과를 확인해 주세요.', label: '담당자 확인 안내', basis: '근거는 규칙 결과입니다.' })
-  : json<{ text: string; label: string; basis: string }>(`/api/officer/applications/${id}/reason-explanation?${query({ role })}`)
+export const fetchReasonExplanation = (id: number, role: string) =>
+  json<{ text: string; label: string; basis: string }>(`/api/officer/applications/${id}/reason-explanation?${query({ role })}`)

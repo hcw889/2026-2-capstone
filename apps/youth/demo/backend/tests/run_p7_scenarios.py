@@ -274,7 +274,7 @@ def signature_overlaps_source(body: bytes, form_no: str, field_key: str, marker:
     import fitz
 
     spec = json.loads((COORDS / f"{form_no}.json").read_text(encoding="utf-8"))
-    template = fitz.open(TEMPLATES / f"{form_no}.pdf")
+    template = fitz.open(form_coords.load(form_no).template)
     filled = fitz.open(stream=body, filetype="pdf")
     try:
         page_no = int(spec["fields"][field_key]["page"])
@@ -1193,6 +1193,7 @@ def test_layout_and_interview_form(client, jp_id: int, ds_id: int, tmp: Path) ->
     consent_pdf = client.get(f"/api/applications/{jp_id}/forms/job_consent.pdf")
     with pymupdf.open(stream=consent_pdf.content, filetype="pdf") as document:
         check("취업패키지 동의서 서명 이미지", len(document[0].get_images()), 1)
+        check_true("취업패키지 동의서 신청인 성명", "김가상" in document[0].get_text())
     check("취업패키지 동의서 서명이 인쇄된 (인)과 겹침", signature_overlaps_source(consent_pdf.content, "job_consent", "consent.job.signature", "(인)"), True)
 
     written = client.get(f"/api/applications/{jp_id}/forms/files/written.pdf")

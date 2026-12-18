@@ -1,5 +1,5 @@
 /**
- * 신청 목록의 구분과 일괄 처리 규칙. 화면·목업이 함께 쓰고, 백엔드 `api/officer.py`의
+ * 신청 목록의 구분과 일괄 처리 규칙. 백엔드 `api/officer.py`의
  * `queue_of`·`decide_bulk`와 같은 규칙이다.
  */
 import type { DecisionKey, OfficerQueue } from '../../api.ts'

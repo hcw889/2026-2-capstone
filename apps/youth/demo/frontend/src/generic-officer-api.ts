@@ -1,6 +1,6 @@
 import { requireReviewRevision } from './lib/review-revision.ts'
 import { HttpError } from './lib/http-error.ts'
-import type { OfficerDocument, OfficerRole, DecisionKey } from './api.ts'
+import type { DocStatus, OfficerDocument, OfficerRole, DecisionKey } from './api.ts'
 import { officerSessionResponse } from './officer-session.ts'
 
 export interface GenericCriterion {
@@ -9,7 +9,7 @@ export interface GenericCriterion {
 }
 export interface GenericReviewData {
   revision: number | null; application_id: number; posting_id: number; application_no: string; name: string; status: string; program_name: string
-  submitted_at: string | null; ai: { final_status: string }; documents: OfficerDocument[]; criteria: GenericCriterion[]
+  submitted_at: string | null; ai: { final_status: DocStatus | null }; documents: OfficerDocument[]; criteria: GenericCriterion[]
   checks: { document_ids: string[]; checklist_ids: string[]; fingerprint: string; current: boolean }
   decision: { decision: string | null; memo: string | null }; role: OfficerRole; can_approve: boolean; approval_blockers: string[]
 }

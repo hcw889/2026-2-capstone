@@ -37,6 +37,7 @@ from ..models import (
     ProgramPosting,
     get_session,
 )
+from ..rules.programs import JOB_PACKAGE
 from .common import STORAGE
 from .files import DISPOSITION, INLINE_MEDIA_TYPES
 from .officer import QUEUE_NEEDS_CHECK, _load_entries, queue_of
@@ -160,10 +161,21 @@ def _public_dict(posting: ProgramPosting, today: date) -> dict[str, Any]:
     }
 
 
+# 2026년 전북청년 취업지원패키지 사업계획. 접수 기간은 공고별 설정을 사용한다.
+JOB_PACKAGE_GUIDANCE = """전북특별자치도에 거주하는 1987년 1월 1일~2008년 12월 31일 출생 청년이 신청할 수 있습니다. 여러 항목을 함께 신청할 수 있으며, 선착순으로 지원해 예산이 소진되면 조기 마감될 수 있습니다.
+신청서와 개인정보 동의서는 온라인에서 작성하세요. 주민등록초본과 본인 명의 통장 사본을 준비해 주세요. 2026년 1월 1일 이후 발급된 서류만 인정됩니다.
+• 면접비는 도내 기업·기관 면접 1회당 5만 원씩 최대 2회 지원합니다. 면접확인서를 제출해 주세요.
+• 면접 정장 대여비는 1회 최대 5만 원까지 실비로 최대 2회 지원합니다. 면접확인서와 결제영수증이 필요합니다.
+• 면접 사진 촬영비는 최대 2만 원까지 실비로 1회 지원합니다. 면접용 사진 사본과 결제영수증이 필요합니다.
+• 자격증 응시료는 1회 최대 5만 원까지 실비로 최대 2회 지원합니다. 응시일이 적힌 응시확인서 또는 성적표와 결제영수증을 제출해 주세요."""
+
+
 def _public_detail_dict(posting: ProgramPosting, today: date) -> dict[str, Any]:
     """신청자 사업 안내 화면이 읽는 전부."""
     data = _public_dict(posting, today)
     data["guidance_text"] = posting.guidance_text or ""
+    if posting.rule_code == JOB_PACKAGE and not data["guidance_text"].strip():
+        data["guidance_text"] = JOB_PACKAGE_GUIDANCE
     data["notice_url"] = (
         f"/api/postings/{posting.id}/files/notice.pdf" if data["has_notice"] else None
     )

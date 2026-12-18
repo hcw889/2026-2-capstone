@@ -1,11 +1,13 @@
+import JobSupportSummary from './JobSupportSummary.tsx'
+import SheetExportButton from './SheetExportButton.tsx'
+import OfficerRoleBar from './OfficerRoleBar.tsx'
 import { confirmOfficerLeave } from './review-navigation.ts'
 /**
  * 담당자 콘솔 — 접수 목록 ↔ 건별 분할 심사 (P4).
  *
  * 상단의 **역할 전환 토글**이 이 화면의 축이다 (R4.5). 시행지침의 선발 절차가
  * 읍·면·동 → 시군 → 도·청년허브센터로 올라가는데, 같은 화면에서 보이는 범위와
- * 가능한 액션만 달라지는 것을 보여주면 충분하다. 데모는 로그인을 하지 않는다 —
- * 인증이 아니라 절차 구조를 시연하는 것이 목적이다.
+ * 가능한 액션만 달라지는 것을 보여주면 충분하다. 로그인 후 업무 범위를 선택한다.
  *
  * 주소는 사업 작업 공간(`/officer/programs/<id>`)을 바닥으로 삼는다. 역할·심사 건·
  * 심사 기준 경로가 그 뒤에 붙는다 (`<바닥>/city/review/9`).
@@ -20,8 +22,6 @@ import {
   fetchReviewDetail,
   postDecision,
   fetchOfficerRoles,
-  isOfficerMockActive,
-  isOfficerMockId as isMockId,
   postBulkDecision,
   type DecisionKey,
   type OfficerList,
@@ -122,16 +122,19 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
   const [notice, setNotice] = useState('')
   /** 가장 최근에 보낸 목록 요청. 늦게 온 예전 응답이 새 목록을 덮지 않게 한다. */
   const latestRequest = useRef(0)
-  /** 목업으로 넘어갔는지는 목록을 한 번 읽어 봐야 안다 — 응답이 온 뒤에 다시 잰다. */
-  const [mock, setMock] = useState(isOfficerMockActive())
+  const [loadedQuery, setLoadedQuery] = useState<OfficerListQuery | null>(null)
+  const [roleError, setRoleError] = useState(false)
+  const [roleAttempt, setRoleAttempt] = useState(0)
   const [showCriteria, setShowCriteria] = useState(initialPage?.showCriteria ?? false)
   const showListSkeleton = useDelayedFlag(!list && !error && !showCriteria && open === null)
 
   useEffect(() => {
-    fetchOfficerRoles()
-      .then(setRoles)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-  }, [])
+    let current = true
+    fetchOfficerRoles().then((result) => {
+      if (current) { setRoles(result); setRoleError(false) }
+    }).catch(() => { if (current) setRoleError(true) })
+    return () => { current = false }
+  }, [roleAttempt])
 
   const reload = useCallback(() => {
     latestRequest.current += 1
@@ -145,11 +148,15 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
           return
         }
         setList(body)
-        setMock(isOfficerMockActive())
+        setLoadedQuery(query)
         setError('')
       })
-      .catch((e: unknown) => {
-        if (request === latestRequest.current) setError(e instanceof Error ? e.message : String(e))
+      .catch(() => {
+        if (request !== latestRequest.current) return
+        setList(null)
+        setLoadedQuery(null)
+        setSelected([])
+        setError('신청 목록을 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.')
       })
   }, [query])
 
@@ -192,6 +199,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
     if (!confirmOfficerLeave()) return
     setOpen(null)
     setShowCriteria(false)
+    setList(null)
     setQuery({ ...DEFAULT_QUERY, role })
     setSelected([])
     setNotice('')
@@ -226,48 +234,30 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
 
   return (
     <div className="officer">
-      <header className="officer__head">
+      <header className="officer__head" hidden={open !== null}>
         <h2 className="officer__title">청년 취업지원패키지 신청 목록</h2>
-        {/* 목업을 보고 있다는 사실을 숨기지 않는다. 이 배너가 없으면 시연을 보는
-            사람이 실제 접수 건으로 오해한다. */}
-        {mock && (open === null || isMockId(open.id)) && (
-          <p className="officer__mock">
-            <strong>목업 데이터</strong> 실제 접수 건이 없어 예시로 채운 화면입니다. 판단
-            버튼은 눌리지만 브라우저 메모리에만 남고 새로고침하면 되돌아갑니다.
-            <code>?mock=0</code>을 붙이면 실제 데이터만 봅니다.
-          </p>
-        )}
-        <div className="officer__roles" role="group" aria-label="역할 전환">
-          {roles.map((r) => (
-            <button
-              key={r.key}
-              type="button"
-              className={r.key === query.role ? 'officer__role officer__role--on' : 'officer__role'}
-              onClick={() => switchRole(r.key)}
-            >
-              {r.name}
-            </button>
-          ))}
-        </div>
-        {activeRole && (
-          <p className="officer__scope">
-            <strong>{activeRole.stage}</strong> · 보이는 범위: {activeRole.scope}
-          </p>
-        )}
-        {query.role === 'province' && <button type="button" className="officer__criteria-tab" onClick={() => { if (confirmOfficerLeave()) setShowCriteria((v) => !v) }}>
-          {showCriteria ? '접수 목록' : '심사 기준'}
-        </button>}
-        {activeRole && (
-          <ul className="officer__notes">
-            {activeRole.notes.map((n, i) => (
-              <li key={i}>{n}</li>
-            ))}
-          </ul>
+        {open === null && (
+          <OfficerRoleBar roles={roles} current={query.role} active={activeRole} onChange={switchRole}>
+            {query.role === 'province' && (
+              <button type="button" className="officer__criteria-tab" onClick={() => { if (confirmOfficerLeave()) setShowCriteria((v) => !v) }}>
+                {showCriteria ? '신청 목록' : '심사 기준'}
+              </button>
+            )}
+            {list && !showCriteria && loadedQuery === query && (
+              <SheetExportButton key={JSON.stringify(query)} list={list} disabled={busy || !!error} />
+            )}
+          </OfficerRoleBar>
         )}
       </header>
 
-      {error && <p className="officer__error">{error}</p>}
+      {roleError && <p className="officer__error" role="alert">
+        담당자 역할을 불러오지 못했습니다. <button type="button" className="alist__link" onClick={() => setRoleAttempt((n) => n + 1)}>다시 시도</button>
+      </p>}
+      {error && <p className="officer__error" role="alert">{error}{' '}
+        {!list && <button type="button" className="alist__link" onClick={() => { setError(''); void reload() }}>다시 시도</button>}
+      </p>}
 
+      {!open && !showCriteria && list?.first_come?.budget && <JobSupportSummary summary={list.first_come} />}
       {showCriteria && query.role === 'province' ? (
         <section className="panel"><h2 className="panel__title">심사 기준 · 읽기 전용</h2><div className="panel__body"><p>취업지원패키지는 기존에 확정된 기준으로 운영합니다. 사업 설정 탭에서 기간과 안내를 확인할 수 있습니다.</p></div></section>
       ) : open?.reject ? (
@@ -311,7 +301,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
             setNotice('')
           }}
           onBulk={bulk}
-          busy={busy}
+          busy={busy || loadedQuery !== query}
           notice={notice}
         />
       ) : showListSkeleton ? (

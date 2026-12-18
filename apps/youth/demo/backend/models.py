@@ -138,8 +138,8 @@ class SubsidyItem(SQLModel, table=True):
     """취업지원패키지에서 고른 지원 항목 1회차.
 
     항목별 복수 신청이 가능하므로(사업계획서 "복수선택가능") 회차마다 한 행이다.
-    `granted_amount`는 `rules/subsidy.py`가 계산한 실지급액이고, 계산 근거는
-    저장하지 않는다 — 한도가 바뀌면 근거 문장도 다시 계산돼야 하기 때문이다.
+    `granted_amount`는 `rules/subsidy.py`가 계산한 지급 예정액이고, 계산 근거는
+    신청 시 고정된 기준으로 다시 계산한다. 송금 완료 여부는 기록하지 않는다.
     """
 
     id: Optional[int] = Field(default=None, primary_key=True)

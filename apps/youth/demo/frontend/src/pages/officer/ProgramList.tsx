@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { deletePosting, fetchOfficerPostings, isOfficerMockCounted, type OfficerPosting } from '../../api.ts'
+import { deletePosting, fetchOfficerPostings, type OfficerPosting } from '../../api.ts'
 import { isPlainClick, routeHref, routeUrl } from '../../navigation-url.ts'
 import { formatPeriod } from '../../posting-format.ts'
 import { OfficerConfirm, OfficerDrawer, OfficerMenu } from './OfficerModern.tsx'
@@ -44,7 +44,6 @@ export default function ProgramList({ onNew, onOpen }: Props) {
       {items && <span className="om-subtle">전체 {items.length.toLocaleString('ko-KR')}개</span>}
       <button type="button" className="btn btn--primary plist__new" onClick={onNew}>새 사업 올리기</button>
     </header>
-    {items && isOfficerMockCounted() && <p className="om-subtle">합성 목업 데이터입니다.</p>}
     {notice && <p className={notice.error ? 'om-notice' : 'om-subtle'} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
     <div className="plist__body">
       {failed || items === null || items.length === 0 ? <div className="om-notice om-row" role={failed ? 'alert' : items === null ? 'status' : undefined}>

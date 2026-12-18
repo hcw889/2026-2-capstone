@@ -66,8 +66,10 @@ from ..rules.roles import (
     DECISION_APPROVE,
     DECISION_HOLD,
     DECISION_REJECT,
+    ROLE_CITY,
     ROLE_ORDER,
     ROLE_PROVINCE,
+    ROLE_TOWN,
     OfficerRole,
     action_of,
     decision_label,
@@ -82,6 +84,7 @@ from .common import (
     subsidy_estimate,
 )
 from .forms import form_links
+from .job_support import job_support_summary
 
 get_program = generic.program
 
@@ -438,34 +441,16 @@ def _quota_rows(
     return rows
 
 
-def _first_come_summary(
-    entries: list[Entry], program_code: str | None
-) -> dict[str, Any] | None:
-    """선착순 사업의 접수 진행률 (C4 경계선 안의 배지).
-
-    시군별 정원 배지가 점수제 사업의 진행률이라면, 이쪽은 선착순 사업의
-    "총 900건 중 몇 건"이다. 사업 필터가 선착순 사업일 때만 낸다.
-    """
-    if not program_code:
+def _first_come_summary(program_code: str | None) -> dict[str, Any] | None:
+    if program_code != JOB_PACKAGE:
         return None
-    try:
-        program = get_program(program_code)
-    except ValueError:
-        return None
-    if not program.is_first_come:
-        return None
-
-    mine = [e for e in entries if e.app.program_code == program_code]
+    program = get_program(program_code)
     quota = program.quota_total or 0
-    applied = len(mine)
     return {
         "program_code": program.code,
         "program_name": program.name,
         "quota": quota,
-        "applied": applied,
-        "selected": sum(1 for e in mine if e.decision == DECISION_APPROVE),
-        "remaining": max(0, quota - applied),
-        "rate_percent": round(applied / quota * 100, 1) if quota else 0.0,
+        **job_support_summary(quota),
         "supplement_days": program.supplement_days,
         "notice": "선착순 접수이며 예산 소진 시 조기 마감됩니다.",
     }
@@ -611,6 +596,20 @@ def list_applications(
     처리상태·AI판정 필터는 세는 데 넣지 않는다. 그래야 탭을 옮겨도 세 숫자가
     그대로이고, 셋을 더하면 그 조건에 맞는 전체 건수가 된다.
     """
+    return application_list_data(
+        role=role, region=region, town=town, program=program, status=status, ai_status=ai_status,
+        submitted_from=submitted_from, submitted_to=submitted_to, sort=sort, queue=queue, q=q,
+        page=page, page_size=page_size,
+    )
+
+
+def application_list_data(
+    *, role: str, region: str | None, town: str | None, program: str | None,
+    status: str | None, ai_status: str | None, submitted_from: str | None,
+    submitted_to: str | None, sort: str | None, queue: str | None, q: str | None,
+    page: int, page_size: int | None,
+) -> dict[str, Any]:
+    """목록과 엑셀의 필터·정렬을 공유한다. 전체 범위(None)는 내부 호출에서만 쓴다."""
     try:
         role_config = get_role(role)
     except ValueError as exc:
@@ -685,7 +684,7 @@ def list_applications(
     ranks = _rank_by_region(entries)
     total = len(rows)
     page = max(1, page)
-    page_size = max(1, min(page_size, 200))
+    page_size = max(1, total) if page_size is None else max(1, min(page_size, 200))
     start = (page - 1) * page_size
     window = rows[start : start + page_size]
     if sort_key != "importance":
@@ -696,7 +695,7 @@ def list_applications(
     docs_by_app = list_documents_bulk([e.app.id or 0 for e in window])
 
     return {
-        "role": _role_dict(role_config),
+        "role": _role_dict(role_config, program),
         "scope": {
             "region": picked_region,
             "town": picked_town,
@@ -732,7 +731,7 @@ def list_applications(
         },
         "columns": _columns(program),
         "quota": quota,
-        "first_come": _first_come_summary(entries, program),
+        "first_come": _first_come_summary(program),
         "queues": queue_counts,
         "rejected": rejected_count,
         "total": total,
@@ -747,21 +746,24 @@ def list_applications(
     }
 
 
-def _role_dict(role: OfficerRole) -> dict[str, Any]:
+def _role_dict(role: OfficerRole, program: str | None = None) -> dict[str, Any]:
+    # 취업패키지는 선착순이다. 점수제 사업의 단계·배정 비율은 적용하지 않는다.
+    job = program == JOB_PACKAGE
+    stage = {ROLE_TOWN: "서류 확인", ROLE_CITY: "1차 선발", ROLE_PROVINCE: "최종 선정"}
     return {
         "key": role.key,
         "name": role.name,
-        "stage": role.stage,
+        "stage": stage[role.key] if job else role.stage,
         "scope": role.scope,
         "requires_region": role.requires_region,
         "requires_town": role.requires_town,
-        "quota_ratio": role.quota_ratio,
+        "quota_ratio": None if job else role.quota_ratio,
         "can_bulk": role.can_bulk,
-        "notes": role.notes,
+        "notes": ["접수 순서대로 심사합니다. 예산 소진 시 조기 마감됩니다."] if job else role.notes,
         "actions": [
             {
                 "key": a.key,
-                "label": a.label,
+                "label": a.result_label if job and a.key == DECISION_APPROVE else a.label,
                 "result_label": a.result_label,
                 "tone": a.tone,
             }
@@ -1124,7 +1126,7 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
                 else None
             ),
         },
-        "role": _role_dict(role_config),
+        "role": _role_dict(role_config, app.program_code),
     }
 
 

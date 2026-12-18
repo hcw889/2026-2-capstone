@@ -1,3 +1,5 @@
+import { unmetDocuments } from './automatic-status.ts'
+import { formatDayTime } from '../../posting-format.ts'
 /**
  * 분할 심사 뷰 — 좌 55% 원본 / 우 45% AI 판독 결과 (R4.2).
  *
@@ -24,7 +26,7 @@ import StatusBadge from '../../components/StatusBadge.tsx'
 import { Skeleton, SkeletonBlock, SkeletonLine } from '../../components/Skeleton.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import DocumentViewer from './DocumentViewer.tsx'
-import { dotClass } from './format.ts'
+import ReviewDocumentButton from './ReviewDocumentButton.tsx'
 import { SupplementRequestForm } from './SupplementRequest.tsx'
 import { useReviewDraft } from './useReviewDraft.ts'
 import ReviewSaveStatus from './ReviewSaveStatus.tsx'
@@ -136,11 +138,11 @@ function ReviewDetailContent({
 
   const fieldCaution = activeDoc ? ocrFieldCaution(activeDoc.ocr_fallback_reason, activeDoc.ocr_confidence) : null
 
-  if (error) return <div><button type="button" className="review__back" onClick={onBack}>← 접수 목록</button><p className="officer__error" role="alert">{error} <button type="button" className="btn" onClick={() => void editor.check()}>다시 시도</button></p></div>
+  if (error) return <div><button type="button" className="review__back" onClick={onBack}>← 신청 목록</button><p className="officer__error" role="alert">{error} <button type="button" className="btn" onClick={() => void editor.check()}>다시 시도</button></p></div>
   if (!detail) return showSkeleton ? (
     <Skeleton className="review__skeleton">
       <div className="review__head review__skeleton-header">
-        <button type="button" className="review__back" disabled aria-disabled="true">← 접수 목록</button>
+        <button type="button" className="review__back" disabled aria-disabled="true">← 신청 목록</button>
         <span>접수번호 <SkeletonLine width="94px" /></span><span>신청자 <SkeletonLine width="118px" /></span><span>지역 <SkeletonLine width="88px" /></span><span>접수 <SkeletonLine width="124px" /></span>
       </div>
       <div className="review__skeleton-split">
@@ -170,6 +172,11 @@ function ReviewDetailContent({
     setActiveDocId(documentId)
   }
   const primary = primaryReason(detail.ai.reasons)
+  const unmet = [
+    ...unmetDocuments(detail.documents),
+    ...detail.eligibility.filter((item) => item.ok === false && !item.unverified_ocr_source).map((item) => item.label),
+    ...detail.exclusions.filter((item) => item.ok === false).map((item) => item.label),
+  ]
 
   const highlight =
     !viewingForm && focus && focus.documentId === activeDoc?.document_id ? focus.bbox : null
@@ -178,11 +185,11 @@ function ReviewDetailContent({
     <div className="review">
       <header className="review__head">
         <button type="button" className="review__back" onClick={onBack}>
-          ← 접수 목록
+          ← 신청 목록
         </button>
+        <strong className="review__name">{detail.name}</strong>
         <span className="review__no">{detail.application_no}</span>
         {detail.criteria_version != null && <span className="review__criteria">적용 기준 v{detail.criteria_version}</span>}
-        <strong className="review__name">{detail.name}</strong>
         {detail.identity && (
           <span
             className={
@@ -203,52 +210,26 @@ function ReviewDetailContent({
         <span className="review__where">
           {detail.region} {detail.town}
         </span>
-        <span className="review__when">접수 {detail.submitted_at ?? '-'}</span>
+        <span className="review__when">접수 {formatDayTime(detail.submitted_at)}</span>
                 {detail.ai.final_status && <StatusBadge status={storedReviewStatus(detail.ai.final_status, !!detail.ai.evidence_review_required)!} />}
         <span className="review__spacer" />
         <span className="review__role">{detail.role.name} 화면</span>
       </header>
 
+      <nav className="review__tabs" aria-label="제출 서류">
+        {detail.documents.map((d) => (
+          <ReviewDocumentButton key={d.document_id} label={d.label}
+            selected={!viewingForm && d.document_id === activeDoc?.document_id}
+            status={sourceReviewStatus(d.status, d.ocr_fallback_reason, d.ocr_confidence)}
+            onSelect={() => { setActiveForm(null); setActiveDocId(d.document_id) }} />
+        ))}
+        {detail.forms.map((f) => (
+          <ReviewDocumentButton key={f.form_no} label={`${f.public_form ?? f.title} 작성본`}
+            selected={activeForm === f.form_no} onSelect={() => setActiveForm(f.form_no)} />
+        ))}
+      </nav>
       <div className="review__split">
-        {/* ---------------- 좌 55% 원본 ---------------- */}
-        <section className="review__left">
-          <nav className="review__tabs">
-            {detail.documents.map((d) => (
-              <button
-                key={d.document_id}
-                type="button"
-                className={
-                  !viewingForm && d.document_id === activeDoc?.document_id
-                    ? 'review__tab review__tab--on'
-                    : 'review__tab'
-                }
-                onClick={() => {
-                  setActiveForm(null)
-                  setActiveDocId(d.document_id)
-                }}
-              >
-                <span className={dotClass(sourceReviewStatus(d.status, d.ocr_fallback_reason, d.ocr_confidence))} />
-                {d.label}
-              </button>
-            ))}
-            {/* 작성 서식 탭 (P7). 업로드 서류와 나란히 두어 "올린 것"과 "쓴 것"을
-                같은 자리에서 본다. 여기도 내려받는 경로는 없다 (R9.3). */}
-            {detail.forms.map((f) => (
-              <button
-                key={f.form_no}
-                type="button"
-                className={
-                  activeForm === f.form_no
-                    ? 'review__tab review__tab--form review__tab--on'
-                    : 'review__tab review__tab--form'
-                }
-                onClick={() => setActiveForm(f.form_no)}
-              >
-                <span className="review__tab-pen">✎</span>
-                {f.public_form ?? f.title} 작성본
-              </button>
-            ))}
-          </nav>
+        <section className="review__left" aria-label="제출 원본">
           {viewing ? <DocumentViewer
             doc={viewing}
             highlight={highlight}
@@ -261,8 +242,13 @@ function ReviewDetailContent({
           <Panel title="최종 판정">
             <div className="verdict">
               {detail.ai.final_status && <StatusBadge status={storedReviewStatus(detail.ai.final_status, !!detail.ai.evidence_review_required)!} />}
-              <span className="verdict__action">{detail.ai.evidence_review_required ? '과거 저장 판정의 일부 근거가 미확인입니다. 현재 판정의 확정 근거로 사용하지 말고 원본을 대조해 주세요.' : detail.ai.recommended_action}</span>
+              <span className="verdict__action">{detail.ai.evidence_review_required ? '과거 저장 판정의 일부 근거가 미확인입니다. 현재 판정의 확정 근거로 사용하지 말고 원본을 대조해 주세요.' : detail.ai.final_status === 'FAIL' ? '담당자가 기준과 원본을 확인해 주세요.' : detail.ai.recommended_action}</span>
             </div>
+            {unmet.length > 0 && <div className="review__unmet">
+              <strong>기준 미충족 근거</strong>
+              <ul>{[...new Set(unmet)].map((reason) => <li key={reason}>{reason}</li>)}</ul>
+            </div>}
+            <p className="review__decision"><strong>담당자 판단</strong> {detail.decision.decision ? detail.decision.label : '미처리'}</p>
             {detail.supplement && (
               <div className={`supplement supplement--${detail.supplement.state}`} role="note">
                 <strong>
@@ -291,16 +277,19 @@ function ReviewDetailContent({
               </div>
             )}
             {detail.ai.reasons.length > 0 ? (
-              <ul className="reasons">
-                {detail.ai.reasons.map((r, i) => (
-                  <li key={i}>
-                    <ReasonText reason={r} docType={r.doc_type}
-                      onOpen={r.document_id != null ? () => openDoc(r.document_id ?? null) : undefined} />
-                  </li>
-                ))}
-              </ul>
+              <details className="review__reasons">
+                <summary>신청 전체 사유 {detail.ai.reasons.length}건</summary>
+                <ul className="reasons">
+                  {detail.ai.reasons.map((r, i) => (
+                    <li key={i}>
+                      <ReasonText reason={r} docType={r.doc_type}
+                        onOpen={r.document_id != null ? () => openDoc(r.document_id ?? null) : undefined} />
+                    </li>
+                  ))}
+                </ul>
+              </details>
             ) : (
-              <p className="muted">부적합·확인필요 사유가 없습니다.</p>
+              <p className="muted">추가로 기록된 사유가 없습니다.</p>
             )}
           </Panel>
 

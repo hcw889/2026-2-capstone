@@ -39,11 +39,11 @@ export function groupedEvidence(point: SummaryCheckPoint): { kind: string; kindL
   return [...groups.values()]
 }
 
-/** 첫 화면에 보일 확인 포인트 수. 나머지는 '더 보기'로 접는다. 탈락 사유는 개수와 상관없이 모두 보인다. */
+/** 첫 화면에 보일 확인 포인트 수. 나머지는 '더 보기'로 접는다. 기준 미충족 항목는 개수와 상관없이 모두 보인다. */
 export const VISIBLE_POINTS = 3
 
 /**
- * 확인 포인트의 무게. 'fail'은 그 하나만으로 선발에서 제외되는 사유(보완 요청이 없는 사업),
+ * 확인 포인트의 무게. 'fail'은 기준 미충족 근거가 기록된 항목,
  * 'review'는 담당자가 원본을 보고 판단할 항목이다. 요약은 판정을 바꾸지 않으므로
  * 저장된 근거로만 정한다: 자격요건·제외대상 미충족, 필수 서류 미제출, 부적합(FAIL) 판독 사유.
  */
@@ -56,18 +56,26 @@ export function pointSeverity(point: SummaryCheckPoint, documents: OfficerDocume
   return point.codes.some((code) => failCodes.has(code)) ? 'fail' : 'review'
 }
 
-/** 탈락 사유를 맨 앞으로. 같은 무게 안에서는 서버가 준 순서를 지킨다. */
+/** 기준 미충족 항목를 맨 앞으로. 같은 무게 안에서는 서버가 준 순서를 지킨다. */
 export function rankedPoints(points: SummaryCheckPoint[], documents: OfficerDocument[]): { point: SummaryCheckPoint; severity: PointSeverity }[] {
   const rows = points.map((point) => ({ point, severity: pointSeverity(point, documents) }))
   return [...rows.filter((row) => row.severity === 'fail'), ...rows.filter((row) => row.severity === 'review')]
 }
 
-/** 카드 맨 위 판정 띠. 저장된 AI 판정(final_status)을 그대로 옮긴다. */
-export function verdictBand(status: DocStatus | null): { tone: 'fail' | 'review' | 'pass' | 'none'; label: string } {
-  if (status === 'FAIL') return { tone: 'fail', label: '부적합' }
-  if (status === 'NEEDS_REVIEW') return { tone: 'review', label: '확인필요' }
+/** 자동 제안과 담당자의 결정은 구분한다. 근거 정렬에는 저장된 판정을 쓴다. */
+export function verdictBand(status: DocStatus | null): { tone: 'review' | 'pass' | 'none'; label: string } {
+  if (status === 'FAIL' || status === 'NEEDS_REVIEW') return { tone: 'review', label: '확인 필요' }
   if (status === 'PASS') return { tone: 'pass', label: '적합' }
   return { tone: 'none', label: '미심사' }
+}
+
+/** 과거에 생성한 요약도 표시할 때만 정리한다. 담당자 메모·반려 안내에는 적용하지 않는다. */
+export function summaryText(text: string): string {
+  return text.replace(/(?:부적합|탈락) 사유/g, '기준 미충족 근거')
+    .replace(/부적합으로/g, '확인 필요로')
+    .replace(/부적합을/g, '확인 필요를')
+    .replace(/부적합이(?=라|고|며|지|다)/g, '확인 필요')
+    .replace(/부적합|확인필요/g, '확인 필요')
 }
 
 /** 서류별 메모를 화면 서류 순서대로. 화면에 없는 서류 메모는 버린다. */

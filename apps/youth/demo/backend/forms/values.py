@@ -172,6 +172,7 @@ def build_consent_form(form_no: str, app: Application, consents: list[Consent], 
     prefix = "consent.job" if form_no == "job_consent" else f"consent.form{form_no[-1]}"
     year, month, day = _written_values(stamp)
     if form_no == "job_consent":
+        _put(filled.texts, "name", (app.identity_json or {}).get("name") or form1.get("name"))
         # 원본에 연도(2026년)가 인쇄되어 있어 월·일만 채운다.
         for key, value in (("month", month), ("day", day)):
             _put(filled.texts, f"{prefix}.{key}", value)
@@ -301,11 +302,7 @@ def build_form5(app: Application, consents: list[Consent], storage_root: Any, **
 
 
 def available_forms(app: Application) -> list[str]:
-    """이 신청 건에서 내보낼 수 있는 서식.
-
-    서식1·5는 두배적금 서식이다. 취업지원패키지는 원본 서식 자체가 사업계획서에
-    없어(P5에서 남긴 것) 내보낼 것이 없다.
-    """
+    """신청자 작성본 목록. 기업 작성용 면접확인서는 별도로 제공한다."""
     if app.program_code != DOUBLE_SAVINGS:
         return order_form_numbers(["job_application", "job_consent"])
     forms = ["서식1", "서식2", "서식3", "서식4"]

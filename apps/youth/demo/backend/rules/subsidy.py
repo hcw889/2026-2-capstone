@@ -173,6 +173,11 @@ PERFORMANCE_TARGETS: dict[SubsidyType, int] = {
 }
 
 
+# 2026년 사업계획 Ⅴ. 예산계획. 집행 한도는 개별 신청의 심사 기준 버전과 독립적이다.
+PROGRAM_BUDGET = 50_000_000
+SUPPORT_BUDGET = 40_500_000
+
+
 def _limits_from_catalog(rows: list[dict[str, object]] | None = None) -> dict[SubsidyType, ItemLimit]:
     if not rows:
         return LIMITS

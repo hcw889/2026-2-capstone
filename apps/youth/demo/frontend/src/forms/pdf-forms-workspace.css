@@ -1,34 +1,192 @@
-/* Applicant workspace chrome. Original PDF overlay geometry below is preserved. */
-.pdf-forms { display: grid; gap: var(--sp-5); }
-.pdf-forms__intro { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: var(--sp-4); }
-.pdf-forms__intro p { margin: var(--sp-2) 0 0; color: var(--color-text-subtle); font-size: var(--fs-15); }
-.pdf-forms__list { display: grid; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
-.pdf-form-row { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; padding: var(--sp-6); border: 1px solid var(--color-border); border-radius: var(--radius-12); background: var(--color-surface); }
-.pdf-form-row__thumb { flex: none; width: var(--control-md); height: var(--sp-16); padding: 0; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-4); background: var(--color-surface); cursor: zoom-in; }
-.pdf-form-row__thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.pdf-form-row__info { display: grid; flex: 1; min-width: 0; gap: var(--sp-1); }
-.pdf-form-row__info strong { font-size: var(--fs-17); }
-.pdf-form-row__info span { width: fit-content; padding: 2px var(--sp-2); border-radius: var(--radius-4); background: var(--color-surface-brand); color: var(--color-text-brand); font-size: var(--fs-15); font-weight: var(--fw-medium); }
-.pdf-form-row--done .pdf-form-row__info span { background: var(--success-5); color: var(--success-60); }
-.pdf-form-row--loading .pdf-form-row__info span { background: var(--gray-5); color: var(--color-text-subtle); }
-.pdf-form-row__actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.flow__body:has(.pdf-forms) { max-width: var(--shell-max); }
+.pdf-forms {
+  --forms-sidebar-width: 264px;
+  --forms-workspace-gap: var(--sp-6);
+  display: grid;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.pdf-forms__workspace {
+  display: grid;
+  grid-template-columns: var(--forms-sidebar-width) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--forms-workspace-gap);
+}
+
+/* 안내 상자 안의 버튼은 문장과 조금 띄운다. */
+.pdf-forms .notice__body .btn { margin-top: var(--sp-2); }
+
+/* ── 서식 목록 ────────────────────────────────────────────────────────── */
+.pdf-forms__sidebar {
+  position: sticky;
+  top: var(--sp-4);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  background: var(--color-surface);
+}
+
+.pdf-forms__sidebar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  padding: var(--sp-4) var(--sp-4) var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.pdf-forms__sidebar-title { font-size: var(--fs-17); }
+
+.pdf-forms__sidebar-count {
+  color: var(--color-text-subtle);
+  font-size: var(--fs-15);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pdf-forms__nav-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pdf-forms__nav-list li + li { border-top: 1px solid var(--color-divider); }
+
+.pdf-forms__nav-item {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  min-height: var(--control-lg);
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-5);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ease);
+}
+
+.pdf-forms__nav-item:hover:not(:disabled) { background: var(--gray-5); }
+.pdf-forms__nav-item:disabled { color: var(--color-text); cursor: progress; }
+
+/* 목록이 모서리를 잘라 내므로 포커스 고리는 항목 안쪽에 그린다. */
+.pdf-forms__nav-item:focus-visible { outline-offset: -3px; }
+
+/* 지금 보고 있는 서식: 옅은 주 색 바탕 + 왼쪽 막대. */
+.pdf-forms__nav-item.is-active,
+.pdf-forms__nav-item.is-active:hover:not(:disabled) {
+  background: var(--brand-5);
+  box-shadow: inset 3px 0 0 var(--brand-60);
+}
+
+.pdf-forms__nav-label {
+  color: var(--color-text-subtle);
+  font-size: var(--fs-13);
+  line-height: var(--lh-tight);
+}
+
+.pdf-forms__nav-title {
+  font-size: var(--fs-16);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+}
+
+.pdf-forms__nav-item.is-active .pdf-forms__nav-title { font-weight: var(--fw-bold); }
+.pdf-forms__nav-item .pdf-forms__status { margin-top: var(--sp-1); }
+
+.pdf-forms__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-15);
+  font-weight: var(--fw-regular);
+  line-height: var(--lh-tight);
+}
+
+.pdf-forms__status--done { color: var(--success-60); }
+.pdf-forms__status--draft { color: var(--brand-60); font-weight: var(--fw-bold); }
+.pdf-forms__panel {
+  min-width: 0;
+  overflow: hidden;
+  scroll-margin-top: var(--sp-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-12);
+  background: var(--color-surface);
+}
+
+/* 내려받기 메뉴가 도구줄과 서식 위로 펼쳐지도록 문서 머리가 쌓임 맥락을 갖는다. */
+.pdf-forms__panel-head {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface);
+}
+
+.pdf-forms__panel-heading {
+  display: grid;
+  flex: 1 1 280px;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.pdf-forms__panel-heading h2 { font-size: var(--fs-19); }
+
+.pdf-forms__panel-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+  min-height: 22px;
+  margin: 0;
+}
+
+.pdf-forms__nav-title, .pdf-forms__panel-heading h2 { overflow-wrap: anywhere; }
+.pdf-form__pan-hint { margin: 0; padding: var(--sp-2); text-align: center; font-size: var(--fs-15); color: var(--color-text-subtle); }
+.pdf-forms__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pdf-forms__panel-state .applicant-save-status { font-size: var(--fs-15); color: var(--color-text-subtle); }
+.pdf-forms__sidebar { max-height: calc(100dvh - var(--sp-8)); overflow-y: auto; }
+.pdf-forms__sidebar-head { position: sticky; top: 0; z-index: 1; background: var(--color-surface); }
 .pdf-forms__bulk-menu { position: relative; width: fit-content; max-width: 100%; }
 .pdf-forms__bulk-menu > summary { list-style: none; }
 .pdf-forms__bulk-menu > summary::-webkit-details-marker { display: none; }
 .pdf-forms__bulk-menu > a { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--control-sm); margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--color-border); border-radius: var(--radius-6); background: var(--color-surface); color: var(--color-text-brand); font-size: var(--fs-15); }
 .pdf-forms__bulk-menu small { color: var(--color-text-subtle); font-size: var(--fs-13); }
 .pdf-forms__download-icon { width: var(--sp-5); height: var(--sp-5); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-/* 지원 자격 확인 · 입금 받을 계좌: 서식 목록 아래의 흰 카드. */
-.pdf-forms__card { display: grid; gap: var(--sp-5); min-width: 0; padding: var(--sp-6); border: 1px solid var(--color-border); border-radius: var(--radius-12); background: var(--color-surface); }
+/* 지원 자격과 계좌는 신청서에 앞서 같은 패널에 표시한다. */
+.pdf-forms__card { display: grid; gap: var(--sp-4); min-width: 0; padding: var(--sp-5); }
+.pdf-forms__card + .pdf-forms__card { border-top: 1px solid var(--color-divider); }
+.pdf-forms__bank-fields { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: var(--sp-4); }
+.pdf-forms__bank-fields .field { min-width: 0; }
+.pdf-forms__bank-fields .input:invalid { border-color: var(--danger-50); background: var(--danger-5); }
+@media (max-width: 600px) {
+  .pdf-forms__bank-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .pdf-forms__lead { margin: calc(var(--sp-3) * -1) 0 0; color: var(--color-text-subtle); }
-/* 질문 한 개 = 질문 글 + 크게 누르는 예/아니오. legend를 테두리 위가 아니라 안쪽 첫 줄에 둔다. */
-.pdf-forms__question { min-width: 0; margin: 0; padding: 0; border: 0; }
-.pdf-forms__question + .pdf-forms__question { padding-top: var(--sp-5); border-top: 1px solid var(--color-divider); }
-.pdf-forms__question legend { float: left; width: 100%; margin-bottom: var(--sp-3); padding: 0; font-size: var(--fs-17); font-weight: var(--fw-medium); line-height: var(--lh-base); }
-.pdf-forms__question legend + * { clear: both; }
-.pdf-forms__answers { max-width: var(--field-short); }
-.pdf-forms__question .more, .pdf-forms__ineligible { margin-top: var(--sp-3); }
-.pdf-forms__short { max-width: var(--field-short); }
+.pdf-forms__question { display: grid; gap: var(--sp-2); min-width: 0; }
+.pdf-forms__question + .pdf-forms__question { padding-top: var(--sp-4); border-top: 1px solid var(--color-divider); }
+.pdf-forms__question > p { margin: 0; font-size: var(--fs-17); font-weight: var(--fw-medium); line-height: var(--lh-base); }
+@media (min-width: 601px) {
+  .pdf-forms__question { grid-template-columns: minmax(0, 1fr) 32%; column-gap: var(--sp-4); }
+  .pdf-forms__answers { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+  .pdf-forms__ineligible { grid-column: 1 / -1; }
+}
 /* 통장 사본: 올린 파일 이름과 버튼을 한 줄에. 비어 있으면 점선 상자. */
 .pdf-forms__file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); padding: var(--sp-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-8); background: var(--color-surface-subtle); }
 .pdf-forms__file.is-empty { border-style: dashed; }
@@ -37,15 +195,83 @@
 .pdf-forms__file.is-empty .pdf-forms__file-name { color: var(--color-text-subtle); }
 .pdf-forms__file-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .pdf-forms__file-actions input:focus-visible + .btn { outline: 3px solid var(--color-focus); outline-offset: 2px; }
-.pdf-forms__save { display: flex; align-items: center; gap: var(--sp-2); }
 .pdf-forms__error { margin: 0; padding: var(--sp-4); border: 1px solid var(--danger-10); border-radius: var(--radius-8); background: var(--danger-5); color: var(--danger-60); }
+/* 준비 화면은 질문과 기준, 통장 사본 안내를 같은 줄에 배치한다.
+   안내를 펼치거나 검증 오류가 생기면 내용에 맞춰 늘어난다. */
+@media (min-width: 901px) {
+  .flow:has(.pdf-forms__preparation:not([hidden])) .flow__overview {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    padding-block: var(--sp-2);
+  }
+  .flow__body:has(.pdf-forms__preparation:not([hidden])) { padding-block: var(--sp-3); }
+  .pdf-forms:has(.pdf-forms__preparation:not([hidden])) {
+    gap: var(--sp-3);
+    --control-lg: var(--control-md);
+  }
+  .pdf-forms:has(.pdf-forms__preparation:not([hidden])) .pdf-forms__panel-head { padding-block: var(--sp-2); }
+  .pdf-forms:has(.pdf-forms__preparation:not([hidden])) .flow__actions { margin: 0; padding: 0; border: 0; }
+  .pdf-forms__card { gap: var(--sp-2); padding-block: var(--sp-3); }
+  .pdf-forms__question {
+    grid-template-columns: minmax(0, 1fr) auto 26%;
+    align-items: center;
+  }
+  .pdf-forms__question + .pdf-forms__question { padding-top: var(--sp-2); }
+  .pdf-forms__question > .more:not([open]) { grid-area: 1 / 2; }
+  .pdf-forms__question > .more[open] { grid-column: 1 / -1; }
+  .pdf-forms__question > .pdf-forms__answers { grid-area: 1 / 3; }
+  .pdf-forms__account { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--sp-3); }
+  .pdf-forms__account > * { grid-column: 1 / -1; }
+  .pdf-forms__account > h3 { grid-column: 1; }
+  .pdf-forms__account > .pdf-forms__lead { grid-column: 2; margin: 0; align-self: center; font-size: var(--fs-15); }
+  .pdf-forms__bank-fields .field { gap: var(--sp-1); }
+  .pdf-forms__account > .field {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-1) var(--sp-3);
+  }
+  .pdf-forms__file { grid-column: 1 / -1; padding: var(--sp-1) var(--sp-3); }
+  .pdf-forms__file-actions .btn, .pdf-forms__card .more__summary { min-height: var(--control-sm); }
+  .pdf-forms__account .field__hint { grid-area: 1 / 2; }
+  .pdf-forms__account .more:not([open]) { grid-area: 1 / 3; }
+  .pdf-forms__account .more[open] { grid-column: 1 / -1; }
+}
+@media (min-width: 901px) and (max-height: 740px) {
+  .flow:has(.pdf-forms__preparation:not([hidden])) .flow__stage-copy {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+  .pdf-forms:has(.pdf-forms__preparation:not([hidden])) {
+    --control-lg: var(--control-sm);
+    gap: var(--sp-2);
+  }
+  .pdf-forms__card { padding-block: var(--sp-2); gap: var(--sp-1); }
+  .pdf-forms__question + .pdf-forms__question { padding-top: var(--sp-1); }
+}
 .pdf-form__contents { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; }
-.document-dialog .pdf-form__contents { flex: 1; }
+.pdf-form__legend { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-15); }
+.pdf-form__legend::before { content: ""; width: 20px; height: 14px; background: var(--danger-5); border: 2px solid var(--danger-50); border-radius: var(--radius-4); }
 .pdf-form__toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-3); padding: var(--sp-3); background: var(--gray-5); }
-.pdf-form__scroll { min-height: 180px; overflow: auto; padding: var(--sp-4); background: var(--gray-10); }
-.pdf-form__remaining { margin-right: auto; color: var(--color-text-subtle); font-size: var(--fs-15); }
-@media (max-width: 900px) { .pdf-form-row { flex-wrap: wrap; } .pdf-form-row__actions { flex-basis: 100%; } }
-@media (max-width: 600px) { .pdf-form-row { padding: var(--sp-4); } .pdf-form-row__actions .btn { flex: 1; } .pdf-forms__card { padding: var(--sp-4); } .pdf-forms__answers { max-width: none; } .pdf-forms__file-actions, .pdf-forms__file-actions .btn { flex: 1 1 100%; } }
+.pdf-form__scroll { min-height: 180px; max-height: 72dvh; overflow: auto; padding: var(--sp-3); background: var(--gray-10); }
+@media (max-width: 900px) {
+  .pdf-forms__workspace { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+  .pdf-forms__sidebar { position: static; max-height: 34dvh; }
+  .pdf-forms__nav-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 196px), 1fr)); }
+  .pdf-forms__nav-list li + li { border-top: 0; }
+  .pdf-forms__nav-item { padding: var(--sp-3); }
+}
+@media (max-width: 600px) {
+  .pdf-forms__panel-head { padding: var(--sp-3); }
+  .pdf-forms__actions { gap: var(--sp-1); }
+  .pdf-forms__actions .btn { padding-inline: var(--sp-2); }
+  .pdf-form__toolbar { gap: var(--sp-2); }
+  .pdf-form__legend { justify-content: center; flex-basis: 100%; }
+  .pdf-forms__card { padding: var(--sp-4); } .pdf-forms__answers { max-width: none; } .pdf-forms__file-actions, .pdf-forms__file-actions .btn { flex: 1 1 100%; } }
 .pdf-form__page { position: relative; margin: 0 auto; background: var(--gray-0); box-shadow: 0 3px 16px var(--pdf-shadow-color); }
 .pdf-form__background { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: fill; user-select: none; }
 .pdf-form__overlay { position: absolute; inset: 0; pointer-events: none; }
@@ -54,14 +280,13 @@
 .pdf-form__page { font-family: 'Noto Sans KR', sans-serif; }
 @font-face { font-family: 'Noto Sans KR'; src: url('../assets/fonts/NotoSansKR/NotoSansKR-subset.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: block; }
 @font-face { font-family: 'Noto Serif KR'; src: url('../assets/fonts/NotoSerifKR/NotoSerifKR-subset.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: block; }
-.pdf-form__text { padding: 0 2px; border: 1px solid var(--pdf-input-border); border-radius: var(--pdf-field-radius); background: var(--pdf-input-bg); color: var(--pdf-ink); line-height: 1.1; z-index: 2; }
+.pdf-form__text { padding: 0 2px; border: 1px solid var(--gray-30); border-radius: var(--pdf-field-radius); background: var(--color-surface); color: var(--pdf-ink); line-height: 1.1; z-index: 2; }
 .pdf-form__text--sans { font-family: 'Noto Sans KR', sans-serif; }
 .pdf-form__text--serif { font-family: 'Noto Serif KR', serif; }
 .pdf-form__text:focus { z-index: 3; }
 .pdf-form__text[readonly] { background: var(--pdf-readonly-bg); }
 .pdf-form__auto-date { position: absolute; display: block; box-sizing: border-box; overflow: visible; padding: 0; border: 0; background: transparent; color: var(--pdf-print-ink); font-family: 'Noto Sans KR', sans-serif; font-weight: 400; white-space: nowrap; pointer-events: none; user-select: none; z-index: 2; }
 .pdf-form__auto-date--serif { font-family: 'Noto Serif KR', serif; }
-.pdf-form__text.is-missing, .pdf-form__check.is-missing, .pdf-form__sign.is-missing { outline: 2px solid var(--danger-50); outline-offset: 1px; }
 .pdf-form__check { display: block; z-index: 4; overflow: visible; }
 .pdf-form__check input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; border: 1px solid transparent; }
 .pdf-form__check-mark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); overflow: visible; pointer-events: none; z-index: 1; }
@@ -79,23 +304,20 @@
 .pdf-form__radio-box path { display: none; fill: none; stroke: var(--gray-0); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .pdf-form__radio-box.is-checked rect { fill: var(--pdf-check-ink); stroke: var(--pdf-check-ink); }
 .pdf-form__radio-box.is-checked path { display: block; }
-.pdf-form__group-missing { position: absolute; border: 1px solid var(--danger-50); pointer-events: none; z-index: 6; }
 .pdf-form__sign { display: grid; place-items: center; padding: 0; border: 0; background: transparent; cursor: pointer; z-index: 4; }
 .pdf-form__sign img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; }
 .pdf-form__sign { color: transparent; }
-.pdf-form__sign.is-missing { outline: 2px solid var(--danger-50); outline-offset: 1px; }
-.pdf-form__sign-pad { padding: var(--sp-4); border-top: 1px solid var(--color-border); }
-.pdf-form__sign-pad h4 { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--sp-2); }
 .pdf-form__email-hint { position: absolute; z-index: 8; padding: 2px 4px; color: var(--danger-60); background: var(--gray-0); line-height: 1.2; pointer-events: none; }
-.pdf-form__sign-pad .signature-box { display: inline-flex; align-items: center; gap: 12px; }
-.pdf-form__sign-pad .signature-frame { position: relative; display: block; overflow: hidden; border: 1px solid var(--color-border-strong); border-radius: var(--radius-8); background: var(--gray-0); }
-.pdf-form__sign-pad .signature-pad { display: block; touch-action: none; cursor: crosshair; }
-.pdf-form__sign-pad .signature-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--color-text-subtle); pointer-events: none; }
-.pdf-form__sign-pad .signature-actions { display: flex; align-items: center; gap: 8px; }
-.document-dialog .dialog__body:has(.pdf-form__scroll) { display: flex; flex-direction: column; min-height: 0; }
-.document-dialog .pdf-form__scroll { flex: 1 1 auto; min-height: 180px; height: auto; }
 
-
-/* Missing fields are invitations to write until the applicant tries to continue. */
-.pdf-form__contents:not(.is-attempted) .is-missing { outline-color: var(--color-primary); }
-.pdf-form__contents:not(.is-attempted) .pdf-form__group-missing { border-color: var(--color-primary); }
+/* 작성 전부터 필수 칸을 표시하고 저장을 시도한 뒤에는 선을 더 굵게 그린다. */
+.pdf-form__contents .is-missing { outline: 2px solid var(--danger-50); outline-offset: 1px; }
+.pdf-form__text.is-missing { background: var(--danger-5); border-color: transparent; }
+.pdf-form__sign.is-missing { background: color-mix(in srgb, var(--danger-50) 10%, transparent); }
+.pdf-form__group-missing {
+  position: absolute; pointer-events: none; z-index: 6;
+  border: 1px solid var(--danger-50); box-shadow: 0 0 0 1px var(--danger-50);
+  background: color-mix(in srgb, var(--danger-50) 8%, transparent);
+}
+.pdf-form__contents .is-missing:focus-visible { outline-color: var(--danger-60); outline-offset: 3px; }
+.pdf-form__contents.is-attempted .is-missing { outline-width: 2.5px; }
+.pdf-form__contents.is-attempted .pdf-form__group-missing { border-width: 1.5px; }

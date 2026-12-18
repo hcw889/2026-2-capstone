@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  LARGE_FILE_BYTES, LARGE_FILE_HINT, PRECHECK_MESSAGES, fileExtension, isPasswordError, precheckFile,
+  LARGE_FILE_BYTES, LARGE_FILE_HINT, PRECHECK_MESSAGES, fileExtension, isPasswordError, precheckFile, slotFileError,
   type PdfProbe,
 } from '../src/lib/file-precheck.ts'
 
@@ -123,4 +123,12 @@ test('messages are polite sentences without technical words', () => {
     assert.match(message, /(주세요|습니다)\.$/)
     assert.doesNotMatch(message, /api|fetch|error|exception/i)
   }
+})
+
+test('선택과 끌어놓기 모두 한 칸의 허용 형식과 단일 파일 제한을 따른다', () => {
+  assert.equal(slotFileError([file('sample.JPEG')], ['jpg', 'pdf']), '')
+  assert.equal(slotFileError([file('sample.PDF')], ['pdf']), '')
+  assert.match(slotFileError([file('sample.png')], ['pdf']), /PDF/)
+  assert.match(slotFileError([file('a.pdf'), file('b.pdf')], ['pdf']), /하나씩/)
+  assert.equal(slotFileError([file('sample.heic')], ['jpg']), PRECHECK_MESSAGES.heic)
 })

@@ -199,11 +199,8 @@ def test_program_branching(client) -> None:
     check("자격증 응시료", (by_type["certificate"]["unit_cap"],
                        by_type["certificate"]["max_count"],
                        by_type["certificate"]["actual_cost"]), (50000, 2, True))
-    print("\n  -- 미확정 가정값에 (데모 추정치) 라벨이 붙어 있는가")
-    check_true(
-        "취업패키지 가정값 라벨", any("(데모 추정치)" in n for n in jp["notes"])
-    )
-    print(f"         {[n for n in jp['notes'] if '(데모 추정치)' in n]}")
+    check_true("온라인 서식 안내", any("온라인으로 작성" in n for n in jp["notes"]))
+    check_true("이전 데모 양식 문구 제거", all("데모가 구성" not in n for n in jp["notes"]))
 
     check("면접비 추가서류", by_type["interview"]["extra_docs"], ["면접확인서"])
     check("정장비 추가서류", by_type["suit"]["extra_docs"], ["면접확인서", "결제영수증"])
@@ -488,7 +485,7 @@ def test_s10_end_to_end(client) -> int:
 
     body = client.post(f"/api/applications/{app_id}/submit").json()
     check("접수 순번", body["first_come"]["position"], 1)
-    check("남은 지원규모", body["first_come"]["remaining"], 899)
+    check("미선정 신청은 지원 목표를 소진하지 않음", body["first_come"]["remaining"], 900)
     check("제출 응답의 지원금", body["subsidy"]["total_granted"], 193000)
     check_true("선착순 안내 문구", "선착순" in body["notice"])
     check_true("보완 안내가 다음 절차에 있다", any("보완 요청" in s and "마이페이지" in s for s in body["next_steps"]))

@@ -1,7 +1,7 @@
 import { storedReviewStatus } from './ocr-field-caution.ts'
 import { useEffect, useState } from 'react'
 import { fetchOfficerSummary, regenerateOfficerSummary, type DocStatus, type OfficerDocument, type OfficerSummary, type RoleKey } from '../../api.ts'
-import { VISIBLE_POINTS, evidenceTone, generatedAtLabel, groupedEvidence, orderedNotes, pointHighlight, pointTarget, rankedPoints, shortDocLabel, summaryTag, verdictBand } from './summary-model.ts'
+import { VISIBLE_POINTS, evidenceTone, generatedAtLabel, groupedEvidence, orderedNotes, pointHighlight, pointTarget, rankedPoints, shortDocLabel, summaryTag, summaryText, verdictBand } from './summary-model.ts'
 
 interface Props {
   applicationId: number
@@ -20,8 +20,7 @@ interface Props {
  * 최종 판정 패널의 AI 제안 자리 — AI 판정(배지·권고)과 종합의견을 한 박스에 담은 요약지.
  * 요약을 불러오지 못해도 판정 배지와 권고 문구는 저장값이라 항상 보인다.
  *
- * 첫 화면: 판정 띠(부적합/확인필요/적합) + 한 줄 결론 + 이유 한 줄 + 탈락 사유·확인 필요 목록.
- * 탈락 사유는 하나만으로도 제외되므로 맨 앞에 빨갛게, 개수와 상관없이 모두 보인다.
+ * 기준 미충족 근거는 첫 화면에 개수와 상관없이 모두 보인다.
  * 자세한 문장·서류별·심사표는 누르거나 펼칠 때만 보인다. 근거는 코드 대신 담당자 문구로 보인다.
  * 저장된 판정을 풀어 쓴 참고 문구이며, 판정 값과 담당자 판단은 바꾸지 않는다.
  */
@@ -63,7 +62,9 @@ export default function AiSummaryCard({ applicationId, role, documents, finalSta
   }
 
   const band = verdictBand(storedReviewStatus(finalStatus, evidenceReviewRequired))
-  const action = evidenceReviewRequired ? <p className="ai-summary__action" role="note">일부 판독 근거를 확인하지 못했습니다. 판정을 확정하기 전에 원본과 대조해 주세요.</p> : recommendedAction ? <p className="ai-summary__action"><b>AI 권고</b>{recommendedAction}</p> : null
+  const action = finalStatus === 'FAIL'
+    ? <p className="ai-summary__action" role="note">기준 미충족 근거와 제출 원본을 대조해 주세요.</p>
+    : evidenceReviewRequired ? <p className="ai-summary__action" role="note">일부 판독 근거를 확인하지 못했습니다. 판정을 확정하기 전에 원본과 대조해 주세요.</p> : recommendedAction ? <p className="ai-summary__action"><b>AI 권고</b>{summaryText(recommendedAction)}</p> : null
 
   if (!summary) {
     return <section className="ai-summary" aria-label="AI 종합의견" aria-busy={busy}>
@@ -98,16 +99,16 @@ export default function AiSummaryCard({ applicationId, role, documents, finalSta
 
     <div className="ai-summary__verdict">
       <span className={`ai-summary__badge ai-summary__badge--${band.tone}`}>{band.label}</span>
-      <p className="ai-summary__headline">{summary.headline}</p>
+      <p className="ai-summary__headline">{summaryText(summary.headline)}</p>
     </div>
-    {summary.status_explanation && <p className="ai-summary__why">{summary.status_explanation}</p>}
+    {summary.status_explanation && <p className="ai-summary__why">{summaryText(summary.status_explanation)}</p>}
     {action}
 
     {ranked.length > 0 && <p className="ai-summary__counts">
-      {failCount > 0 && <span className="ai-summary__count ai-summary__count--fail">탈락 사유 <b>{failCount}</b>건</span>}
+      {failCount > 0 && <span className="ai-summary__count ai-summary__count--fail">기준 미충족 근거 <b>{failCount}</b>건</span>}
       {reviewCount > 0 && <span className="ai-summary__count">확인 필요 <b>{reviewCount}</b>건</span>}
     </p>}
-    {ranked.length > 0 ? <ol className="ai-summary__points" aria-label="탈락 사유와 담당자 확인할 것">
+    {ranked.length > 0 ? <ol className="ai-summary__points" aria-label="기준 미충족 근거와 추가 확인 항목">
       {ranked.slice(0, showAll ? undefined : visible).map(({ point, severity }, index) => {
         const target = pointTarget(point, documents)
         const on = active === index
@@ -120,21 +121,21 @@ export default function AiSummaryCard({ applicationId, role, documents, finalSta
             <span className="ai-summary__num" aria-hidden="true">{index + 1}</span>
             <span className="ai-summary__body">
               <span className="ai-summary__line">
-                <span className={`ai-summary__sev ai-summary__sev--${severity}`}>{severity === 'fail' ? '탈락 사유' : '확인 필요'}</span>
-                <strong>{point.title}</strong>
+                <span className={`ai-summary__sev ai-summary__sev--${severity}`}>{severity === 'fail' ? '기준 미충족 근거' : '확인 필요'}</span>
+                <strong>{summaryText(point.title)}</strong>
                 {target && <span className="ai-summary__doc">{shortDocLabel(target.label)}</span>}
               </span>
               <span className="ai-summary__evidence">{groupedEvidence(point).map((group) =>
                 <span key={group.kindLabel} className={`ai-summary__ev ai-summary__ev--${evidenceTone(group.kind)}`}>
-                  <b>{group.kindLabel}</b>{group.labels.join(', ')}
+                  <b>{group.kindLabel}</b>{group.labels.map(summaryText).join(', ')}
                 </span>)}</span>
-              {on && point.detail && <span className="ai-summary__detail">{point.detail}</span>}
+              {on && point.detail && <span className="ai-summary__detail">{summaryText(point.detail)}</span>}
             </span>
             {target && <span className="ai-summary__go" aria-hidden="true">원본 ›</span>}
           </button>
         </li>
       })}
-    </ol> : <p className="ai-summary__clear">원본에서 따로 확인할 항목이 없습니다.</p>}
+    </ol> : band.tone === 'pass' && <p className="ai-summary__clear">원본에서 따로 확인할 항목이 없습니다.</p>}
     {ranked.length > visible && <button type="button" className="ai-summary__toggle"
       onClick={() => setShowAll((value) => !value)}>
       {showAll ? '접기' : `확인 필요 ${ranked.length - visible}건 더 보기`}
@@ -144,9 +145,9 @@ export default function AiSummaryCard({ applicationId, role, documents, finalSta
       <summary>자세히 · 서류별 판독 · 심사표</summary>
       {notes.length > 0 && <ul>{notes.map(({ doc, note }) => <li key={doc.document_id}>
         <button type="button" className="ai-summary__jump" onClick={() => onJump(doc, null, doc.label)}>{shortDocLabel(doc.label)}</button>
-        <span>{note}</span>
+        <span>{summaryText(note)}</span>
       </li>)}</ul>}
-      {summary.score_note && <p className="ai-summary__score"><b>심사표</b>{summary.score_note}</p>}
+      {summary.score_note && <p className="ai-summary__score"><b>심사표</b>{summaryText(summary.score_note)}</p>}
     </details>}
 
     <p className="ai-summary__foot">저장된 판정을 요약한 참고 문구입니다. 최종 판단은 담당자가 합니다.</p>

@@ -29,9 +29,7 @@
 .signature-pad { display: block; max-width: 100%; touch-action: none; cursor: crosshair; }
 .signature-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: var(--color-text-muted); pointer-events: none; font-size: var(--fs-15); }
 .signature-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.signature-state, .signature-image { color: var(--color-text-subtle); font-size: var(--fs-15); }
-.signature-image { display: grid; gap: var(--sp-2); max-width: 100%; }
-.signature-image input { max-width: 100%; font: inherit; }
+.signature-state { color: var(--color-text-subtle); font-size: var(--fs-15); }
 .fact-list dd.receipt__number { font-size: var(--fs-19); font-weight: var(--fw-bold); }
 
 /* Responsive tables retain their headings and show a label beside every mobile value. */
@@ -50,6 +48,6 @@
 .pdf-form__email-hint { font-size: var(--fs-13); }
 
 /* Keep the date unit beside its inputs on narrow upload cards. PDF overlays are separate. */
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .dupload .form-date { gap: var(--sp-1); }
 }

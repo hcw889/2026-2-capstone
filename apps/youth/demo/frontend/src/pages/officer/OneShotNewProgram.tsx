@@ -38,7 +38,6 @@ export default function OneShotNewProgram({ onCancel, onCreated }: { onCancel: (
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const noticeInput = useRef<HTMLInputElement>(null)
   const formsInput = useRef<HTMLInputElement>(null)
-  const mock = new URLSearchParams(window.location.search).get('mock') === '1'
   useEffect(() => {
     if (!busy || startedAt === null) return
     const timer = setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 1000)
@@ -84,20 +83,18 @@ export default function OneShotNewProgram({ onCancel, onCreated }: { onCancel: (
   }
   return <main className="om om-page om-entry-upload pnew one-shot-upload">
     <header className="om-head"><OfficerDrawer current="new" onList={onCancel} disabled={busy} /><h1 className="pnew__title">새 사업 올리기</h1></header>
-    {mock ? <p className="om-notice">목업에서는 신청 목록과 심사 예시를 확인할 수 있습니다.</p> : <>
-      <p className="om-subtle">공고문과 서식을 올린 뒤, 신청자가 볼 화면에서 내용을 확인합니다.</p>
-      <ol className="om-upload-steps" aria-label="사업 게시 진행 단계">{STEPS.map((step, index) => <li key={step} className="om-chip" aria-current={index === (busy ? 1 : 0) ? 'step' : undefined}>{index + 1} {step}</li>)}</ol>
-      <form className="om-card om-stack" onSubmit={(event) => void submit(event)}>
-        <div className="om-upload-zones">{zone('notice', '공고문 PDF', notice ? [notice] : [])}{zone('forms', '서식 PDF', forms)}</div>
-        <p className="om-subtle om-upload-limits">서식 1~10개 · 파일당 20MB·20쪽 이하 · 암호 없는 PDF</p>
-        <label className="om-upload-supplemental" htmlFor="program-supplemental">부가 설명문 (선택)
-          <textarea id="program-supplemental" maxLength={4000} rows={3} value={supplemental} disabled={busy} onChange={(event) => setSupplemental(event.target.value)} />
-        </label>
-        <small>{supplemental.length.toLocaleString('ko-KR')} / 4,000자 · 공고문에 덧붙일 공개 안내</small>
-        {error && <p role="alert" className="om-notice">{error}</p>}
-        {busy && <p role="status" className="om-notice">파일을 올리고 분석하고 있습니다. {elapsed}초 경과</p>}
-        <div className="om-upload-actions"><button className="btn btn--primary" type="submit" disabled={busy || !notice || !forms.length}>{busy ? '분석 중…' : error ? '다시 시도' : '분석하기'}</button></div>
-      </form>
-    </>}
+    <p className="om-subtle">공고문과 서식을 올린 뒤, 신청자가 볼 화면에서 내용을 확인합니다.</p>
+    <ol className="om-upload-steps" aria-label="사업 게시 진행 단계">{STEPS.map((step, index) => <li key={step} className="om-chip" aria-current={index === (busy ? 1 : 0) ? 'step' : undefined}>{index + 1} {step}</li>)}</ol>
+    <form className="om-card om-stack" onSubmit={(event) => void submit(event)}>
+      <div className="om-upload-zones">{zone('notice', '공고문 PDF', notice ? [notice] : [])}{zone('forms', '서식 PDF', forms)}</div>
+      <p className="om-subtle om-upload-limits">서식 1~10개 · 파일당 20MB·20쪽 이하 · 암호 없는 PDF</p>
+      <label className="om-upload-supplemental" htmlFor="program-supplemental">부가 설명문 (선택)
+        <textarea id="program-supplemental" maxLength={4000} rows={3} value={supplemental} disabled={busy} onChange={(event) => setSupplemental(event.target.value)} />
+      </label>
+      <small>{supplemental.length.toLocaleString('ko-KR')} / 4,000자 · 공고문에 덧붙일 공개 안내</small>
+      {error && <p role="alert" className="om-notice">{error}</p>}
+      {busy && <p role="status" className="om-notice">파일을 올리고 분석하고 있습니다. {elapsed}초 경과</p>}
+      <div className="om-upload-actions"><button className="btn btn--primary" type="submit" disabled={busy || !notice || !forms.length}>{busy ? '분석 중…' : error ? '다시 시도' : '분석하기'}</button></div>
+    </form>
   </main>
 }

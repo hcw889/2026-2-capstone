@@ -1107,7 +1107,7 @@ export default function PdfFormsWorkspace({
         )}
         {!wizardShown && hasMissing && (showErrors
           ? <p className="pdf-forms__legend pdf-forms__legend--error"><span className="pdf-forms__legend-swatch" aria-hidden="true" />빨간 테두리 칸이 아직 비어 있습니다.</p>
-          : <p className="pdf-forms__legend"><span className="pdf-forms__legend-swatch" aria-hidden="true" />파란 테두리 칸은 작성해야 하는 칸입니다.</p>)}
+          : <p className="pdf-forms__legend"><span className="pdf-forms__legend-swatch" aria-hidden="true" />빨간 테두리 칸을 작성해 주세요.</p>)}
         {!wizardShown && <div className="pdf-forms__pager">
           {pageCount > 1 && <button type="button" className="btn btn--small" disabled={page <= 0} onClick={() => scrollToPage(Math.max(0, page - 1))}>
             <Icon name="chevronLeft" size={18} /><span className="pdf-forms__pager-label">이전 쪽</span>

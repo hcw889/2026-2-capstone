@@ -1,3 +1,4 @@
+import { automaticStatus } from './automatic-status.ts'
 /**
  * 신청 목록 — 담당자가 지금 봐야 할 건부터 보인다.
  *
@@ -33,7 +34,7 @@ const QUEUE_COPY: Record<ListTab, { label: string; empty: string }> = {
   rejected: { label: '반려', empty: '반려한 신청이 없습니다.' },
 }
 
-const HEADERS = ['신청번호', '성명', '접수일시', '처리상태']
+const HEADERS = ['신청번호', '성명', '시군·읍면동', '접수일시', '처리상태']
 const SEARCH_MAX = 50
 /** 글자를 치다 멈춘 뒤 검색을 보내기까지의 시간. */
 const SEARCH_PAUSE_MS = 300
@@ -48,8 +49,9 @@ const needsCheck = (row: OfficerRow) => queueOf(row) === 'needs_check'
 
 /** 처리상태 표기. 판단한 건은 담당자 판단을, 아닌 건은 자동 판정을 보여준다. */
 function StatusChip({ row }: { row: OfficerRow }) {
-  const tone = row.decision ?? (row.ai_status ?? 'none').toLowerCase()
-  const label = row.decision ? row.decision_label : row.ai_status_label
+  const ai = automaticStatus(row.ai_status)
+  const tone = row.decision ?? ai.tone
+  const label = row.decision ? row.decision_label : ai.label
   const supplement = row.supplement_state === 'open' ? `보완 D-${row.supplement_days_left}`
     : row.supplement_state === 'expired' ? '보완 기한 지남'
     : row.supplement_state === 'submitted' ? '보완 제출' : null
@@ -61,7 +63,6 @@ function StatusChip({ row }: { row: OfficerRow }) {
 
 interface Props {
   list: OfficerList
-  generic?: boolean
   query: OfficerListQuery
   onQuery: (patch: Partial<OfficerListQuery>) => void
   /** 심사 화면 열기. `slotKey`가 있으면 그 서류를 연 채로 시작한다. */
@@ -70,6 +71,8 @@ interface Props {
   onSelect: (ids: number[]) => void
   /** 고른 건을 한 번에 처리한다. 처리가 끝나면 돌아온다. */
   onBulk: (decision: DecisionKey) => Promise<void>
+  showAllReasons?: boolean
+  bulkMemo?: { value: string; onChange: (value: string) => void }
   busy: boolean
   /** 일괄 처리 결과 한 줄. 없으면 빈 문자열. */
   notice: string
@@ -77,13 +80,14 @@ interface Props {
 
 export default function ApplicationList({
   list,
-  generic = false,
   query,
   onQuery,
   onOpen,
   selected,
   onSelect,
   onBulk,
+  showAllReasons = false,
+  bulkMemo,
   busy,
   notice,
 }: Props) {
@@ -144,6 +148,7 @@ export default function ApplicationList({
 
   // Commit a pending debounced filter before the list unmounts for a review.
   const openApplication = (id: number, slotKey?: string) => {
+    if (busy) return
     submitSearch(text)
     onOpen(id, slotKey)
   }
@@ -324,13 +329,17 @@ export default function ApplicationList({
         {selecting && (
           <div className="alist__selection" role="group" aria-label="선택한 신청 일괄 처리">
             <strong className="alist__selection-count">{selected.length.toLocaleString('ko-KR')}건 선택</strong>
+            {bulkMemo && (
+              <input className="alist__bulk-memo" aria-label="일괄 보류·반려 사유" placeholder="일괄 보류·반려 사유"
+                maxLength={2000} value={bulkMemo.value} disabled={busy} onChange={(event) => bulkMemo.onChange(event.target.value)} />
+            )}
             {/* 확인 필요 탭에서는 승인을 일괄로 할 수 없다 — 보류·반려만 보인다. */}
             {bulkActionsFor(shownQueue, list.role.actions).map((action) => (
               <button
                 key={action.key}
                 type="button"
                 className={`btn btn--${action.tone}`}
-                disabled={busy}
+                disabled={busy || (!!bulkMemo && action.key !== 'approve' && !bulkMemo.value.trim())}
                 onClick={() => runBulk(action.key)}
               >
                 {action.result_label}
@@ -360,6 +369,7 @@ export default function ApplicationList({
             <col className="alist__col-check" />
             <col className="alist__col-no" />
             <col />
+            <col className="alist__col-region" />
             <col className="alist__col-time" />
             <col className="alist__col-status" />
             <col className="alist__col-more" />
@@ -374,13 +384,20 @@ export default function ApplicationList({
                       type="checkbox"
                       aria-label="전체 선택"
                       checked={allChecked}
-                      disabled={pageIds.length === 0}
+                      disabled={busy || pageIds.length === 0}
                       onChange={() => onSelect(allChecked ? [] : pageIds)}
                     />
                   </label>
                 </th>
               ) : <td className="alist__check" aria-hidden="true" />}
-              {HEADERS.map((label) => <th key={label} scope="col">{label}</th>)}
+              {HEADERS.map((label) => label === '접수일시' ? (
+                <th key={label} scope="col" aria-sort={query.sort === 'latest' ? 'descending' : query.sort === 'submitted' ? 'ascending' : 'none'}>
+                  <button type="button" className="alist__date-sort" disabled={busy}
+                    onClick={() => change({ sort: query.sort === 'latest' ? 'submitted' : 'latest', page: 1 })}>
+                    {label} <span aria-hidden="true">{query.sort === 'latest' ? '▼' : query.sort === 'submitted' ? '▲' : '↕'}</span>
+                  </button>
+                </th>
+              ) : <th key={label} scope="col">{label}</th>)}
               <th scope="col"><span className="alist__sr">확인 필요 사유</span></th>
             </tr>
           </thead>
@@ -398,7 +415,7 @@ export default function ApplicationList({
               ].filter(Boolean).join(' ')
               return (
                 <Fragment key={id}>
-                  <tr className={rowClass} onClick={() => generic ? toggleReasons(id) : openApplication(id)}>
+                  <tr className={rowClass} onClick={() => openApplication(id)}>
                     {canBulk ? (
                       <td className="alist__check" onClick={(event) => event.stopPropagation()}>
                         <label>
@@ -406,6 +423,7 @@ export default function ApplicationList({
                             type="checkbox"
                             aria-label={`${row.application_no} 선택`}
                             checked={checked}
+                            disabled={busy}
                             onChange={() => toggleRow(id)}
                           />
                         </label>
@@ -415,30 +433,34 @@ export default function ApplicationList({
                       <button
                         type="button"
                         className="alist__open"
-                        aria-label={`${row.application_no} ${row.name} ${generic ? '사유 보기' : '심사 화면 열기'}`}
+                        disabled={busy}
+                        aria-label={`${row.application_no} ${row.name} 심사 화면 열기`}
                         onClick={(event) => {
                           event.stopPropagation()
-                          if (generic) toggleReasons(id); else openApplication(id)
+                          openApplication(id)
                         }}
                       >
                         {row.application_no}
                       </button>
                     </td>
                     <td className="alist__name">{row.name}</td>
+                    <td className="alist__region">{row.region || '시군 미확인'} {row.town}</td>
                     <td className="alist__time">{formatDayTime(row.submitted_at)}</td>
-                    <td><div className="alist__statuses"><StatusChip row={row} />{!row.decision && !!row.check_count && <span className="alist__checks">확인 {row.check_count}건</span>}</div></td>
+                    <td><div className="alist__statuses"><StatusChip row={row} /></div></td>
                     <td className="alist__more" onClick={(event) => event.stopPropagation()}>
-                      {(generic || needsCheck(row)) && (
+                      {(showAllReasons || needsCheck(row)) && (
                         <button
                           type="button"
                           id={`${uid}-more-${id}`}
                           className="alist__toggle"
+                          disabled={busy}
                           aria-expanded={open}
                           aria-controls={`${uid}-reasons-${id}`}
                           aria-label={`${row.application_no} 확인 필요 사유 보기`}
                           onClick={() => toggleReasons(id)}
                         >
                           사유
+                          {!!row.check_count && <span className="alist__toggle-count">확인 {row.check_count}건</span>}
                           <span className="alist__chevron" aria-hidden="true" />
                         </button>
                       )}
@@ -453,7 +475,6 @@ export default function ApplicationList({
                           state={state}
                           onRetry={() => loadReasons(id)}
                           onOpen={openApplication}
-                          generic={generic}
                         />
                       </td>
                     </tr>
@@ -501,8 +522,7 @@ export default function ApplicationList({
  * 적는다. 올리지 않은 필수 서류도 같은 목록에 넣는다. 규칙 판정이 저장해 둔
  * 값만 보여준다.
  */
-function Reasons({ id, row, state, onRetry, onOpen, generic = false }: {
-  generic?: boolean
+function Reasons({ id, row, state, onRetry, onOpen }: {
   id: string
   row: OfficerRow
   state: ReasonState
@@ -528,8 +548,7 @@ function Reasons({ id, row, state, onRetry, onOpen, generic = false }: {
         </p>
       )}
 
-      {generic && <p className="alist__reasons-note">자격 규칙 미설정 — 담당자가 공고문 기준으로 확인</p>}
-      {empty && !generic && (
+      {empty && (
         <p className="alist__reasons-note">저장된 사유가 없습니다. 심사 화면에서 서류를 확인해 주세요.</p>
       )}
 
@@ -537,11 +556,12 @@ function Reasons({ id, row, state, onRetry, onOpen, generic = false }: {
         <ul className="alist__reason-list">
           {data.documents.map((doc, index) => (
             <li key={`${doc.slot_key}:${index}`}>
-              <span className={`alist__chip alist__chip--${(doc.status ?? 'none').toLowerCase()}`}>
-                {doc.status_label}
+              <span className={`alist__chip alist__chip--${automaticStatus(doc.status).tone}`}>
+                {doc.status ? automaticStatus(doc.status).label : doc.status_label}
               </span>
               <div>
                 <strong>{doc.label}</strong>
+                {doc.status === 'FAIL' && <b> · 기준 미충족 근거</b>}
                 {doc.findings.length > 0 ? (
                   <ul className="alist__findings">
                     {[...new Set(doc.findings.map((finding) => finding.message))].map((message) => (
@@ -567,9 +587,8 @@ function Reasons({ id, row, state, onRetry, onOpen, generic = false }: {
       )}
 
       {data?.explanation && <section className="alist__reasons-note"><strong>{data.explanation.label}</strong><p>{data.explanation.text}</p><small>{data.explanation.basis}</small></section>}
-      {generic && <p className="alist__reasons-note">이 사업의 건별 심사 화면 연결은 준비 중입니다.</p>}
 
-      {!generic && state.status !== 'loading' && (
+      {state.status !== 'loading' && (
         <button
           type="button"
           className="alist__link"
@@ -603,6 +622,7 @@ export function ApplicationListSkeleton() {
           <col className="alist__col-check" />
           <col className="alist__col-no" />
           <col />
+          <col className="alist__col-region" />
           <col className="alist__col-time" />
           <col className="alist__col-status" />
           <col className="alist__col-more" />
@@ -620,6 +640,7 @@ export function ApplicationListSkeleton() {
               <td />
               <td><SkeletonLine width="150px" /></td>
               <td><SkeletonLine width="64px" /></td>
+              <td><SkeletonLine width="96px" /></td>
               <td><SkeletonLine width="130px" /></td>
               <td><SkeletonLine width="72px" /></td>
               <td />
