@@ -6,6 +6,7 @@ import GenericApplicationList from './GenericApplicationList.tsx'
 import GenericReviewDetail from './GenericReviewDetail.tsx'
 import RejectApplication from './RejectApplication.tsx'
 import { decideGeneric, fetchGenericReview } from '../../generic-officer-api.ts'
+import BuiltinProgramSettings from './BuiltinProgramSettings.tsx'
 import OfficerConsole from './OfficerConsole.tsx'
 import ProgramPreviewEditor from './ProgramPreviewEditor.tsx'
 import { OfficerDrawer } from './OfficerModern.tsx'
@@ -17,7 +18,8 @@ type Tab = 'applications' | 'settings' | 'info'
 const TABS = [['applications', '신청 목록'], ['settings', '사업 설정'], ['info', '사업 정보']] as const
 export default function ProgramOfficerWorkspace({ posting, onBack }: { posting: OfficerPosting; onBack: () => void }) {
   const base = `/officer/programs/${posting.id}`
-  const [info, setInfo] = useState(posting)
+  const [savedInfo, setInfo] = useState<OfficerPosting | null>(null)
+  const info = savedInfo ?? posting
   const [tab, setTab] = useState<Tab>(() => { const value = new URLSearchParams(window.location.search).get('tab'); return value === 'settings' || value === 'info' ? value : 'applications' })
   const [application, setApplication] = useState<number | null>(() => { const match = /\/applications\/([1-9]\d*)(?:\/reject)?\/?$/.exec(window.location.pathname); return match ? Number(match[1]) : null })
   const [rejecting, setRejecting] = useState(() => /\/applications\/[1-9]\d*\/reject\/?$/.test(window.location.pathname))
@@ -43,7 +45,7 @@ export default function ProgramOfficerWorkspace({ posting, onBack }: { posting: 
     <OfficerDrawer postingId={posting.id} current={tab} onList={onBack} onTab={select} />
     <header className="officer__program">
       <h1>{info.title}</h1>
-      <span className={posting.builtin ? 'om-chip om-chip--success' : 'om-chip'}>
+      <span className={posting.builtin && info.phase === 'open' ? 'om-chip om-chip--success' : 'om-chip'}>
         {posting.builtin ? info.phase_label : officerLabel(info.status)}
       </span>
     </header>
@@ -57,7 +59,7 @@ export default function ProgramOfficerWorkspace({ posting, onBack }: { posting: 
     {heading}
     <div {...panelProps}>
       {tab === 'applications' && <OfficerConsole basePath={base} />}
-      {tab === 'settings' && <div className="om om-workspace"><section className="om-card om-workspace__info"><h2>기본 사업 설정 · 읽기 전용</h2><dl><dt>사업명</dt><dd>{posting.title}</dd><dt>신청 기간</dt><dd>{posting.apply_start} ~ {posting.apply_end}</dd><dt>안내</dt><dd>{posting.guidance_text || '기존 사업의 확정된 기준으로 운영합니다.'}</dd></dl></section></div>}
+      {tab === 'settings' && <BuiltinProgramSettings posting={info} onSaved={setInfo} />}
       {tab === 'info' && <div className="om om-workspace">{infoCard}</div>}
     </div>
   </div>

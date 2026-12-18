@@ -207,17 +207,34 @@
   }
   .flow__body:has(.pdf-forms__preparation:not([hidden])) { padding-block: var(--sp-3); }
   .pdf-forms:has(.pdf-forms__preparation:not([hidden])) {
-    gap: var(--sp-3);
+    /* 낮은 노트북 화면에서는 작성 버튼을 남기고, 높이에 여유가 생기면 행 사이를 넓힌다. */
+    --forms-sidebar-width: clamp(200px, 21vw, 264px);
+    --prep-space: clamp(var(--sp-1), calc((100dvh - 590px) / 13), var(--sp-5));
     --control-lg: var(--control-md);
+    gap: max(var(--sp-2), var(--prep-space));
   }
-  .pdf-forms:has(.pdf-forms__preparation:not([hidden])) .pdf-forms__panel-head { padding-block: var(--sp-2); }
+  .pdf-forms:has(.pdf-forms__preparation:not([hidden])) .pdf-forms__panel-head {
+    padding-block: clamp(var(--sp-2), var(--prep-space), var(--sp-4));
+  }
   .pdf-forms:has(.pdf-forms__preparation:not([hidden])) .flow__actions { margin: 0; padding: 0; border: 0; }
-  .pdf-forms__card { gap: var(--sp-2); padding-block: var(--sp-3); }
+  .pdf-forms:has(.pdf-forms__preparation:not([hidden])) .flow__actions > .btn--primary {
+    min-height: var(--control-sm);
+    font-size: var(--fs-16);
+    padding-inline: var(--sp-4);
+  }
+  .pdf-forms__card {
+    gap: var(--prep-space);
+    padding-block: calc(var(--prep-space) + var(--sp-1));
+  }
   .pdf-forms__question {
-    grid-template-columns: minmax(0, 1fr) auto 26%;
+    grid-template-columns: minmax(0, 1fr) auto 10rem;
     align-items: center;
   }
-  .pdf-forms__question + .pdf-forms__question { padding-top: var(--sp-2); }
+  .pdf-forms__question + .pdf-forms__question { padding-top: var(--prep-space); }
+  .pdf-forms__answers .segmented__option span,
+  .pdf-forms__file-actions .btn { font-size: var(--fs-15); min-height: var(--control-sm); }
+  .pdf-forms__file-actions .btn { padding-inline: var(--sp-3); }
+  .pdf-forms__question > p { font-size: var(--fs-16); }
   .pdf-forms__question > .more:not([open]) { grid-area: 1 / 2; }
   .pdf-forms__question > .more[open] { grid-column: 1 / -1; }
   .pdf-forms__question > .pdf-forms__answers { grid-area: 1 / 3; }
@@ -233,12 +250,12 @@
     gap: var(--sp-1) var(--sp-3);
   }
   .pdf-forms__file { grid-column: 1 / -1; padding: var(--sp-1) var(--sp-3); }
-  .pdf-forms__file-actions .btn, .pdf-forms__card .more__summary { min-height: var(--control-sm); }
+  .pdf-forms__card .more__summary { min-height: var(--control-sm); font-size: var(--fs-15); }
   .pdf-forms__account .field__hint { grid-area: 1 / 2; }
   .pdf-forms__account .more:not([open]) { grid-area: 1 / 3; }
   .pdf-forms__account .more[open] { grid-column: 1 / -1; }
 }
-@media (min-width: 901px) and (max-height: 740px) {
+@media (min-width: 901px) and (max-height: 800px) {
   .flow:has(.pdf-forms__preparation:not([hidden])) .flow__stage-copy {
     display: flex;
     flex-wrap: wrap;
@@ -248,10 +265,7 @@
   }
   .pdf-forms:has(.pdf-forms__preparation:not([hidden])) {
     --control-lg: var(--control-sm);
-    gap: var(--sp-2);
   }
-  .pdf-forms__card { padding-block: var(--sp-2); gap: var(--sp-1); }
-  .pdf-forms__question + .pdf-forms__question { padding-top: var(--sp-1); }
 }
 .pdf-form__contents { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; }
 .pdf-form__legend { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-15); }
@@ -259,6 +273,11 @@
 .pdf-form__toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-3); padding: var(--sp-3); background: var(--gray-5); }
 .pdf-form__scroll { min-height: 180px; max-height: 72dvh; overflow: auto; padding: var(--sp-3); background: var(--gray-10); }
 @media (max-width: 900px) {
+  .pdf-forms__answers .segmented__option span,
+  .pdf-forms:has(.pdf-forms__preparation:not([hidden])) .flow__actions > .btn--primary {
+    min-height: var(--control-md);
+    font-size: var(--fs-16);
+  }
   .pdf-forms__workspace { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
   .pdf-forms__sidebar { position: static; max-height: 34dvh; }
   .pdf-forms__nav-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 196px), 1fr)); }
@@ -281,6 +300,13 @@
 @font-face { font-family: 'Noto Sans KR'; src: url('../assets/fonts/NotoSansKR/NotoSansKR-subset.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: block; }
 @font-face { font-family: 'Noto Serif KR'; src: url('../assets/fonts/NotoSerifKR/NotoSerifKR-subset.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: block; }
 .pdf-form__text { padding: 0 2px; border: 1px solid var(--gray-30); border-radius: var(--pdf-field-radius); background: var(--color-surface); color: var(--pdf-ink); line-height: 1.1; z-index: 2; }
+.pdf-form__add-round {
+  padding: 0;
+  font-weight: 700;
+  color: var(--color-text-brand);
+  border-color: currentColor;
+  cursor: pointer;
+}
 .pdf-form__text--sans { font-family: 'Noto Sans KR', sans-serif; }
 .pdf-form__text--serif { font-family: 'Noto Serif KR', serif; }
 .pdf-form__text:focus { z-index: 3; }

@@ -259,7 +259,7 @@ export default function OfficerConsole({ basePath }: { basePath: string }) {
 
       {!open && !showCriteria && list?.first_come?.budget && <JobSupportSummary summary={list.first_come} />}
       {showCriteria && query.role === 'province' ? (
-        <section className="panel"><h2 className="panel__title">심사 기준 · 읽기 전용</h2><div className="panel__body"><p>취업지원패키지는 기존에 확정된 기준으로 운영합니다. 사업 설정 탭에서 기간과 안내를 확인할 수 있습니다.</p></div></section>
+        <section className="panel"><h2 className="panel__title">심사 기준</h2><div className="panel__body"><p>취업지원패키지는 기존에 확정된 기준으로 운영합니다. 사업 설정에서 신청 기간과 안내문을 변경할 수 있습니다.</p></div></section>
       ) : open?.reject ? (
         <RejectApplication
           key={`reject:${open.id}`}
