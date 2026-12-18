@@ -99,7 +99,7 @@ export function primaryReason<T extends ReasonLike>(reasons: readonly T[]): T | 
   return reasons.find((reason) => reason.priority === 1) ?? reasons[0] ?? null
 }
 
-const STAGE_LABELS: Record<string, string> = { PASS: '적합', NEEDS_REVIEW: '확인필요', FAIL: '부적합' }
+const STAGE_LABELS: Record<string, string> = { PASS: '적합', NEEDS_REVIEW: '확인 필요', FAIL: '확인 필요' }
 
 /** 1·2단계 판정 상태 → 한국어. 모르는 값은 코드 대신 '판정 없음'. */
 export function stageLabel(status: string | null | undefined): string {

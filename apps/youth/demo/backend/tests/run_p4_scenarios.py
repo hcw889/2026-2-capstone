@@ -658,6 +658,12 @@ OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST = {
     "frontend/src/pages/officer/DocumentViewer.tsx": "담당자 원본 뷰어의 '내려받기' 링크 — 같은 inline 주소, 새 서버 경로 없음",
 }
 
+# 신청 목록의 정해진 열만 내려받는다. 원본 파일과 신청서 입력값은 제외한다.
+OFFICER_SHEET_ALLOWLIST = {
+    "backend/api/officer_export.py": "시군·도 담당자 신청 목록 xlsx 응답",
+    "frontend/src/pages/officer/SheetExportButton.tsx": "신청 목록 엑셀 저장 버튼",
+}
+
 FORBIDDEN_TOKENS = ("attachment", "download")
 CODE_SUFFIXES = (".py", ".ts", ".tsx", ".css")
 DOWNLOAD_API_SYMBOLS = {
@@ -676,7 +682,7 @@ def _scan(root: Path) -> list[str]:
         if any(part in {"node_modules", "__pycache__", "tests", "dist"} for part in path.parts):
             continue
         relative = path.relative_to(DEMO_ROOT).as_posix()
-        if relative in APPLICANT_FORM_FILE_ALLOWLIST or relative in OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST:
+        if relative in APPLICANT_FORM_FILE_ALLOWLIST or relative in OFFICER_ORIGINAL_DOWNLOAD_ALLOWLIST or relative in OFFICER_SHEET_ALLOWLIST:
             continue
         text = path.read_text(encoding="utf-8").lower()
         for token in FORBIDDEN_TOKENS:

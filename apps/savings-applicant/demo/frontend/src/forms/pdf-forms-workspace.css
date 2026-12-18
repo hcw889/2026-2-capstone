@@ -423,9 +423,9 @@
   flex: none;
   width: 20px;
   height: 14px;
-  border: 2px solid var(--brand-40);
+  border: 2px solid var(--danger-50);
   border-radius: var(--radius-4);
-  background: var(--brand-5);
+  background: var(--danger-5);
 }
 
 .pdf-forms__legend--error { color: var(--danger-60); }
@@ -896,7 +896,7 @@
 .pdf-form__page { font-family: 'Noto Sans KR', sans-serif; }
 @font-face { font-family: 'Noto Sans KR'; src: url('../assets/fonts/NotoSansKR/NotoSansKR-subset.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: block; }
 @font-face { font-family: 'Noto Serif KR'; src: url('../assets/fonts/NotoSerifKR/NotoSerifKR-subset.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: block; }
-.pdf-form__text { padding: 0 2px; border: 1px solid rgb(51 83 147 / 25%); border-radius: 2px; background: rgb(242 247 255 / 72%); color: #101d42; line-height: 1.1; z-index: 2; }
+.pdf-form__text { padding: 0 2px; border: 1px solid var(--gray-30); border-radius: 2px; background: var(--color-surface); color: #101d42; line-height: 1.1; z-index: 2; }
 .pdf-form__text--sans { font-family: 'Noto Sans KR', sans-serif; }
 .pdf-form__text--serif { font-family: 'Noto Serif KR', serif; }
 .pdf-form__text:focus { outline: 2px solid var(--brand); outline-offset: 0; z-index: 3; }
@@ -927,18 +927,15 @@
 .pdf-form__text[readonly] { cursor: help; }
 .pdf-form__lock-tip { position: absolute; z-index: 9; width: max-content; max-width: 280px; padding: 4px 8px; border: 1px solid var(--color-border, #c9d1dc); border-radius: 4px; background: #fff; color: #1d2733; box-shadow: var(--shadow-1); line-height: 1.35; white-space: normal; pointer-events: none; }
 
-/*
- * 작성해야 하는 빈칸의 색. 크기와 위치는 그대로이고 색만 다르다.
- * 처음에는 차분한 파란 "작성할 칸" 표시이고, 저장이나 다음 단계를 시도한 뒤(.pdf-forms--show-errors)에만
- * 이전부터 쓰던 오류 색으로 보인다.
- */
-.pdf-form__text.is-missing, .pdf-form__check.is-missing, .pdf-form__sign.is-missing { outline: 2px solid var(--brand-40); outline-offset: 1px; }
-.pdf-form__text.is-missing { background: var(--brand-5); }
-.pdf-form__text.is-missing:focus { outline-color: var(--brand); }
-.pdf-form__sign.is-missing { background: color-mix(in srgb, var(--brand-40) 12%, transparent); }
-.pdf-form__group-missing { position: absolute; border: 1px solid var(--brand-40); background: color-mix(in srgb, var(--brand-40) 8%, transparent); box-shadow: 0 0 0 1px var(--brand-40); pointer-events: none; z-index: 6; }
-/* 오류 표시는 눈에 잘 띄도록 파란 "작성할 칸" 표시보다 두껍게 그린다. */
-.pdf-forms--show-errors .pdf-form__text.is-missing, .pdf-forms--show-errors .pdf-form__check.is-missing, .pdf-forms--show-errors .pdf-form__sign.is-missing { outline: 2.5px solid #c33; outline-offset: 1px; }
-.pdf-forms--show-errors .pdf-form__text.is-missing { background: rgb(242 247 255 / 72%); }
-.pdf-forms--show-errors .pdf-form__sign.is-missing { background: transparent; }
-.pdf-forms--show-errors .pdf-form__group-missing { border: 1.5px solid #c33; background: transparent; box-shadow: 0 0 0 1px #c33; }
+/* 작성 전부터 필수 칸을 표시하고 저장을 시도한 뒤에는 선을 더 굵게 그린다. */
+.pdf-form__contents .is-missing { outline: 2px solid var(--danger-50); outline-offset: 1px; }
+.pdf-form__text.is-missing { background: var(--danger-5); border-color: transparent; }
+.pdf-form__sign.is-missing { background: color-mix(in srgb, var(--danger-50) 10%, transparent); }
+.pdf-form__group-missing {
+  position: absolute; pointer-events: none; z-index: 6;
+  border: 1px solid var(--danger-50); box-shadow: 0 0 0 1px var(--danger-50);
+  background: color-mix(in srgb, var(--danger-50) 8%, transparent);
+}
+.pdf-form__contents .is-missing:focus-visible { outline-color: var(--danger-60); outline-offset: 3px; }
+.pdf-forms--show-errors .is-missing { outline-width: 2.5px; }
+.pdf-forms--show-errors .pdf-form__group-missing { border-width: 1.5px; }

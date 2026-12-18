@@ -1,3 +1,4 @@
+import { automaticStatus } from './automatic-status.ts'
 /**
  * 신청 목록 — 신청 건 단위 표.
  *
@@ -6,7 +7,7 @@
  * 행을 펼쳐 사유를 먼저 읽을 수 있다.
  */
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import type { DecisionKey, DocStatus, OfficerRole, OfficerRow, OfficerScope, ReviewDetailData } from '../../api.ts'
+import type { DecisionKey, OfficerRole, OfficerRow, OfficerScope, ReviewDetailData } from '../../api.ts'
 import {
   EMPTY_FILTERS, QUEUES, SORTS, SORT_COLUMNS, SORT_PRESETS, generalReasons, importanceOf, matchesFilters, nextSort, presetOf,
   queueCounts, queueOf, sortRows, supplementChip, type ListFilters, type Queue, type SortKey, type SortState,
@@ -32,11 +33,6 @@ type ReasonState =
   | { status: 'error'; message: string }
   | { status: 'ready'; data: ReviewDetailData }
 
-const AI_CHIP: Record<DocStatus, { label: string; tone: string }> = {
-  PASS: { label: '적합', tone: 'pass' },
-  NEEDS_REVIEW: { label: '확인필요', tone: 'needs_review' },
-  FAIL: { label: '부적합', tone: 'fail' },
-}
 const DECISION_TONE: Record<DecisionKey, string> = { approve: 'approve', hold: 'hold', reject: 'reject' }
 
 function formatDayTime(value: string | null | undefined): string {
@@ -77,8 +73,8 @@ function StatusChip({ row }: { row: OfficerRow }) {
   if (row.decision) {
     return <span className={`alist__chip alist__chip--${DECISION_TONE[row.decision]}`}>{row.decision_label ?? row.decision}</span>
   }
-  const ai = row.ai_status ? AI_CHIP[row.ai_status] : null
-  return <span className={`alist__chip alist__chip--${ai?.tone ?? 'none'}`}>{ai?.label ?? '미심사'}</span>
+  const ai = automaticStatus(row.ai_status)
+  return <span className={`alist__chip alist__chip--${ai.tone}`}>{ai.label}</span>
 }
 
 export default function ApplicationList({
@@ -287,14 +283,14 @@ function Reasons({ id, row, state, onRetry, onOpen }: {
       <ul className="alist__reason-list">
         {residence && <li>
           <strong>{residence.title || '거주지 요건'}</strong>
-          {residence.code === 'NOT_TARGET_REGION'
-            ? <span className="alist__chip alist__chip--fail">부적합</span>
-            : <span className="alist__chip alist__chip--needs_review">확인필요</span>}
+          <span className="alist__chip alist__chip--needs_review">확인 필요</span>
+          {residence.code === 'NOT_TARGET_REGION' && <b>기준 미충족 근거 </b>}
           {residence.explanation || residence.message}
         </li>}
         {documents.map((doc) => <li key={doc.document_id}>
           <strong>{doc.label}</strong>
-          {doc.status && <span className={`alist__chip alist__chip--${AI_CHIP[doc.status].tone}`}>{AI_CHIP[doc.status].label}</span>}
+          {doc.status && <span className={`alist__chip alist__chip--${automaticStatus(doc.status).tone}`}>{automaticStatus(doc.status).label}</span>}
+          {doc.status === 'FAIL' && <b>기준 미충족 근거</b>}
           {doc.findings.length > 0 && <ul>{(doc.finding_views ?? doc.findings).map((finding, index) => <li key={index}>
             {finding.title && <strong>{finding.title}: </strong>}{finding.explanation || finding.message}
           </li>)}</ul>}

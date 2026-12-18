@@ -88,7 +88,7 @@ export default function ScoreSheet6({ sheet, points, activeKey, onSelect }: Prop
         {sheet.income_over_limit && (
           <p className="sheet6__over">
             ⚠ 가구 기준 중위소득 {sheet.income_percent}% — 신청 상한 140%를 초과했습니다. 점수와
-            무관하게 자격 부적합입니다.
+            무관하게 소득 기준 미충족 근거를 확인해 주세요.
           </p>
         )}
         {sheet.notes.map((note, i) => (

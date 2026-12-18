@@ -1,26 +1,18 @@
-/*
- * 기본 사업(취업지원패키지) 작업 공간.
- * 위쪽 머리(서랍 · 사업명 · 상태 칩 · 칩 탭)는 다른 사업과 같은 .om 모양을 쓰고,
- * 아래의 기존 목록·심사 화면(OfficerConsole)은 이 파일 안에서만 겉모양을 다듬는다.
- * officer.css · application-list.css 는 고치지 않는다 — 여기 규칙이 더 구체적이라 덮어쓴다.
- */
-.program-officer-workspace { box-sizing: border-box; max-width: 1440px; margin: 0 auto; padding: 24px 24px 48px; color: var(--ui-color-text); }
+/* 취업지원패키지와 범용 사업의 담당자 목록·심사 화면에서만 적용한다. */
+.program-officer-workspace { box-sizing: border-box; max-width: 1440px; font-family: var(--ui-font-family); margin: 0 auto; padding: 24px 24px 48px; color: var(--ui-color-text); }
 .program-officer-workspace .om.om-workspace { max-width: none; }
-.program-officer-workspace .program-officer-workspace__top .om-head { margin-bottom: 0; padding-bottom: 20px; border-bottom: 1px solid var(--ui-color-divider); }
+.program-officer-workspace .officer__program { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-4); padding-bottom: var(--ui-space-5); margin: 0; border-bottom: 1px solid var(--ui-color-divider); }
+.program-officer-workspace .officer__program h1 { margin: 0; font-size: var(--ui-fs-22); font-weight: var(--ui-font-weight-bold); line-height: var(--ui-line-height-heading); }
+.program-officer-workspace .officer__program h1 { overflow-wrap: anywhere; }
+.program-officer-workspace .om-workspace__tabs { margin-top: var(--ui-space-5); }
+.program-officer-workspace .officer__head[hidden] { display: none; }
 .program-officer-workspace .om-workspace__info { margin-top: 24px; max-width: 880px; }
 .program-officer-workspace .om-workspace__info dd { white-space: pre-line; }
 
 /* ---- 기존 콘솔 ---- */
-/* 목록 쪽만 담당자 글꼴을 쓴다. 심사 상세(원본 뷰어)는 원래 글꼴 그대로 둔다. */
-.program-officer-workspace .officer__head,
-.program-officer-workspace .officer > .panel,
-.program-officer-workspace .alist,
-.program-officer-workspace .pager { font-family: 'Pretendard GOV', 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; }
-.program-officer-workspace .officer { min-width: min(1280px, 100%); padding: 20px 0 0; }
+.program-officer-workspace .officer { min-width: 0; padding: 20px 0 0; }
 .program-officer-workspace .officer__head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 20px; }
 .program-officer-workspace .officer__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.program-officer-workspace .officer__mock { flex-basis: 100%; margin: 0; padding: 10px 14px; border: 1px solid #ffe0a3; border-radius: 8px; background: #fff8e8; color: #6b4e00; font-size: 14px; }
-.program-officer-workspace .officer__mock code { border-radius: 4px; }
 
 /* 역할 전환: 알약형 묶음 */
 .program-officer-workspace .officer__roles { gap: 4px; padding: 4px; border: 1px solid var(--ui-color-border); border-radius: 999px; background: var(--ui-color-head); }
@@ -35,7 +27,7 @@
 .program-officer-workspace .officer__criteria-tab:hover { border-color: var(--ui-color-primary); background: var(--ui-color-primary-tint); }
 .program-officer-workspace .officer__notes { flex-basis: 100%; margin: 0; padding: 0; list-style: none; color: #6d7882; font-size: 14px; }
 /* 역할마다 안내 줄 수가 달라 표가 위아래로 움직였다. 한 줄로 이어 쓰고 높이를 고정한다. */
-.program-officer-workspace .officer__notes { display: flex; gap: 0; height: 22px; overflow: hidden; white-space: nowrap; }
+.program-officer-workspace .officer__notes { display: flex; gap: 0; min-height: 22px; flex-wrap: wrap; }
 .program-officer-workspace .officer__notes li { overflow: hidden; text-overflow: ellipsis; }
 .program-officer-workspace .officer__notes li + li::before { content: '·'; margin: 0 8px; }
 .program-officer-workspace .officer__head { min-height: 0; }
@@ -49,28 +41,34 @@
 .program-officer-workspace .alist__head { box-sizing: border-box; height: 56px; border-bottom-color: var(--ui-color-divider); }
 /* 시군·읍면동 선택칸이 있든 없든 탭 줄 높이가 같다. */
 .program-officer-workspace .alist__scope { align-self: center; padding-bottom: 0; }
-.program-officer-workspace .alist__tab { border-top: 3px solid transparent; color: var(--ui-color-text-muted); } /* 아래 3px 선과 짝을 맞춰 글자를 가운데에 둔다 */
+.program-officer-workspace .alist__tab { font-size: var(--ui-fs-16); font-weight: var(--ui-font-weight-bold); border-top: 3px solid transparent; color: var(--ui-color-text-muted); } /* 아래 3px 선과 짝을 맞춰 글자를 가운데에 둔다 */
 .program-officer-workspace .alist__tab--on { color: var(--ui-color-primary); border-bottom-color: var(--ui-color-primary); }
 .program-officer-workspace .alist__count { border-radius: 999px; }
 .program-officer-workspace .alist__bar { height: 64px; }
 .program-officer-workspace .alist__search,
 .program-officer-workspace .alist__period input,
-.program-officer-workspace .alist__scope select { height: var(--ui-control-height); border-color: var(--ui-color-input-border); border-radius: var(--ui-radius-6); font-size: var(--ui-fs-15); }
+.program-officer-workspace .alist__scope select { height: var(--ui-control-height); border-color: var(--ui-color-border-strong); border-radius: var(--ui-radius-8); font-size: var(--ui-fs-15); }
 .program-officer-workspace .alist__search { width: 300px; padding: 0 12px; }
 .program-officer-workspace .alist__period { color: #464c53; font-size: 14px; }
 .program-officer-workspace .alist__period input { padding: 0 10px; }
 .program-officer-workspace .alist__table { border: 0; border-collapse: separate; border-spacing: 0; outline: 1px solid var(--ui-color-border); outline-offset: -1px; border-radius: 12px; overflow: hidden; font-size: var(--ui-fs-15); }
-.program-officer-workspace .alist__col-no { width: 24%; }
-.program-officer-workspace .alist__col-time { width: 22%; }
-.program-officer-workspace .alist__col-status { width: 22%; }
+.program-officer-workspace .alist__col-no { width: 18%; }
+.program-officer-workspace .alist__col-region { width: 17%; }
+.program-officer-workspace .alist__date-sort { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; min-height: var(--ui-control-height); }
+.program-officer-workspace .alist__col-time { width: 18%; }
+.program-officer-workspace .alist__col-status { width: 15%; }
 .program-officer-workspace .alist__table th { height: 44px; background: var(--ui-color-head); border-bottom-color: var(--ui-color-border); color: #464c53; font-size: 14px; }
 .program-officer-workspace .alist__table thead td { height: 44px; background: var(--ui-color-head); border-bottom-color: var(--ui-color-border); }
 .program-officer-workspace .alist__table td { height: 52px; border-bottom-color: var(--ui-color-divider); }
 .program-officer-workspace .alist__table tr:last-child td { border-bottom: 0; }
 .program-officer-workspace .alist__row:hover td { background: #f7f9fc; }
 .program-officer-workspace .alist__chip { padding: 1.5px 10px 0; border-radius: 999px; line-height: 20.5px; }
+.program-officer-workspace .alist__col-more { width: 154px; }
+.program-officer-workspace .alist__toggle-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--ui-radius-pill); background: var(--ui-color-warning-bg); color: var(--ui-color-warning-text); border: 1px solid var(--ui-color-warning-border); font-size: 12px; font-weight: var(--ui-font-weight-bold); font-variant-numeric: tabular-nums; }
 .program-officer-workspace .alist__toggle { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13.5px; }
-.program-officer-workspace .alist__selection { border-radius: 8px; }
+.program-officer-workspace .alist__selection { border-radius: var(--ui-radius-8); }
+.program-officer-workspace .alist__bulk-memo { font: inherit; min-width: 0; width: 260px; padding: var(--ui-space-2); border: 1px solid var(--ui-color-input-border); border-radius: var(--ui-radius-6); }
+.program-officer-workspace .alist__bar--selecting > :not(.alist__selection, .alist__notice) { display: none; }
 .program-officer-workspace .pager { justify-content: center; gap: 6px; margin-top: 20px; }
 .program-officer-workspace .pager button { min-width: 36px; height: 36px; padding: 0 10px; border-color: var(--ui-color-border); border-radius: 8px; color: #464c53; }
 .program-officer-workspace .pager button:hover { border-color: var(--ui-color-primary); color: var(--ui-color-primary); }
@@ -79,7 +77,7 @@
 
 @media (max-width: 850px) { .program-officer-workspace { padding: 16px 16px 40px; } }
 
-/* 6B job review chrome: roles retain split layout and document rendering. */
+/* 심사 상세 */
 .program-officer-workspace .review__right {
   color: var(--ui-color-text);
   font-family: var(--ui-font-family);
@@ -98,7 +96,7 @@
   border-radius: var(--ui-radius-6);
   padding: var(--ui-space-3);
 }
-.program-officer-workspace :is(.review__tab, .actions button, .review__back) {
+.program-officer-workspace :is(.actions button, .review__back) {
   min-height: var(--ui-control-height);
   padding: var(--ui-space-2) var(--ui-space-4);
   border: 1px solid var(--ui-color-border-strong);
@@ -107,11 +105,6 @@
   color: var(--ui-color-text);
   font: inherit;
 }
-.program-officer-workspace .review__tab--on {
-  border-color: var(--ui-color-primary);
-  background: var(--ui-color-primary-tint);
-  color: var(--ui-color-primary);
-}
 .program-officer-workspace :is(.review__right, .review__tabs, .officer__head, .alist) :is(button, a, input, textarea, select):focus-visible {
   outline: var(--ui-focus-width) solid var(--ui-color-focus);
   outline-offset: var(--ui-focus-offset);
@@ -119,6 +112,9 @@
 
 /* Keep wide table data inside the list on narrow screens, with wrapping filters. */
 @media (max-width: 1024px) {
+  .program-officer-workspace .officer__roles { flex-wrap: wrap; border-radius: var(--ui-radius-12); }
+  .program-officer-workspace .officer__role { padding-inline: var(--ui-space-3); }
+  .program-officer-workspace .alist__selection { position: static; width: 100%; flex-wrap: wrap; padding: var(--ui-space-2); }
   .program-officer-workspace .alist__head,
   .program-officer-workspace .alist__bar,
   .program-officer-workspace .alist__filters {
@@ -135,19 +131,76 @@
   .program-officer-workspace .alist__tab { justify-content: center; padding: 0 var(--ui-space-2); white-space: nowrap; }
   .program-officer-workspace .alist__scope { flex-wrap: wrap; padding: var(--ui-space-2) 0; }
   .program-officer-workspace .alist__panel { position: relative; max-width: 100%; overflow-x: auto; }
-  .program-officer-workspace .alist__table { position: relative; min-width: 640px; }
+
 }
 
-/* Desktop keeps 55:45. Narrow review makes both original and findings reachable. */
-.program-officer-workspace .review__split { grid-template-columns: minmax(0, 55fr) minmax(0, 45fr); }
-.program-officer-workspace :is(.review__left, .review__right) { min-width: 0; }
-.program-officer-workspace .review__head { flex-wrap: wrap; overflow-wrap: anywhere; }
+
+/* 서류 선택과 좌우 대조 화면. 원본 자체의 크기와 강조 좌표는 뷰어가 관리한다. */
+.program-officer-workspace .review__head { display: flex; align-items: center; gap: var(--ui-space-4); padding: 0 0 var(--ui-space-4); flex-wrap: wrap; }
+.program-officer-workspace .review__head strong { font-size: var(--ui-fs-19); font-weight: var(--ui-font-weight-bold); }
+.program-officer-workspace .review__head > span { color: var(--ui-color-text-muted); font-size: var(--ui-fs-13); }
+.program-officer-workspace .review__tabs { display: flex; flex-wrap: wrap; gap: var(--ui-space-1); padding: 6px 0 var(--ui-space-3); }
+.program-officer-workspace .review__tab { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font: inherit; font-size: var(--ui-fs-13); font-weight: var(--ui-font-weight-medium); border: 1px solid var(--ui-color-border-strong); background: var(--ui-color-surface); color: var(--ui-color-text); border-radius: var(--ui-radius-6); padding: 0 var(--ui-space-3); cursor: pointer; transition: transform var(--ui-transition), box-shadow var(--ui-transition), background var(--ui-transition); }
+.program-officer-workspace .review__tab:hover { filter: brightness(.96); }
+.program-officer-workspace .review__tab--pass { background: var(--ui-color-success-bg); border-color: var(--ui-color-success-border); }
+.program-officer-workspace .review__tab--needs_review { background: var(--ui-color-warning-bg); border-color: var(--ui-color-warning-text); font-weight: var(--ui-font-weight-bold); }
+.program-officer-workspace .review__tab--fail { background: var(--ui-color-danger-bg); border-color: var(--ui-color-danger-strong); font-weight: var(--ui-font-weight-bold); }
+.program-officer-workspace .review__tab--needs_review .review__tab-status { background: var(--ui-color-warning-text); color: white; box-shadow: none; }
+.program-officer-workspace .review__tab--fail .review__tab-status { background: var(--ui-color-danger-text); color: white; box-shadow: none; }
+.program-officer-workspace .review__tab--on, .program-officer-workspace .review__tab--on:hover, .program-officer-workspace .review__tab--on:focus-visible { background: var(--ui-color-primary); border-color: var(--ui-color-primary); filter: none; color: white; font-weight: var(--ui-font-weight-bold); transform: translateY(-4px); }
+.program-officer-workspace .review__tab-status { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; font-weight: var(--ui-font-weight-bold); line-height: 1; background: var(--ui-color-surface); }
+
+.program-officer-workspace .review__head { background: transparent; border: 0; margin: 0; overflow-wrap: anywhere; }
+.program-officer-workspace .review__tabs { background: transparent; }
+.program-officer-workspace .review__tab-status { flex-shrink: 0; color: var(--ui-color-primary); }
+.program-officer-workspace .review__tab--pass .review__tab-status { color: var(--ui-color-success-text); box-shadow: inset 0 0 0 1px var(--ui-color-success-strong); }
+.program-officer-workspace .review__split { grid-template-columns: minmax(0, 55fr) minmax(0, 45fr); gap: 0; background: var(--ui-color-surface); border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-12); }
+.program-officer-workspace .review__left { min-width: 0; border: 0; }
+.program-officer-workspace .review__right {
+  counter-reset: panel;
+  position: static;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  max-height: calc(100vh - 90px);
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--ui-space-4);
+  border: 0;
+  border-left: 1px solid var(--ui-color-border);
+  border-radius: 0;
+  padding: var(--ui-space-5);
+  overflow-wrap: anywhere;
+}
+.program-officer-workspace .review__right > .panel { padding: var(--ui-space-4); min-width: 0; }
+.program-officer-workspace .review__right .panel__title {
+  padding: 0; margin: 0 0 var(--ui-space-3); background: transparent; border: 0;
+  font-size: var(--ui-fs-17); font-weight: var(--ui-font-weight-bold);
+}
+.program-officer-workspace .review__right .panel__title::before {
+  counter-increment: panel; content: counter(panel); display: inline-grid; place-items: center;
+  width: 22px; height: 22px; margin-right: var(--ui-space-2); border-radius: 50%;
+  font-size: var(--ui-fs-13); background: var(--ui-color-primary-tint); color: var(--ui-color-primary);
+}
+.program-officer-workspace .review__right .panel__body { padding: 0; font-size: var(--ui-fs-15); overflow-x: auto; }
+.program-officer-workspace .review__right .om-review__process { position: static; }
+.program-officer-workspace .review__right .om-review__reason { white-space: normal; }
+.program-officer-workspace .review__right .verdict,
+.program-officer-workspace .review__right .review__decision { margin: 0 0 var(--ui-space-3); padding: var(--ui-space-3); border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-8); }
+.program-officer-workspace .review__right .review__decision { background: var(--ui-color-primary-tint); border-color: var(--ui-color-primary); }
+.program-officer-workspace .review__decision strong { margin-right: var(--ui-space-2); }
+.program-officer-workspace .review__reasons summary { cursor: pointer; font-weight: var(--ui-font-weight-bold); }
+.program-officer-workspace .viewer__bar { padding: var(--ui-space-2); border-top-left-radius: var(--ui-radius-12); }
+.program-officer-workspace .viewer__bar button { height: var(--ui-control-height); min-width: var(--ui-control-height); border-color: var(--ui-color-border-strong); }
 .program-officer-workspace .viewer__bar { flex-wrap: wrap; }
 .program-officer-workspace .viewer__name { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 1100px) {
   .program-officer-workspace .review__split { grid-template-columns: minmax(0, 1fr); }
   .program-officer-workspace .review__left { position: static; }
-  .program-officer-workspace .review__right { max-height: none; overflow: visible; }
+  .program-officer-workspace .review__right { max-height: none; overflow: visible; border-left: 0; padding: var(--ui-space-2); }
   .program-officer-workspace .review__tabs { min-width: 0; }
   .program-officer-workspace .review__tab { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .program-officer-workspace .review__head > * { min-width: 0; }
@@ -158,3 +211,27 @@
 .program-officer-workspace .actions .btn--primary { background: var(--ui-color-primary); border-color: var(--ui-color-primary); color: var(--ui-color-on-primary); font-weight: var(--ui-font-weight-bold); }
 .program-officer-workspace .actions .btn--danger { border-color: var(--ui-color-danger-text); color: var(--ui-color-danger-text); }
 .program-officer-workspace :is(.viewer__stage, .alist__panel):focus-visible { outline: var(--ui-focus-width) solid var(--ui-color-focus); outline-offset: var(--ui-focus-offset); }
+
+/* 열린 사업 메뉴만큼 목록 폭이 좁아질 때도 필터와 표를 구분한다. */
+.program-officer-workspace .alist__panel { overflow-x: auto; }
+.program-officer-workspace .alist__panel .alist__table { min-width: 910px; }
+.program-officer-workspace .officer { container-type: inline-size; }
+@container (max-width: 980px) {
+  .program-officer-workspace .alist__bar,
+  .program-officer-workspace .alist__head,
+  .program-officer-workspace .alist__filters { height: auto; flex-wrap: wrap; }
+  .program-officer-workspace .alist__bar { padding-block: var(--ui-space-3); }
+  .program-officer-workspace .alist__selection { position: static; flex-wrap: wrap; padding: var(--ui-space-2); }
+}
+
+.program-officer-workspace .review__unmet {
+  padding: var(--ui-space-3);
+  margin-bottom: var(--ui-space-3);
+  background: var(--ui-color-warning-bg);
+  border-radius: var(--ui-radius-8);
+}
+.program-officer-workspace .review__unmet ul { padding-left: var(--ui-space-5); margin: var(--ui-space-1) 0 0; }
+
+.program-officer-workspace .officer__sheet { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-left: auto; }
+.program-officer-workspace .officer__sheet .btn { white-space: nowrap; }
+.program-officer-workspace .officer__criteria-tab + .officer__sheet { margin-left: 0; }

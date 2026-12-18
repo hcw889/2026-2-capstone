@@ -1,0 +1,37 @@
+.job-support {
+  margin: 0 0 20px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 12px;
+  background: white;
+  color: var(--ui-color-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.job-support__header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 16px 20px 0; }
+.job-support__header h3 { margin: 0; font-size: 17px; }
+.job-support__header span, .job-support small, .job-support dd span, .job-support p { font-size: 14px; font-weight: 400; color: var(--ui-color-text-muted); }
+.job-support__metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 16px 0; row-gap: 16px; }
+.job-support__metrics > div { padding: 0 20px; }
+.job-support__metrics > div + div { border-left: 1px solid var(--ui-color-divider); }
+.job-support dd { margin: 4px 0 0; font-size: 21px; line-height: 1.4; font-weight: 700; overflow-wrap: anywhere; }
+.job-support small { display: block; margin-top: 4px; }
+.job-support__over { color: var(--ui-color-danger-text); }
+.job-support details { padding: 0 20px; border-top: 1px solid var(--ui-color-divider); }
+.job-support summary { padding: 12px 0; color: var(--ui-color-primary); font-weight: 600; cursor: pointer; }
+.job-support p { line-height: 1.6; margin: 0 0 12px; }
+.job-support table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+.job-support caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.job-support th, .job-support td { text-align: right; padding: 8px; border-bottom: 1px solid var(--ui-color-divider); }
+.job-support thead { background: var(--ui-color-head); }
+.job-support th:first-child { text-align: left; }
+@media (max-width: 900px) {
+  .job-support__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .job-support__metrics > div:nth-child(odd) { border-left: 0; }
+}
+@media (max-width: 600px) {
+  .job-support__header, .job-support__metrics > div, .job-support details { padding-inline: 10px; }
+  .job-support dd { font-size: 17px; }
+  .job-support dd span { display: block; }
+  .job-support small { word-break: keep-all; text-wrap: balance; }
+  .job-support th, .job-support td { padding: 8px 2px; font-size: 13px; overflow-wrap: anywhere; }
+}

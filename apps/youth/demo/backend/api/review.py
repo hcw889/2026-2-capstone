@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 
 from ..models import transactional_write
+from .job_support import remaining_cases
 from ..application_writes import guarded_write
 from engine_v2.pipeline.privacy import mask_data
 
@@ -394,16 +395,12 @@ def _queue_position(app: Application) -> int:
 
 
 def _first_come(app: Application, program: ProgramConfig) -> dict[str, Any] | None:
-    """선착순 안내 (R6).
-
-    두배적금은 선착순이 아니므로 None이다. 취업패키지는 "예산 소진 시 조기 마감,
-    총 900건"이라 접수 순번이 곧 선정 순서다.
-    """
+    """접수 순번은 신청서 단위, 지원 목표와 잔여량은 최종 선정 회차 단위다."""
     if not program.is_first_come:
         return None
     position = _queue_position(app)
     quota = program.quota_total
-    remaining = max(0, quota - position) if quota is not None else None
+    remaining = remaining_cases(quota) if quota is not None else None
     return {
         "enabled": True,
         "position": position,
@@ -411,8 +408,8 @@ def _first_come(app: Application, program: ProgramConfig) -> dict[str, Any] | No
         "remaining": remaining,
         "submitted": app.submitted_at is not None,
         "notice": (
-            f"이 사업은 선착순입니다. 접수 순번 {position}번 / 총 지원규모 "
-            f"{quota:,}건 (예산 소진 시 조기 마감)"
+            f"이 사업은 선착순입니다. 신청서 접수 순번은 {position}번입니다. 전체 지원 목표는 항목별 회차를 합해 "
+            f"{quota:,}건입니다. 예산 소진 시 조기 마감됩니다."
             if quota is not None
             else "이 사업은 선착순입니다. 예산 소진 시 조기 마감됩니다."
         ),

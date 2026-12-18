@@ -38,7 +38,7 @@ import Spinner from '../../components/Spinner.tsx'
 import useBeforeUnload from '../../hooks/useBeforeUnload.ts'
 import { friendlyError } from '../../lib/error-copy.ts'
 import { formatBytes, formatDate } from '../../lib/format.ts'
-import { precheckFile, type PdfProbe } from '../../lib/file-precheck.ts'
+import { precheckFile, slotFileError, type PdfProbe } from '../../lib/file-precheck.ts'
 import { estimateSeconds, rememberObservation, slowThresholdSec, type Observation } from '../../lib/upload-estimate.ts'
 import { queueReducer, nextRunnable, slotItem, isActive, transferPercentage, type QueueItem } from './upload-queue.ts'
 import { mutationError, slotChange } from '../../lib/applicant-mutation.ts'
@@ -270,6 +270,8 @@ function SlotCard({
   const [interviewPdfReady, setInterviewPdfReady] = useState(false)
   const [interviewHwp, setInterviewHwp] = useState<string | null>(null)
   const [preparing, setPreparing] = useState<{file: File; url: string} | null>(null)
+  const [dragOver, setDragOver] = useState(false)
+  const [pickError, setPickError] = useState('')
   const [dateAttempted, setDateAttempted] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const previousStatus = useRef('')
@@ -295,6 +297,21 @@ function SlotCard({
       ? `이 사업은 ${formatDate(item.min_issue_date)} 이후 ${basisLabel}만 인정합니다. 서류를 확인해 주세요.`
       : ''
 
+  const pickFiles = (files: FileList | null) => {
+    if (doc || job || preparing || !files?.length) return
+    if (!dateReady) {
+      setDateAttempted(true)
+      document.getElementById(`slot-${item.slot_key}`)?.querySelector<HTMLInputElement>('.form-date input')?.focus()
+      return
+    }
+    const message = slotFileError(files, item.accept)
+    setPickError(message)
+    if (message) return
+    const file = files[0]
+    setPreparing({ file, url: URL.createObjectURL(file) })
+    void onPick(file).finally(() => setPreparing(null))
+  }
+
   useEffect(() => {
     if (!/^(interview|suit)_\d+_confirmation$/.test(item.slot_key)) return
     let alive = true
@@ -312,7 +329,7 @@ function SlotCard({
       <div className="dslot__head">
         <div className="dslot__title">
           <span className="dslot__label">{item.label}</span>
-          {item.required && <span className="field__req">필수</span>}
+          {item.required && <span className="badge badge--brand">필수</span>}
         </div>
         <div className="dslot__head-meta">
           {status ? (
@@ -327,6 +344,7 @@ function SlotCard({
       </div>
 
       <p className="dslot__criteria">{item.issue_rule_label}{item.notes.filter((note) => note.startsWith('조회기간에 ') || note.startsWith('최근 ')).map((note) => ` · ${note}`).join('')}</p>
+      {item.required_fields.length > 0 && <p className="dslot__criteria">{item.required_fields.join('·')} 표기 필수</p>}
       <MoreInfo summary="서류 안내 보기" className="dslot__more"><SlotInfo item={item} /></MoreInfo>
 
       {/^(interview|suit)_\d+_confirmation$/.test(item.slot_key) && (
@@ -339,47 +357,65 @@ function SlotCard({
 
       {/* 올리기 전: 발급일 → 파일 업로드. 올린 뒤에는 결과만 남긴다. */}
       {!doc && !job && !preparing && (
-        <div className="dslot__action">
+        <div className={`dslot__picker${item.check_declared_date ? ' dslot__picker--dated' : ''}`}>
           <input
             ref={input}
-            className="dslot__file"
+            hidden
             type="file"
+            disabled={!dateReady}
             accept={item.accept.map((f) => `.${f}`).join(',')}
             aria-label={`${item.label} 파일 선택`}
             onChange={(event) => {
-              const file = event.target.files?.[0]
+              pickFiles(event.target.files)
               event.target.value = ''
-              if (!file) return
-              setPreparing({ file, url: URL.createObjectURL(file) })
-              void onPick(file).finally(() => setPreparing(null))
             }}
           />
           {item.check_declared_date && (
             <fieldset className="dslot__declared" onBlur={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget as Node) && Object.values(declared).some(Boolean)) setDateAttempted(true)
             }}>
-              <legend className="dslot__declared-label">서류에 적힌 {basisLabel}<span className="field__req">필수</span></legend>
+              <legend className="dslot__declared-label"><span className="dslot__step" aria-hidden="true">1</span>서류에 적힌 {basisLabel}</legend>
               <DateTriple value={declared} onChange={onDeclaredChange} ariaPrefix={item.label} describedBy={`slot-${item.slot_key}-date-hint`} invalid={dateAttempted && !dateReady} />
               <p id={`slot-${item.slot_key}-date-hint`} className="dslot__gate" role={dateAttempted && !dateReady ? 'alert' : undefined}>
                 {dateReady ? `서류에 적힌 ${basisLabel}과 같은지 확인해 주세요.` : `${basisLabel}을 모두 입력하면 파일을 고를 수 있습니다.`}
               </p>
+              {dateWarning && <p className="dslot__date-warning" role="status">{dateWarning}</p>}
             </fieldset>
           )}
-          {dateWarning && <p className="dslot__date-warning" role="status">{dateWarning}</p>}
-          <button
-            type="button"
-            className="btn dslot__upload"
-            onClick={() => { setDateAttempted(true); if (dateReady) input.current?.click(); else document.querySelector<HTMLElement>(`#slot-${item.slot_key} .form-date input`)?.focus() }}
-          >
-            <Icon name="upload" />
-            파일 선택
-          </button>
+          <div>
+            {item.check_declared_date && <div className="dslot__upload-label"><span className="dslot__step" aria-hidden="true">2</span>파일 올리기</div>}
+            <div
+              className={`dzone${!dateReady ? ' dzone--disabled' : dragOver ? ' dzone--over' : ''}`}
+              onDragOver={(event) => {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = dateReady ? 'copy' : 'none'
+                setDragOver(dateReady)
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false)
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                setDragOver(false)
+                pickFiles(event.dataTransfer.files)
+              }}
+            >
+              <Icon name="upload" size={24} className="dzone__icon" />
+              <div className="dzone__copy">
+                <p className="dzone__text">{dateReady ? '파일을 여기에 끌어다 놓거나' : `${basisLabel}을 먼저 입력해 주세요.`}</p>
+                <p className="dzone__caption">{[...new Set(item.accept.map((format) => format.toUpperCase().replace(/^JPEG$/, 'JPG')))].join(' · ')}</p>
+              </div>
+              <button type="button" className="btn dzone__button" aria-label={`${item.label} 파일 선택`} disabled={!dateReady} onClick={() => input.current?.click()}>
+                파일 선택
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
       {preparing && <PendingFile file={preparing.file} url={preparing.url} />}
       {!preparing && job && <PendingFile file={job.file} url={job.previewUrl} job={job} onCancel={job.status === 'queued' ? onCancel : undefined} onRetry={job.status === 'failed' ? onSameFile : undefined} />}
-      {!preparing && !job && problem && <Notice tone="danger" role="alert">{problem}</Notice>}
+      {!preparing && !job && (pickError || problem) && <Notice tone="danger" role="alert">{pickError || problem}</Notice>}
       <p className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</p>
       {doc && <DocumentResult doc={doc} onRetry={() => onRetry(doc)} />}
       {interviewFormOpen && (
@@ -558,15 +594,26 @@ export default function DocumentUpload({applicationId, onProgress, onPendingChan
 
   const uploadItems = checklist.items.filter((i) => i.upload)
   const onlineItems = checklist.items.filter((i) => !i.upload)
+  const jobPackage = checklist.program.has_subsidy_items
+  const unit = jobPackage ? '건' : '종'
+
 
   return (
     <div className="dupload">
       <h2>서류 업로드</h2>
-      <div className="dupload__progress">
-        <span className="dupload__count">제출 서류 <strong>{checklist.upload_done}</strong> / {checklist.upload_total}</span>
-        {checklist.program.has_subsidy_items && (
-          <span className="dupload__progress-hint">고른 지원 항목에 따라 목록이 바뀝니다.</span>
-        )}
+      <Notice tone="info" title="올리기 전에 확인해 주세요">
+        <ul>
+          <li>발급처에서 받은 PDF 원본을 권장합니다.</li>
+          <li>종이 서류는 글자가 선명하고 서류 전체가 보이도록 찍어 주세요.</li>
+          <li>올린 파일을 확인하는 동안 다른 서류를 계속 올릴 수 있습니다.</li>
+          {jobPackage && <li>주민등록초본과 선택한 지원 항목별 증빙을 올려 주세요. 통장 사본은 신청서의 계좌 칸에서 첨부합니다.</li>}
+        </ul>
+      </Notice>
+      <div className="card dupload__summary">
+        <div className="dupload__summary-row">
+          <h3 className="dupload__summary-title">제출 서류</h3>
+          <p className="dupload__summary-text" role="status"><span><strong>{checklist.upload_done}{unit} 업로드됨</strong> · 전체 {checklist.upload_total}{unit}</span></p>
+        </div>
         <ProgressBar value={checklist.upload_done} max={checklist.upload_total || 1} label="제출 서류" />
       </div>
 
@@ -589,11 +636,11 @@ export default function DocumentUpload({applicationId, onProgress, onPendingChan
       </ul>
 
       {onlineItems.length > 0 && (
-        <MoreInfo summary="올리지 않아도 되는 서류" meta={`${onlineItems.length}건`} className="dupload__online">
+        <MoreInfo summary={jobPackage ? '신청서에서 작성·첨부하는 서류' : '올리지 않아도 되는 서류'} meta={`${onlineItems.length}건`} className="dupload__online">
           <ul>
             {onlineItems.map((i) => (
               <li key={i.slot_key}>
-                <strong>{i.label}</strong> — {i.fulfilled_by}(으)로 대체되었습니다.
+                <strong>{i.label}</strong> — {i.fulfilled_by}
               </li>
             ))}
           </ul>

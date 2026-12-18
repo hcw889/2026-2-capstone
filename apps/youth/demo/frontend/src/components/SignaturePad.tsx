@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { signaturePng } from '../lib/signature-image.ts'
 import ConfirmDialog from './ConfirmDialog.tsx'
 
 interface Props {
@@ -15,19 +16,18 @@ interface Props {
   onChange: (dataUrl: string) => void
   width?: number
   height?: number
-  allowImage?: boolean
+  cropOnSave?: boolean
 }
 
-export default function SignaturePad({ value, onChange, width = 260, height = 90, allowImage = false }: Props) {
+export default function SignaturePad({ value, onChange, width = 260, height = 90, cropOnSave = false }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const drawing = useRef(false)
   const lastDrawn = useRef('')
   const canvasSize = useRef('')
   const imageRequest = useRef(0)
-  useEffect(() => () => { imageRequest.current += 1 }, [])
   const [clearing, setClearing] = useState(false)
-  const [fileError, setFileError] = useState('')
-  const [empty, setEmpty] = useState(!value)
+  const [drawingInk, setDrawingInk] = useState(false)
+  const empty = !value && !drawingInk
   // 고해상도 화면에서 획이 흐려지지 않게 캔버스를 화면 배율만큼 크게 잡는다.
   const [dpr] = useState(() => Math.max(1, Math.round(window.devicePixelRatio || 1)))
 
@@ -43,12 +43,17 @@ export default function SignaturePad({ value, onChange, width = 260, height = 90
     if (!ctx) return
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, width, height)
-    if (!value) return
+    if (!value) { lastDrawn.current = ''; return }
     const img = new Image()
-    let active = true
-    img.onload = () => { if (active) { ctx.drawImage(img, 0, 0, width, height); setEmpty(false) } }
+    const request = ++imageRequest.current
+    img.onload = () => {
+      if (request !== imageRequest.current) return
+      const fit = Math.min(width / img.naturalWidth, height / img.naturalHeight)
+      const w = img.naturalWidth * fit, h = img.naturalHeight * fit
+      ctx.drawImage(img, (width - w) / 2, (height - h) / 2, w, h)
+    }
     img.src = value
-    return () => { active = false }
+    return () => { imageRequest.current++ }
   }, [value, width, height, dpr])
 
   const pos = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -63,7 +68,7 @@ export default function SignaturePad({ value, onChange, width = 260, height = 90
     e.currentTarget.setPointerCapture(e.pointerId)
     drawing.current = true
     const { x, y } = pos(e)
-    ctx.lineWidth = 2.2
+    ctx.lineWidth = cropOnSave ? 3.2 : 2.2
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.strokeStyle = '#111'
@@ -78,14 +83,19 @@ export default function SignaturePad({ value, onChange, width = 260, height = 90
     const { x, y } = pos(e)
     ctx.lineTo(x, y)
     ctx.stroke()
-    setEmpty(false)
+    setDrawingInk(true)
   }
 
   const end = () => {
     if (!drawing.current) return
     drawing.current = false
+    setDrawingInk(false)
     const canvas = ref.current
-    if (canvas) { lastDrawn.current = canvas.toDataURL('image/png'); onChange(lastDrawn.current) }
+    if (!canvas) return
+    const png = cropOnSave ? signaturePng(canvas, 8 * dpr) : canvas.toDataURL('image/png')
+    if (!png || png === lastDrawn.current) return
+    lastDrawn.current = png
+    onChange(png)
   }
 
   const clear = () => {
@@ -96,7 +106,7 @@ export default function SignaturePad({ value, onChange, width = 260, height = 90
     ctx.clearRect(0, 0, width, height)
     setClearing(false)
     lastDrawn.current = ''
-    setEmpty(true)
+    setDrawingInk(false)
     onChange('')
   }
 
@@ -113,6 +123,7 @@ export default function SignaturePad({ value, onChange, width = 260, height = 90
           onPointerMove={move}
           onPointerUp={end}
           onPointerLeave={end}
+          onPointerCancel={end}
           aria-label="전자서명 입력란"
         />
         {empty && (
@@ -129,41 +140,6 @@ export default function SignaturePad({ value, onChange, width = 260, height = 90
           {empty ? '서명 전' : '서명 완료'}
         </span>
       </span>
-      {allowImage && <label className="signature-image"><span className="btn">서명 이미지 선택</span><span>PNG, 5MB 이하</span><input className="sr-only" type="file" accept=".png" aria-label="서명 이미지 선택" onChange={(event) => {
-        const file = event.target.files?.[0]
-        event.target.value = ''
-        if (!file) return
-        const request = ++imageRequest.current
-        if (!file.name.toLowerCase().endsWith('.png') || !file.size || file.size > 5 * 1024 * 1024) { setFileError('내용이 있는 PNG 서명 이미지(5MB 이하)를 선택해 주세요.'); return }
-        setFileError('')
-        const reader = new FileReader()
-        const fail = () => {
-          if (request === imageRequest.current) setFileError('이미지를 읽지 못했습니다. 정상적인 PNG 파일을 다시 선택해 주세요.')
-        }
-        reader.onerror = fail
-        reader.onload = () => {
-          if (request !== imageRequest.current) return
-          const image = new Image()
-          image.onerror = fail
-          image.onload = () => {
-            if (request !== imageRequest.current) return
-            const prepared = document.createElement('canvas')
-            prepared.width = width
-            prepared.height = height
-            const context = prepared.getContext('2d')
-            if (!context || !image.naturalWidth || !image.naturalHeight) { fail(); return }
-            const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight)
-            const fittedWidth = image.naturalWidth * scale
-            const fittedHeight = image.naturalHeight * scale
-            context.drawImage(image, (width - fittedWidth) / 2, (height - fittedHeight) / 2, fittedWidth, fittedHeight)
-            lastDrawn.current = ''
-            onChange(prepared.toDataURL('image/png'))
-          }
-          image.src = String(reader.result)
-        }
-        reader.readAsDataURL(file)
-      }} /></label>}
-      {fileError && <span className="field__error" role="alert">{fileError}</span>}
       {clearing && <ConfirmDialog title="작성하신 서명을 지우시겠습니까?" confirmLabel="서명 지우기" tone="danger" onCancel={() => setClearing(false)} onConfirm={clear} />}
     </span>
   )

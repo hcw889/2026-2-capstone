@@ -6,10 +6,13 @@
 """
 
 import json
+import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+from ...form_numbers import JOB_FORM_ORDER
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 COORDS_DIR = FIXTURES / "form_coords"
@@ -68,10 +71,20 @@ def load(form_no: str) -> FormCoords | None:
         return None
     raw = json.loads(path.read_text(encoding="utf-8"))
     template = raw.get("template")
+    template_path = FIXTURES / template if template else Path("<없음>")
+    local_dir = os.environ.get("YOUTH_JOB_TEMPLATE_DIR")
+    if local_dir and form_no in JOB_FORM_ORDER:
+        # 설치된 세 서식 중 하나가 없어도 합성 서식을 섞어 내보내지 않는다.
+        template_path = Path(local_dir) / f"{form_no}.pdf"
+    if form_no == "job_application" and template_path.is_file():
+        # 서버는 공식 빈 양식을 기본 경로에 설치하고, 로컬은 환경 변수로 지정한다.
+        from ...fixtures.job_templates import expand_application_fields
+
+        expand_application_fields(template_path, raw, allow_placeholder=not local_dir)
     return FormCoords(
         form_no=raw.get("form_no", form_no),
         title=raw.get("title", form_no),
-        template=(FIXTURES / template) if template else Path("<없음>"),
+        template=template_path,
         fields=raw.get("fields", {}),
         source=raw.get("source", {}),
         public_form=raw.get("public_form"),

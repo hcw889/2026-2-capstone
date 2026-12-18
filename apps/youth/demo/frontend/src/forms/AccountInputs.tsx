@@ -88,11 +88,21 @@ export default function AccountInputs({ applicationId, identity, value, onChange
   const holderMismatch = !!identity && !!value.accountHolder.trim() && value.accountHolder.replace(/\s/g, '') !== identity.name.replace(/\s/g, '')
   const fileName = file?.file_name || value.bankbookFileName
   return <section className="pdf-forms__card pdf-forms__account" id="workspace-account" aria-busy={busy}>
-    <h3>입금 받을 계좌</h3>
+    <h3>입금받을 계좌</h3>
     <p className="pdf-forms__lead">지원금은 본인 명의 계좌로만 지급됩니다.</p>
-    <div className="field"><label className="field__label" htmlFor="account-holder">예금주<span className="field__req">필수</span></label>
-      <input id="account-holder" className="input pdf-forms__short" autoComplete="name" value={value.accountHolder} disabled={readOnly || busy} aria-invalid={holderMismatch || undefined} aria-describedby={holderMismatch ? 'account-holder-error' : undefined} onChange={(event) => onChange({ ...value, accountHolder: event.target.value })} />
-      {holderMismatch && <p className="field__error" id="account-holder-error" role="alert"><Icon name="alertCircle" size={18} /><span>예금주를 본인인증 성명과 같게 입력해 주세요.</span></p>}
+    <div className="pdf-forms__bank-fields">
+      <div className="field">
+        <label className="field__label" htmlFor="bank-name">은행명<span className="field__req">필수</span></label>
+        <input id="bank-name" className="input" autoComplete="off" value={value.bankName} disabled={readOnly || busy} required onChange={event => onChange({ ...value, bankName: event.target.value })} />
+      </div>
+      <div className="field">
+        <label className="field__label" htmlFor="account-number">계좌번호<span className="field__req">필수</span></label>
+        <input id="account-number" className="input" autoComplete="off" inputMode="numeric" value={value.accountNo} disabled={readOnly || busy} required onChange={event => onChange({ ...value, accountNo: event.target.value })} />
+      </div>
+      <div className="field"><label className="field__label" htmlFor="account-holder">예금주<span className="field__req">필수</span></label>
+        <input id="account-holder" className="input" required autoComplete="name" value={value.accountHolder} disabled={readOnly || busy} aria-invalid={holderMismatch || undefined} aria-describedby={holderMismatch ? 'account-holder-error' : undefined} onChange={(event) => onChange({ ...value, accountHolder: event.target.value })} />
+        {holderMismatch && <p className="field__error" id="account-holder-error" role="alert"><Icon name="alertCircle" size={18} /><span>예금주를 본인인증 성명과 같게 입력해 주세요.</span></p>}
+      </div>
     </div>
     <div className="field"><span className="field__label" id="bankbook-label">통장 사본<span className="field__req">필수</span></span>
       <div className={fileName ? 'pdf-forms__file' : 'pdf-forms__file is-empty'}>

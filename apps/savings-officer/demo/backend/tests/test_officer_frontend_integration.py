@@ -61,7 +61,9 @@ function load(relative) {
     module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
   }}).outputText;
   const module = {exports: {}};
-  const resolve = (name) => name === './list-model.ts' ? load('src/pages/officer/list-model.ts') : localRequire(name);
+  const resolve = (name) => name.startsWith('./') && /\.tsx?$/.test(name)
+    ? load(path.join(path.dirname(relative), name))
+    : localRequire(name);
   new Function('module', 'exports', 'require', js)(module, module.exports, resolve);
   return module.exports;
 }

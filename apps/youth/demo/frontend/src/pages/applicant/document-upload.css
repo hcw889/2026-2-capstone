@@ -1,23 +1,122 @@
-.dupload { display: grid; gap: var(--sp-6); }
-.dupload__progress { display: grid; gap: var(--sp-2); }
-.dupload__count { white-space: nowrap; }
+.dupload { display: grid; gap: var(--sp-4); }
 .dupload > h2 { margin: 0; }
-.dupload__progress strong { color: var(--color-text-brand); }
-.dupload__count { font-size: var(--fs-17); }
-.dupload__progress-hint { display: block; color: var(--color-text-subtle); font-size: var(--fs-15); }
+.dupload__summary {
+  position: sticky;
+  top: var(--sp-2);
+  z-index: var(--z-sticky);
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-6);
+  box-shadow: var(--shadow-1);
+}
+
+.dupload__summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-4);
+}
+
+.dupload__summary-title { font-size: var(--fs-17); }
+
+.dupload__summary-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: var(--fs-15);
+}
+
+.dupload__summary-text strong { color: var(--color-text); }
+
 .dslots { display: grid; gap: var(--sp-5); padding: 0; margin: 0; list-style: none; }
-.dslot { min-width: 0; scroll-margin-top: var(--sp-6); padding: var(--sp-6); border: 1px solid var(--color-border); border-radius: var(--radius-12); background: var(--color-surface); }
+.dslot { min-width: 0; scroll-margin-top: calc(var(--sp-16) * 2); padding: var(--sp-6); border: 1px solid var(--color-border); border-radius: var(--radius-12); background: var(--color-surface); }
 .dslot__head { display: flex; align-items: start; justify-content: space-between; gap: var(--sp-4); }
 .dslot__title, .dslot__head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .dslot__label { font-size: var(--fs-19); font-weight: var(--fw-bold); }
-.dslot__title .field__req { margin-left: 0; }
 .dslot__issuer, .dfinding__link { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--control-sm); font-size: var(--fs-15); }
 .dslot__criteria { margin: var(--sp-2) 0 0; font-size: var(--fs-16); font-weight: var(--fw-medium); }
 .dslot__gate { margin: 0; font-size: var(--fs-15); color: var(--color-text-subtle); }
 .dslot__more { margin-top: var(--sp-1); }
-/* 올리기 전: 날짜(있으면) → 큰 "파일 선택" 단추를 위에서 아래로. */
-.dslot__action { display: grid; justify-items: start; gap: var(--sp-4); margin-top: var(--sp-3); padding-top: var(--sp-4); border-top: 1px solid var(--color-divider); }
-.dslot__file { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dslot__picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4) var(--sp-6);
+  align-items: start;
+  padding-top: var(--sp-1);
+}
+
+.dslot__picker--dated { grid-template-columns: minmax(0, 328px) minmax(0, 1fr); }
+.dslot__step {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--ui-color-primary-tint);
+  color: var(--ui-color-primary);
+  font-size: var(--fs-13);
+  line-height: 1;
+}
+
+.dzone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  min-height: 72px;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px dashed var(--gray-40);
+  border-radius: var(--radius-8);
+  background: var(--color-surface);
+  transition: border-color var(--ease), background-color var(--ease);
+}
+
+.dzone__icon { color: var(--color-text-brand); }
+
+.dzone__copy {
+  flex: 1 1 168px;
+  min-width: 0;
+}
+
+.dzone__text {
+  margin: 0;
+  font-weight: var(--fw-medium);
+}
+
+.dzone__caption {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: var(--fs-15);
+}
+
+.dzone__button { flex: none; }
+
+.dzone--over {
+  border-style: solid;
+  border-color: var(--color-primary);
+  background: var(--color-surface-brand);
+}
+
+.dzone--disabled {
+  border-color: var(--gray-20);
+  background: var(--gray-5);
+}
+
+.dzone--disabled .dzone__icon { color: var(--color-text-disabled); }
+.dzone--disabled .dzone__text { color: var(--color-text-muted); font-weight: var(--fw-regular); }
+
+.dslot__picker { margin-top: var(--sp-3); }
+.dslot__upload-label { margin-bottom: var(--sp-2); font-weight: var(--fw-bold); }
+@media (max-width: 900px) {
+  .dupload__summary { position: static; }
+  .dslot__picker--dated { grid-template-columns: minmax(0, 1fr); }
+  .dslot { scroll-margin-top: var(--sp-4); }
+}
 .dslot__declared { display: grid; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .dslot__declared-label { float: left; width: 100%; margin-bottom: var(--sp-2); padding: 0; font-size: var(--fs-16); font-weight: var(--fw-bold); }
 .dslot__declared-label + * { clear: both; }
@@ -53,4 +152,4 @@
 .dupload__form-page { display: block; width: 100%; }
 .dupload__skeleton-list { display: grid; gap: var(--sp-5); }
 @media (max-width: 900px) { .dresult__file { flex-wrap: wrap; } .dresult__actions { flex-basis: 100%; } }
-@media (max-width: 600px) { .dslot { padding: var(--sp-4); } .dslot__head { flex-direction: column; gap: var(--sp-2); } .dslot__action { justify-items: stretch; } .dresult__body { min-width: 0; } }
+@media (max-width: 600px) { .dslot { padding: var(--sp-4); } .dslot__head { flex-direction: column; gap: var(--sp-2); } .dzone__button { width: 100%; } .dresult__body { min-width: 0; } }

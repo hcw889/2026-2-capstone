@@ -55,9 +55,9 @@ test('primary reason follows backend priority', () => {
 })
 
 test('stage statuses read in Korean, never as engine codes', () => {
-  assert.equal(stageLabel('NEEDS_REVIEW'), '확인필요')
+  assert.equal(stageLabel('NEEDS_REVIEW'), '확인 필요')
   assert.equal(stageLabel('PASS'), '적합')
-  assert.equal(stageLabel('FAIL'), '부적합')
+  assert.equal(stageLabel('FAIL'), '확인 필요')
   assert.equal(stageLabel(null), '-')
   assert.equal(stageLabel('SOMETHING_NEW'), '판정 없음')
 })

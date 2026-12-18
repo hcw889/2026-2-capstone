@@ -13,8 +13,7 @@ import {
   type SelfCheckResult,
   type SubsidyState,
 } from '../api.ts'
-import Modal from '../components/ApplicantModal.tsx'
-import SignaturePad from '../components/SignaturePad.tsx'
+import FormSignatureDialog from './FormSignatureDialog.tsx'
 import AccountInputs from './AccountInputs.tsx'
 import type { ConsentValue } from './consent-model.ts'
 import { isValidEmail, normalizeEmail } from './email.ts'
@@ -91,9 +90,16 @@ function readForm(form1: Form1Value, key: string): unknown {
   return (form1 as unknown as Record<string, unknown>)[key]
 }
 
+const isAccountField = (key: string) => key === 'bankName' || key === 'accountNo'
+const preparationTitle = '지원 자격 확인 · 입금받을 계좌'
+const preparationKeys = [
+  ...JOB_PACKAGE_SELF_CHECK_ITEMS.map(item => `self_check.${item.no}`),
+  'bankName', 'accountNo', 'accountHolder', 'bankbookFileName',
+]
+
 function requiredKeys(formNo: string): string[] {
   if (formNo === 'job_application') return [
-    'name', 'birth', 'address', 'mobile', 'email', 'bankName', 'accountNo', 'accountHolder', 'bankbookFileName', 'job.signature',
+    'name', 'birth', 'address', 'mobile', 'email', 'job.signature',
   ]
   if (formNo === 'job_consent') return ['consent.privacy', 'consent.thirdParty', 'consent.job.signature']
   return ['self_check.1', 'self_check.2']
@@ -127,7 +133,7 @@ export function ApplicantFormsBulkMenu({ applicationId, refreshKey }: { applicat
   }, [applicationId, refreshKey])
 
   return (
-    <details className="pdf-forms__bulk-menu"><summary className="btn btn--small"><DownloadIcon /> 다운로드 <span aria-hidden="true">▾</span></summary>
+    <details className="pdf-forms__bulk-menu"><summary className="btn btn--small"><DownloadIcon /> 내려받기 <span aria-hidden="true">▾</span></summary>
       <a href={`/api/applications/${applicationId}/forms/files/written.pdf`}><DownloadIcon /> <span>PDF 다운로드</span></a>
       {hwp.url && hwp.label && <a href={hwp.url}><DownloadIcon /> <span>HWP 다운로드</span></a>}
     </details>
@@ -140,14 +146,20 @@ function DownloadIcon() {
   </svg>
 }
 
-export default function PdfFormsWorkspace({
+export default function PdfFormsWorkspace(props: Props) {
+  return <FormsEditor key={`${props.applicationId}-${!!props.generic}-${!!props.readOnly}`} {...props} />
+}
+
+function FormsEditor({
   applicationId, identity, form1, answers, consent, generic = false,
   checkResult, onForm1, onAnswers, onConsent,
   onBusyChange, onFlush, onChangedSubsidy, onContinue, continuing, error, readOnly = false, onProgress, saveStatus,
 }: Props) {
   const [formNos, setFormNos] = useState<string[]>([])
   const [layouts, setLayouts] = useState<Record<string, FormLayout>>({})
-  const [availableFormCount, setAvailableFormCount] = useState(0)
+  const [preparing, setPreparing] = useState(!generic)
+  const panelRef = useRef<HTMLElement>(null)
+  const availableFormCount = formNos.length ? formNos.length + (generic ? 0 : 1) : 0
   const [active, setActive] = useState<ActiveForm | null>(null)
   const [page, setPage] = useState(0)
   const [localError, setLocalError] = useState('')
@@ -157,8 +169,10 @@ export default function PdfFormsWorkspace({
   const [resetTarget, setResetTarget] = useState<string | null>(null)
   const [attempted, setAttempted] = useState(false)
   const [signatureTarget, setSignatureTarget] = useState<string | null>(null)
+  const [uploadModes, setUploadModes] = useState<Record<string, boolean>>({})
+  const signatureTrigger = useRef<HTMLButtonElement>(null)
   const [previewKey, setPreviewKey] = useState(0)
-  const [thumbnailVersion, setThumbnailVersion] = useState(0)
+  const [downloadVersion, setDownloadVersion] = useState(0)
   const [selectedItems, setSelectedItems] = useState<string[]>([])
   const [subsidySelections, setSubsidySelections] = useState<SubsidySelection[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -178,10 +192,11 @@ export default function PdfFormsWorkspace({
         if (!alive) return
         setFormNos(availableForms.map((item) => item.form_no))
         setLayouts(Object.fromEntries(items.map((item) => [item.form_no, item])))
-        setAvailableFormCount(availableForms.length)
+        if (availableForms.length) setActive({ formNo: availableForms[0].form_no, mode: readOnly ? 'preview' : 'edit' })
+        else setLocalError('작성할 서식이 없습니다.')
       })
       .catch((e: unknown) => {
-        if (alive) setLocalError(friendlyError(e, '서식을 저장하지 못했습니다. 다시 시도해 주세요.'))
+        if (alive) setLocalError(friendlyError(e, '서식을 불러오지 못했습니다. 다시 시도해 주세요.'))
       })
     if (!generic) {
       fetchSubsidyItems(applicationId).then((state) => {
@@ -191,7 +206,7 @@ export default function PdfFormsWorkspace({
       }).catch(() => undefined)
     }
     return () => { alive = false; sessionEpoch.current += 1 }
-  }, [applicationId, generic])
+  }, [applicationId, generic, readOnly])
 
   const runSavedAction = async (action: (isCurrent: () => boolean) => void | Promise<void>, flush = true) => {
     if (pendingOperation.current !== null || continuing) return
@@ -204,7 +219,7 @@ export default function PdfFormsWorkspace({
       if (!readOnly && flush) await onFlush()
       if (!isCurrent()) return
       await action(isCurrent)
-      if (isCurrent()) setThumbnailVersion((key) => key + 1)
+      if (isCurrent()) setDownloadVersion((key) => key + 1)
     } catch (e: unknown) {
       if (isCurrent()) setLocalError(friendlyError(e, '서식을 저장하지 못했습니다. 다시 시도해 주세요.'))
     } finally {
@@ -221,7 +236,7 @@ export default function PdfFormsWorkspace({
     resetPending.current = null
     void onFlush().then(() => {
       if (epoch !== sessionEpoch.current) return
-      setThumbnailVersion((version) => version + 1)
+      setDownloadVersion((version) => version + 1)
     }).catch((e: unknown) => {
       if (epoch === sessionEpoch.current) setLocalError(friendlyError(e, '서식을 저장하지 못했습니다. 다시 시도해 주세요.'))
     }).finally(() => {
@@ -237,11 +252,11 @@ export default function PdfFormsWorkspace({
     const observer = new ResizeObserver(update)
     observer.observe(viewport)
     return () => observer.disconnect()
-  }, [active])
+  }, [active, preparing])
 
   const currentLayout = active ? layouts[active.formNo] : undefined
   const pageSize = currentLayout?.page_sizes[page]
-  const pageWidth = Math.min(794, availablePageWidth)
+  const pageWidth = Math.min(794, Math.max(620, availablePageWidth))
   const scale = pageSize ? pageWidth / pageSize.width : 1
 
   const allFields = () => Object.values(layouts).flatMap((layout) => Object.entries(layout.fields))
@@ -333,11 +348,12 @@ export default function PdfFormsWorkspace({
 
   const hasStarted = (formNo: string): boolean => requiredItems(formNo).some(requirementSatisfied)
 
-  const allReady = availableFormCount > 0 && formNos.every((formNo) => !!layouts[formNo] && (missing(formNo).length === 0)) &&
-    selfCheckItems.every((item) => !!answers[item.no])
+  const missingPreparation = generic ? [] : preparationKeys.filter(key => !requirementSatisfied(key))
+  const preparationDone = !generic && missingPreparation.length === 0
   const completedFormCount = formNos.filter(
-    (formNo) => !!layouts[formNo] && (missing(formNo).length === 0),
-  ).length
+    (formNo) => !!layouts[formNo] && missing(formNo).length === 0,
+  ).length + Number(preparationDone)
+  const allReady = availableFormCount > 0 && completedFormCount === availableFormCount
 
   const setText = (key: string, value: string) => {
     if (key === 'name' && identity) return
@@ -386,13 +402,7 @@ export default function PdfFormsWorkspace({
     onForm1({ ...(form1 as unknown as Record<string, unknown>), [group]: checked ? option : value === option ? '' : value } as unknown as Form1Value)
   }
 
-  const setSignature = (formNo: string, value: string) => {
-    const storeKey = generic ? signatureTarget || '' : formNo === 'job_consent' ? 'consent.job.signature' : 'job.signature'
-    onForm1({ ...(form1 as unknown as Record<string, unknown>), [storeKey]: value } as unknown as Form1Value)
-  }
-
-  const signatureValue = (formNo: string, fieldKey?: string): string => {
-    const key = generic ? fieldKey || signatureTarget || '' : formNo === 'job_consent' ? 'consent.job.signature' : 'job.signature'
+  const signatureValue = (key: string): string => {
     const value = readForm(form1, key)
     return typeof value === 'string' ? value : ''
   }
@@ -415,7 +425,15 @@ export default function PdfFormsWorkspace({
         onConsent({ ...consent, privacy: '', thirdParty: '' })
         onForm1({ ...(form1 as unknown as Record<string, unknown>), 'consent.job.signature': '' } as unknown as Form1Value)
       } else {
-        const reset = { ...EMPTY_FORM1, bankbookFileName: form1.bankbookFileName }
+        // 동의서 서명도 form1에 함께 저장되므로 신청서만 초기화할 때는 유지한다.
+        const reset = {
+          ...EMPTY_FORM1,
+          bankName: form1.bankName,
+          accountNo: form1.accountNo,
+          accountHolder: form1.accountHolder,
+          bankbookFileName: form1.bankbookFileName,
+          'consent.job.signature': signatureValue('consent.job.signature'),
+        }
         if (identity) {
           reset.name = identity.name
           const [y, m, d] = identity.birth.split('-')
@@ -423,6 +441,9 @@ export default function PdfFormsWorkspace({
         }
         onForm1(reset)
       }
+      setUploadModes(modes => Object.fromEntries(
+        Object.entries(modes).filter(([key]) => !layouts[formNo]?.fields[key]),
+      ))
       setSignatureTarget(null)
     } catch (e: unknown) {
       if (epoch !== sessionEpoch.current) return
@@ -443,10 +464,38 @@ export default function PdfFormsWorkspace({
     })
   }
 
-  const saveAndClose = async () => {
-    await runSavedAction(() => {
-      setActive(null)
+  const focusPanel = () => window.requestAnimationFrame(() => {
+    panelRef.current?.focus({ preventScroll: true })
+    panelRef.current?.scrollIntoView({ block: 'start' })
+  })
+
+  const selectPreparation = () => {
+    if (preparing) { focusPanel(); return }
+    void runSavedAction(() => {
       setSignatureTarget(null)
+      setPreparing(true)
+      focusPanel()
+    })
+  }
+
+  const selectForm = (formNo: string, focusMissing = false) => {
+    if (!preparing && !focusMissing && formNo === active?.formNo) return
+    void runSavedAction(() => {
+      const remaining = focusMissing ? missing(formNo) : []
+      const first = Object.entries(layouts[formNo].fields).find(([key]) =>
+        remaining.includes(key) || remaining.includes(fieldGroup(key)),
+      )
+      if (preparing && !focusMissing) focusPanel()
+      setPreparing(false)
+      setPage(first?.[1].page ?? 0)
+      setSignatureTarget(null)
+      setActive({ formNo, mode: readOnly ? 'preview' : 'edit' })
+      scrollRef.current?.scrollTo({ top: 0, left: 0 })
+      if (focusMissing) window.requestAnimationFrame(() => {
+        const field = scrollRef.current?.querySelector<HTMLElement>('[aria-invalid=true], .is-missing')
+        if (field) field.focus()
+        else scrollRef.current?.scrollIntoView({ block: 'center' })
+      })
     })
   }
 
@@ -461,8 +510,9 @@ export default function PdfFormsWorkspace({
     onContinue()
   }
 
+  const templateVersion = currentLayout?.template_version
   const pageImageUrl = active
-    ? `/api/applications/${applicationId}/forms/${encodeURIComponent(active.formNo)}/pages/${page + 1}.png?preview=${active.mode === 'preview' ? 'true' : 'false'}&v=${previewKey}`
+    ? `/api/applications/${applicationId}/forms/${encodeURIComponent(active.formNo)}/pages/${page + 1}.png?preview=${active.mode === 'preview' ? 'true' : 'false'}&v=${previewKey}${templateVersion ? '&template=' + encodeURIComponent(templateVersion) : ''}`
     : ''
 
   const renderField = ([key, field]: [string, FormFieldLayout], fieldIndex: number) => {
@@ -474,8 +524,10 @@ export default function PdfFormsWorkspace({
       width: Math.max(8, (x1 - x0) * scale),
       height: Math.max(8, (y1 - y0) * scale),
     }
-    const isMissing = missing(active.formNo).some((required) => required === key || fieldGroup(key) === required)
-    const label = field.anchor || field.label || '입력 항목'
+    // 신청서에도 표시되는 은행·계좌는 첫 화면에서 한 번만 집계한다.
+    const sharedAccount = !generic && isAccountField(key)
+    const isMissing = (sharedAccount && missingPreparation.includes(key)) || missing(active.formNo).some((required) => required === key || fieldGroup(key) === required)
+    const label = sharedAccount ? (key === 'bankName' ? '은행명' : '계좌번호') : field.anchor || field.label || '입력 항목'
     const publicId = `pdf-input-${fieldIndex}`
     const fieldRef = `${field.page}-${fieldIndex}`
     if (field.type === 'check') {
@@ -544,19 +596,23 @@ export default function PdfFormsWorkspace({
       )
     }
     if (field.type === 'image') {
-      const value = signatureValue(active.formNo, key)
+      const value = signatureValue(key)
       return (
         <button
           key={key}
           type="button"
           id={publicId}
           data-field-ref={fieldRef}
-          disabled={readOnly}
+          disabled={readOnly || field.readonly}
           className={`pdf-form__sign ${isMissing && !requirementSatisfied(key) ? 'is-missing' : ''}`}
           style={boxStyle}
           aria-label="서명 입력란"
           title="눌러서 서명"
-          onClick={() => { setLocalError(''); setSignatureTarget(key) }}
+          onClick={event => {
+            signatureTrigger.current = event.currentTarget
+            setLocalError('')
+            setSignatureTarget(key)
+          }}
         >
           {value && <img src={value} alt="입력한 서명" />}
         </button>
@@ -564,7 +620,7 @@ export default function PdfFormsWorkspace({
     }
     const value = readText(key)
     const invalidEmail = key === 'email' && !!value && !isValidEmail(normalizeEmail(value))
-    const required = requiredItems(active.formNo).includes(key)
+    const required = sharedAccount || requiredItems(active.formNo).includes(key)
     const round = key.match(/^job\.(interview|suit|certificate)\.(\d+)\./)
     const roundEnabled = !round || (subsidySelections.find((item) => item.item_type === round[1])?.count ?? 0) >= Number(round[2])
     const photoEnabled = !key.startsWith('job.photo.') || selectedItems.includes('photo')
@@ -624,11 +680,10 @@ export default function PdfFormsWorkspace({
     )
   }
 
-  const itemLabelForStatus = (formNo: string) => {
-    if (!layouts[formNo]) return { state: 'loading', label: '불러오는 중', remaining: 0 }
-    const remaining = missing(formNo).length
+  const itemLabelForStatus = (formNo?: string) => {
+    const remaining = formNo ? missing(formNo).length : missingPreparation.length
     if (remaining === 0) return { state: 'done', label: '작성 완료', remaining }
-    if (hasStarted(formNo)) return { state: 'draft', label: `작성 중 · 남은 항목 ${remaining}개`, remaining }
+    if (formNo ? hasStarted(formNo) : remaining < preparationKeys.length) return { state: 'draft', label: `작성 중 · 남은 항목 ${remaining}개`, remaining }
     return { state: 'empty', label: '미작성', remaining }
   }
 
@@ -645,14 +700,22 @@ export default function PdfFormsWorkspace({
     return `${layout.public_form} ${shortTitle}`
   }
 
-  const viewerContent = active && currentLayout ? (
-    <fieldset className={`pdf-form__contents${attempted ? ' is-attempted' : ''}`} disabled={saving || continuing}>
+  const preparationStatus = itemLabelForStatus()
+  const hasMissingFields = active && (missing(active.formNo).length > 0 ||
+    (active.formNo === 'job_application' && missingPreparation.some(isAccountField)))
+  const busy = saving || continuing || accountBusy
+  const viewerContent = !preparing && active && currentLayout ? (
+    <fieldset className={`pdf-form__contents${attempted ? ' is-attempted' : ''}`} disabled={busy}>
       <p id="pdf-field-guidance" className="sr-only">필수 입력 칸을 작성하고 형식 오류를 확인해 주세요.</p>
       <div className="pdf-form__toolbar">
+        {active.mode === 'edit' && !readOnly && hasMissingFields && (
+          <span className="pdf-form__legend">빨간 테두리 칸을 작성해 주세요.</span>
+        )}
         <button type="button" className="btn" aria-label="이전 쪽" disabled={page <= 0} onClick={() => setPage((p) => Math.max(0, p - 1))}><Icon name="chevronLeft" /></button>
         <span>{page + 1} / {currentLayout.page_sizes.length}쪽</span>
         <button type="button" className="btn" aria-label="다음 쪽" disabled={page >= currentLayout.page_sizes.length - 1} onClick={() => setPage((p) => Math.min(currentLayout.page_sizes.length - 1, p + 1))}><Icon name="chevronRight" /></button>
       </div>
+      {availablePageWidth < pageWidth && <p className="pdf-form__pan-hint">서식을 좌우로 밀어 전체 내용을 확인하세요.</p>}
       <div className="pdf-form__scroll" ref={scrollRef} data-form-scroll>
         <div
           className="pdf-form__page"
@@ -665,7 +728,7 @@ export default function PdfFormsWorkspace({
             alt={`${formLabel(active.formNo)} ${page + 1}쪽 원본 서식`}
             draggable={false}
           />
-          {active.mode === 'edit' && (
+          {active.mode === 'edit' && !readOnly && (
             <div className="pdf-form__overlay" style={{ width: pageWidth, height: pageSize ? pageSize.height * scale : 'auto' }}>
               {(currentLayout.masks || []).filter((mask) => mask.page === page).map((mask, index) => {
                 const [x0, y0, x1, y1] = mask.box
@@ -691,115 +754,143 @@ export default function PdfFormsWorkspace({
           )}
         </div>
       </div>
-      {active.mode === 'edit' && !readOnly && signatureTarget && (
-        <div className="pdf-form__sign-pad">
-          <h4>서명 입력 <button type="button" className="btn" onClick={() => setSignatureTarget(null)}>서명 입력 마치기</button></h4>
-          <SignaturePad allowImage key={signatureTarget} value={signatureValue(active.formNo)} onChange={(value) => setSignature(active.formNo, value)} width={260} height={90} />
-
-        </div>
-      )}
     </fieldset>
   ) : null
 
   return (
     <section className={attempted ? 'pdf-forms pdf-forms--attempted' : 'pdf-forms'}>
-      <header className="pdf-forms__intro">
-        <div>
-          <h2>신청 서식 작성</h2>
-          <p className="pdf-forms__save">{saveStatus ?? '작성 내용은 자동으로 저장됩니다.'}</p>
-        </div>
-        <ApplicantFormsBulkMenu applicationId={applicationId} refreshKey={thumbnailVersion} />
-      </header>
-      <ul className="pdf-forms__list">
-        {formNos.map((formNo) => {
-          const state = itemLabelForStatus(formNo)
-          return (
-            <li key={formNo} className={`pdf-form-row pdf-form-row--${state.state}`}>
-              <button type="button" className="pdf-form-row__thumb" disabled={!layouts[formNo]} onClick={() => void startPreview(formNo)} aria-label={`${formLabel(formNo)} 미리보기`}>
-                <img src={`/api/applications/${applicationId}/forms/${encodeURIComponent(formNo)}/pages/1.png?preview=true&dpi=50&v=${thumbnailVersion}`} alt="" />
-              </button>
-              <div className="pdf-form-row__info">
-                <strong>{formLabel(formNo)}</strong>
-                <span>{state.label}</span>
+      {(localError || error) && <Notice tone="danger" role="alert">{localError || error}</Notice>}
+      {!active && !localError && <p role="status"><Spinner /> 서식을 불러오는 중입니다.</p>}
+      {active && currentLayout && (
+        <div className="pdf-forms__workspace">
+          <aside className="pdf-forms__sidebar">
+            <div className="pdf-forms__sidebar-head">
+              <h2 className="pdf-forms__sidebar-title">서식 목록</h2>
+              <span className="pdf-forms__sidebar-count">작성 완료 {completedFormCount} / {availableFormCount}</span>
+            </div>
+            <nav aria-label="신청 서식 선택">
+              <ul className="pdf-forms__nav-list">
+                {!generic && (
+                  <li>
+                    <button type="button" className={`pdf-forms__nav-item${preparing ? ' is-active' : ''}`}
+                      aria-current={preparing ? 'true' : undefined} disabled={busy} onClick={selectPreparation}>
+                      <span className="pdf-forms__nav-title">{preparationTitle}</span>
+                      <span className={`pdf-forms__status pdf-forms__status--${preparationStatus.state}`}>{preparationStatus.label}</span>
+                    </button>
+                  </li>
+                )}
+                {formNos.map((formNo) => {
+                  const state = itemLabelForStatus(formNo)
+                  const selected = !preparing && active.formNo === formNo
+                  return (
+                    <li key={formNo}>
+                      <button
+                        type="button"
+                        className={`pdf-forms__nav-item${selected ? ' is-active' : ''}`}
+                        aria-current={selected ? 'true' : undefined}
+                        disabled={busy}
+                        onClick={() => selectForm(formNo)}
+                      >
+                        {layouts[formNo].public_form && <span className="pdf-forms__nav-label">{layouts[formNo].public_form}</span>}
+                        <span className="pdf-forms__nav-title">{layouts[formNo].title}</span>
+                        <span className={`pdf-forms__status pdf-forms__status--${state.state}`}>{state.label}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </nav>
+          </aside>
+          <section className="pdf-forms__panel" ref={panelRef} tabIndex={-1} aria-label={preparing ? preparationTitle : '신청 서식 작성'}>
+            <header className="pdf-forms__panel-head">
+              <div className="pdf-forms__panel-heading">
+                <h2>{preparing ? preparationTitle : formLabel(active.formNo)}{!preparing && active.mode === 'preview' && ' 미리보기'}</h2>
+                <div className="pdf-forms__panel-state">
+                  <span className="pdf-forms__status">{preparing ? preparationStatus.label : itemLabelForStatus(active.formNo).label}</span>
+                  {!readOnly && saveStatus}
+                </div>
               </div>
-              <div className="pdf-form-row__actions">
-                {!readOnly && <button type="button" className="btn" disabled={!layouts[formNo]} onClick={() => { setPage(0); setSignatureTarget(null); setActive({ formNo, mode: 'edit' }) }}>
-                  {state.state === 'done' ? '수정' : '작성하기'}
-                </button>}
-                <button type="button" className="btn" disabled={!layouts[formNo] || saving} onClick={() => void startPreview(formNo)}>미리보기</button>
-                {!readOnly && <button type="button" className="btn btn--quiet" disabled={!layouts[formNo] || state.state === 'empty'} onClick={() => setResetTarget(formNo)}>다시 작성</button>}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-
-      {!generic && (
-        <section className="pdf-forms__card" id="workspace-selfcheck">
-          <h3>지원 자격 확인</h3>
-          {selfCheckItems.map((item) => (
-            <fieldset key={item.no} className="pdf-forms__question">
-              <legend>{splitEmphasis(item.question).map((part, index) => part.strong ? <strong key={index}>{part.text}</strong> : part.text)}</legend>
-              <div className="segmented pdf-forms__answers">
-                {(['예', '아니오'] as const).map((answer) => (
-                  <label key={answer} className="segmented__option">
-                    <input type="radio" disabled={readOnly} name={`job-selfcheck-${item.no}`} checked={answers[item.no] === answer} onChange={() => onAnswers({ ...answers, [item.no]: answer })} />
-                    <span>{answers[item.no] === answer && <Icon name="check" size={18} />}{answer}</span>
-                  </label>
+              <div className="pdf-forms__actions">
+                {!preparing && !readOnly && active.mode === 'edit' && (
+                  <button type="button" className="btn btn--quiet btn--small" disabled={busy || !hasStarted(active.formNo)} onClick={() => setResetTarget(active.formNo)}>다시 작성</button>
+                )}
+                <ApplicantFormsBulkMenu applicationId={applicationId} refreshKey={downloadVersion} />
+                {!readOnly && (preparing || active.mode === 'edit' ? (
+                  <>
+                    {!preparing && <button type="button" className="btn btn--small" disabled={busy} onClick={() => void startPreview(active.formNo)}>미리보기</button>}
+                    <button type="button" className="btn btn--primary btn--small" disabled={busy} onClick={() => void runSavedAction(() => undefined)}>저장</button>
+                  </>
+                ) : (
+                  <button type="button" className="btn btn--primary btn--small" disabled={busy} onClick={() => setActive({ ...active, mode: 'edit' })}>작성으로 돌아가기</button>
                 ))}
               </div>
-              {item.note && <MoreInfo summary="기준 보기"><p>{item.note}</p></MoreInfo>}
-              {/* "아니오"면 이 자리에서 바로 신청할 수 없다는 것과 이유를 알린다. 문구는 사업계획서 기준(form2-model.ts) 그대로다. */}
-              {answers[item.no] === '아니오' && (
-                <Notice tone="danger" role="alert" title="지원 자격이 확인되지 않습니다." className="pdf-forms__ineligible">
-                  <p>{item.ineligibleReason}</p>
-                  {item.alternative && <p>{item.alternative}</p>}
-                  <p>잘못 고르셨다면 "예"를 눌러 주세요.</p>
-                </Notice>
-              )}
-            </fieldset>
-          ))}
-        </section>
+            </header>
+            {/* 서식을 전환해도 통장 사본의 전송 확인 상태를 유지한다. */}
+            {!generic && (
+              <div className="pdf-forms__preparation" hidden={!preparing}>
+                <section className="pdf-forms__card" id="workspace-selfcheck">
+                  <h3>지원 자격 확인</h3>
+                  {selfCheckItems.map((item) => (
+                    <div key={item.no} className="pdf-forms__question" role="group" aria-labelledby={`question-${item.no}`}>
+                      <p id={`question-${item.no}`}>{splitEmphasis(item.question).map((part, index) => part.strong ? <strong key={index}>{part.text}</strong> : part.text)}</p>
+                      <div className="segmented pdf-forms__answers">
+                        {(['예', '아니오'] as const).map((answer) => (
+                          <label key={answer} className="segmented__option">
+                            <input type="radio" disabled={readOnly || busy} name={`job-selfcheck-${item.no}`} checked={answers[item.no] === answer} onChange={() => onAnswers({ ...answers, [item.no]: answer })} />
+                            <span>{answers[item.no] === answer && <Icon name="check" size={18} />}{answer}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {item.note && <MoreInfo summary="기준 보기"><p>{item.note}</p></MoreInfo>}
+                      {/* "아니오"면 이 자리에서 바로 신청할 수 없다는 것과 이유를 알린다. 문구는 사업계획서 기준(form2-model.ts) 그대로다. */}
+                      {answers[item.no] === '아니오' && (
+                        <Notice tone="danger" role="alert" title="지원 자격이 확인되지 않습니다." className="pdf-forms__ineligible">
+                          <p>{item.ineligibleReason}</p>
+                          {item.alternative && <p>{item.alternative}</p>}
+                          <p>잘못 고르셨다면 "예"를 눌러 주세요.</p>
+                        </Notice>
+                      )}
+                    </div>
+                  ))}
+                </section>
+                <AccountInputs applicationId={applicationId} identity={identity} value={form1} onChange={onForm1} onFlush={onFlush} readOnly={readOnly || saving || continuing} onBusyChange={setAccountBusy} />
+              </div>
+            )}
+            {viewerContent}
+          </section>
+        </div>
       )}
-
-      {!generic && <AccountInputs applicationId={applicationId} identity={identity} value={form1} onChange={onForm1} onFlush={onFlush} readOnly={readOnly || saving || continuing} onBusyChange={setAccountBusy} />}
 
       {checkResult && !checkResult.eligible && checkResult.failed_item && (
         <p className="pdf-forms__error" role="alert">{checkResult.failed_item}번 문항: {checkResult.reason}</p>
       )}
-      {!active && (localError || error) && <p className="pdf-forms__error" role="alert">{localError || error}</p>}
       {attempted && !allReady && <Notice id="workspace-errors" tabIndex={-1} tone="warning" title="남은 항목을 작성해 주세요.">
-        <ul>{formNos.filter((formNo) => missing(formNo).length > 0).map((formNo) => <li key={formNo}><button type="button" className="btn btn--quiet btn--small" onClick={() => void runSavedAction(() => { setPage(0); setActive({ formNo, mode: 'edit' }); window.requestAnimationFrame(() => scrollRef.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus()) })}>{formLabel(formNo)} · 남은 {missing(formNo).length}개 작성하기</button></li>)}</ul>
-        {!generic && (!form1.accountHolder || !form1.bankbookFileName) && <a href="#workspace-account">예금주와 통장 사본 첨부하기</a>}
-        {selfCheckItems.some((item) => !answers[item.no]) && <a href="#workspace-selfcheck">지원 자격 확인 문항 작성하기</a>}
+        <ul>
+          {missingPreparation.length > 0 && <li><button type="button" className="btn btn--quiet btn--small" disabled={busy} onClick={selectPreparation}>{preparationTitle} · 남은 {missingPreparation.length}개 작성하기</button></li>}
+          {formNos.filter((formNo) => missing(formNo).length > 0).map((formNo) => <li key={formNo}><button type="button" className="btn btn--quiet btn--small" disabled={busy} onClick={() => selectForm(formNo, true)}>{formLabel(formNo)} · 남은 {missing(formNo).length}개 작성하기</button></li>)}
+        </ul>
       </Notice>}
-      {!readOnly && <div className="flow__actions">
+      {preparing && active && !allReady && !readOnly && (
+        <div className="flow__actions">
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => selectForm(formNos[0])}>신청서 작성하기</button>
+        </div>
+      )}
+      {!readOnly && active && (!preparing || allReady) && <div className="flow__actions">
         <button type="button" className="btn btn--primary" disabled={continuing || saving || accountBusy} onClick={submitWorkspace}>
           {continuing && <Spinner />}{continuing ? '저장하는 중' : generic ? '서류 업로드로' : '지원 항목 선택하기'}
         </button>
       </div>}
 
-      {active && currentLayout && (
-        <Modal
-          title={`${formLabel(active.formNo)} ${active.mode === 'preview' ? '미리보기' : '작성'}`}
-          onClose={() => { if (saving || continuing) return; if (signatureTarget) setSignatureTarget(null); else void saveAndClose() }}
-          variant="viewer"
-          footer={active.mode === 'edit' && !readOnly ? (
-            <>
-              <span className="pdf-form__remaining">{missing(active.formNo).length === 0 ? '작성 완료' : `남은 항목 ${missing(active.formNo).length}개`}</span>
-              <button type="button" className="btn" disabled={saving || continuing} onClick={() => void startPreview(active.formNo)}>미리보기</button>
-              <button type="button" className="btn" disabled={saving || continuing} onClick={() => void saveAndClose()}>저장하고 닫기</button>
-            </>
-          ) : active.mode === 'preview' && !readOnly ? (
-            <button type="button" className="btn btn--primary" onClick={() => setActive({ ...active, mode: 'edit' })}>수정</button>
-          ) : null}
-        >
-          {!signatureTarget && <div className="pdf-forms__feedback">
-            {saveStatus}
-            {(localError || error) && <Notice tone="danger" role="alert">{localError || error}</Notice>}
-          </div>}
-          {viewerContent}
-        </Modal>
+      {active?.mode === 'edit' && !readOnly && signatureTarget && (
+        <FormSignatureDialog
+          key={signatureTarget}
+          value={signatureValue(signatureTarget)}
+          upload={!!uploadModes[signatureTarget]}
+          onModeChange={upload => setUploadModes(modes => ({ ...modes, [signatureTarget]: upload }))}
+          onChange={value => onForm1({ ...form1, [signatureTarget]: value })}
+          onClose={() => setSignatureTarget(null)}
+          returnFocus={() => signatureTrigger.current}
+        />
       )}
       {resetTarget && <ConfirmDialog title="이 서식을 다시 작성하시겠습니까?" description="선택한 서식의 작성 내용과 서명이 지워집니다. 본인인증 정보는 유지됩니다." confirmLabel="내용 지우고 다시 작성하기" tone="danger" onCancel={() => setResetTarget(null)} onConfirm={() => void resetForm(resetTarget)}><p>{formLabel(resetTarget)}</p></ConfirmDialog>}
     </section>

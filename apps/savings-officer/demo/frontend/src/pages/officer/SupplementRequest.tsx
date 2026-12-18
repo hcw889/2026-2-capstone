@@ -3,7 +3,7 @@ import { postSupplementRequest, type OfficerSupplement, type SupplementRecord, t
 import { deadlinePreview, MAX_SUPPLEMENT_REASON, supplementRequestError, supplementStatusText } from './supplement-model.ts'
 
 function resultText(result: NonNullable<SupplementRecord['previous']>) {
-  const label = result.status === 'PASS' ? '적합' : result.status === 'FAIL' ? '부적합' : '확인필요'
+  const label = result.status === 'PASS' ? '적합' : result.status === 'FAIL' ? '확인 필요 (기준 미충족)' : '확인 필요'
   return result.score === null ? label : label + ' (' + result.score + '점)'
 }
 

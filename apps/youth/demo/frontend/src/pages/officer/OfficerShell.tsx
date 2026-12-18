@@ -30,8 +30,8 @@ const NARROW = '(max-width: 1279px)'
 function readSidebarPreference(): boolean {
   try {
     if (window.matchMedia(NARROW).matches) return false
-    return window.localStorage.getItem(SIDEBAR_KEY) !== '0'
-  } catch { return true }
+    return window.localStorage.getItem(SIDEBAR_KEY) === '1'
+  } catch { return false }
 }
 
 interface Props {

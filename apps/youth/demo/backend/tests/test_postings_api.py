@@ -103,6 +103,14 @@ def officer_item(client, posting_id):
 # ---------------------------------------------------------------- built-in row
 
 
+def test_job_guidance_defaults_without_writing_to_the_posting(client):
+    row = builtin_row()
+    guidance = client.get(f"/api/postings/{row.id}").json()["guidance_text"]
+    for part in ("선착순", "면접비", "정장 대여비", "사진 촬영비", "자격증 응시료", "통장 사본"):
+        assert part in guidance
+    assert builtin_row().guidance_text == ""
+
+
 def test_builtin_row_exists_once_and_is_never_duplicated_or_overwritten(client):
     program = get_program(JOB_PACKAGE)
     row = builtin_row()

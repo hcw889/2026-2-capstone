@@ -1,0 +1,135 @@
+.dialog.form-signature { max-width: 500px; }
+.form-signature .dialog__head { padding-bottom: var(--sp-4); }
+.form-signature .dialog__body { padding-bottom: 0; }
+.form-signature .dialog__foot {
+  justify-content: space-between;
+  flex-direction: row;
+  border: 0;
+  padding-bottom: var(--sp-6);
+}
+.form-signature .dialog__foot > .btn { width: auto; }
+
+.form-signature__tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: var(--sp-4);
+}
+
+.form-signature__tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-md);
+  margin: 0;
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--fs-16);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+  cursor: pointer;
+  transition: background-color var(--ease), border-color var(--ease), color var(--ease);
+}
+
+.form-signature__tabs button:first-child { border-radius: var(--radius-8) 0 0 var(--radius-8); }
+.form-signature__tabs button:last-child { margin-left: -1px; border-radius: 0 var(--radius-8) var(--radius-8) 0; }
+.form-signature__tabs button:hover:not(:disabled):not(.is-active) { background: var(--gray-5); }
+
+.form-signature__tabs button.is-active {
+  z-index: 1;
+  border-color: var(--brand-60);
+  background: var(--brand-5);
+  box-shadow: inset 0 0 0 1px var(--brand-60);
+  color: var(--brand-60);
+  font-weight: var(--fw-bold);
+}
+
+.form-signature__tabs button:focus-visible { z-index: 2; }
+.form-signature__tabs button:disabled { cursor: not-allowed; }
+.form-signature__tabs button:disabled:not(.is-active) { color: var(--color-text-muted); }
+
+.form-signature__body {
+  display: grid;
+  place-items: center;
+  min-height: 210px;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-8);
+  background: var(--color-surface);
+}
+
+/* 서명 칸 자체의 테두리·기준선·아래 버튼은 쓰지 않고 이 창의 틀과 버튼을 쓴다. */
+.form-signature__body .signature-box { display: block; }
+
+.form-signature__body .signature-frame {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-surface);
+}
+
+.form-signature__body .signature-frame::after { content: none; }
+
+.form-signature__body .signature-pad {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.form-signature__body .signature-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  font-size: var(--fs-16);
+  pointer-events: none;
+}
+
+.form-signature__body .signature-actions { display: none; }
+
+.form-signature__upload {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--sp-4);
+  width: 100%;
+  min-height: 210px;
+  padding: var(--sp-4);
+  color: var(--color-text-subtle);
+  font-size: var(--fs-15);
+  text-align: center;
+}
+
+.form-signature__upload img {
+  max-width: 100%;
+  max-height: 136px;
+  object-fit: contain;
+}
+
+/* 파일 입력은 화면에서 숨기고 버튼 모양의 이름표로 고른다. 포커스 고리는 이름표에 그린다. */
+.form-signature__upload input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.form-signature__upload:has(input:focus-visible) label {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.form-signature__error,
+.form-signature__status { margin: var(--sp-3) 0 0; }
+.form-signature__body { grid-template-columns: minmax(0, 1fr); }
+.form-signature__body .signature-box { max-width: 100%; }
+@media (max-width: 600px) {
+  .form-signature__tabs button { font-size: var(--fs-15); }
+}

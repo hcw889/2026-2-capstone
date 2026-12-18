@@ -99,6 +99,15 @@ test('a single disqualifying reason is marked as a fail and listed first', async
   assert.equal(pointSeverity({ ...failed, slot_key: 'nhis_payment' }, docs), 'review')
   assert.deepEqual(rankedPoints([review, failed, unmet], docs).map((row) => [row.point.codes[0], row.severity]),
     [['ISSUED_BEFORE_NOTICE', 'fail'], ['ELIGIBILITY_WORK', 'fail'], ['LOW_CONFIDENCE', 'review']])
-  assert.deepEqual(verdictBand('FAIL'), { tone: 'fail', label: '부적합' })
+  assert.deepEqual(verdictBand('FAIL'), { tone: 'review', label: '확인 필요' })
+  assert.deepEqual(verdictBand('NEEDS_REVIEW'), verdictBand('FAIL'))
+  assert.deepEqual(verdictBand('PASS'), { tone: 'pass', label: '적합' })
   assert.deepEqual(verdictBand(null), { tone: 'none', label: '미심사' })
+})
+
+test('기존 자동 요약의 판정 표시만 바꾸고 기준과 수치는 유지한다', async () => {
+  const { summaryText } = await import('../src/pages/officer/summary-model.ts')
+  assert.equal(summaryText('탈락 사유 2건'), '기준 미충족 근거 2건')
+  assert.equal(summaryText('부적합 · 140% 상한 초과'), '확인 필요 · 140% 상한 초과')
+  assert.equal(summaryText('소득 판정 보류'), '소득 판정 보류')
 })

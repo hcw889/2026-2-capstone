@@ -131,7 +131,8 @@ function loadList() {
     const source = readFileSync(new URL(relative, import.meta.url), 'utf8')
     const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText
     const module = { exports: {} as Record<string, unknown> }
-    const local = (name: string) => name === './list-model.ts' ? load('../src/pages/officer/list-model.ts') : require(name)
+    const local = (name: string) => name === './list-model.ts' || name === './automatic-status.ts'
+      ? load(`../src/pages/officer/${name.slice(2)}`) : require(name)
     new Function('require', 'module', 'exports', compiled)(local, module, module.exports)
     return module.exports
   }
@@ -172,4 +173,15 @@ test('tiebreak key renders in priority order without exposing birth dates', asyn
   assert.deepEqual(tiebreakParts({ ...sheet, items: [], tiebreak: [-50, 999, 0, 0, 0] }),
     ['소득 미확인', '도 거주 미확인', '근로 미확인', '연령 미확인'])
   assert.equal(tiebreakParts({ ...sheet, tiebreak: [] }), null)
+})
+
+test('automatic FAIL is pending officer review while a real rejection remains rejected', () => {
+  const List = loadList()
+  const rows = [row(1, 'FAIL'), { ...row(2, 'FAIL', 'reject'), decision_label: '반려' }]
+  const render = (initialQueue: string) => renderToStaticMarkup(createElement(List, { rows, initialQueue, onOpen: () => {} }))
+  const review = render('needs_review')
+  assert.match(review, /alist__chip--needs_review">확인 필요/)
+  assert.doesNotMatch(review, /부적합|FAKE-2/)
+  assert.match(render('rejected'), /alist__chip--reject">반려/)
+  assert.equal(rows[0].ai_status, 'FAIL')
 })

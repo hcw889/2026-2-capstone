@@ -39,12 +39,23 @@ export default function ProgramOfficerWorkspace({ posting, onBack }: { posting: 
   }
   const chipTabs = <div className="om-chips om-workspace__tabs" role="tablist" aria-label="사업 작업 공간">{TABS.map(([key, label]) => <button ref={(element) => { tabs.current[key] = element }} type="button" role="tab" id={`${id}-${key}`} aria-selected={tab === key} aria-controls={`${id}-panel`} tabIndex={tab === key ? 0 : -1} className="om-chip" key={key} onClick={() => select(key)} onKeyDown={tabKey}>{label}</button>)}</div>
   const infoCard = <section className="om-card om-workspace__info"><h2>사업 정보</h2>{infoError && <p className="om-notice" role="alert">{infoError} <button type="button" className="om-text" onClick={refreshInfo}>다시 시도</button></p>}<dl><dt>신청 기간</dt><dd>{info.apply_start} ~ {info.apply_end}</dd><dt>상태</dt><dd>{posting.builtin ? info.phase_label : officerLabel(info.status)}</dd><dt>신청 수</dt><dd>{info.application_count}건</dd><dt>확인 필요</dt><dd>{info.needs_check_count}건</dd></dl></section>
-  // The built-in workspace keeps the original list/review screens below a shared modern header.
+  const heading = <div className="om om-workspace program-officer-workspace__top">
+    <OfficerDrawer postingId={posting.id} current={tab} onList={onBack} onTab={select} />
+    <header className="officer__program">
+      <h1>{info.title}</h1>
+      <span className={posting.builtin ? 'om-chip om-chip--success' : 'om-chip'}>
+        {posting.builtin ? info.phase_label : officerLabel(info.status)}
+      </span>
+    </header>
+    {tab !== 'applications' && chipTabs}
+  </div>
+  const panelProps = tab === 'applications'
+    ? { 'aria-label': '신청 관리' }
+    : { id: `${id}-panel`, role: 'tabpanel', 'aria-labelledby': `${id}-${tab}` }
+
   if (posting.builtin) return <div className="program-officer-workspace">
-    <div className="om om-workspace program-officer-workspace__top">
-      <OfficerDrawer postingId={posting.id} current={tab} onList={onBack} onTab={select} /><header className="om-head om-head--grid"><h1>{info.title}</h1><span className="om-chip om-chip--success">{info.phase_label}</span>{chipTabs}</header>
-    </div>
-    <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}`}>
+    {heading}
+    <div {...panelProps}>
       {tab === 'applications' && <OfficerConsole basePath={base} />}
       {tab === 'settings' && <div className="om om-workspace"><section className="om-card om-workspace__info"><h2>기본 사업 설정 · 읽기 전용</h2><dl><dt>사업명</dt><dd>{posting.title}</dd><dt>신청 기간</dt><dd>{posting.apply_start} ~ {posting.apply_end}</dd><dt>안내</dt><dd>{posting.guidance_text || '기존 사업의 확정된 기준으로 운영합니다.'}</dd></dl></section></div>}
       {tab === 'info' && <div className="om om-workspace">{infoCard}</div>}
@@ -57,10 +68,10 @@ export default function ProgramOfficerWorkspace({ posting, onBack }: { posting: 
     onSaved={() => select('applications', true)} />
   if (application) return <GenericReviewDetail postingId={posting.id} applicationId={application} onBack={() => select('applications')} onReject={() => review(application, true)} />
   if (tab === 'settings') return <ProgramPreviewEditor postingId={posting.id} onBack={onBack} onPostingChanged={setInfo} focusHeadingOnLoad />
-  return <main className="om om-page om-workspace">
-    <OfficerDrawer postingId={posting.id} current={tab} onList={onBack} onTab={select} /><header className="om-head om-head--grid"><h1>{info.title}</h1><span className="om-chip">{officerLabel(info.status)}</span>{chipTabs}</header>
-    <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}`}>
-      {tab === 'applications' ? <GenericApplicationList postingId={posting.id} onOpen={(applicationId) => review(applicationId, false)} /> : infoCard}
+  return <main className="program-officer-workspace">
+    {heading}
+    <div {...panelProps}>
+      {tab === 'applications' ? <GenericApplicationList postingId={posting.id} onOpen={(applicationId) => review(applicationId, false)} /> : <div className="om om-workspace">{infoCard}</div>}
     </div>
   </main>
 }
