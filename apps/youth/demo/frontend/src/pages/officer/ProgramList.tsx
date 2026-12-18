@@ -50,8 +50,8 @@ export default function ProgramList({ onNew, onOpen }: Props) {
         <span>{failed ? '사업 목록을 불러오지 못했습니다.' : items === null ? '사업 목록을 불러오고 있습니다.' : '등록된 사업이 없습니다.'}</span>
         <button type="button" className="btn" onClick={retry}>다시 시도</button>
       </div> : <ul className="plist__grid">{items.map((item) => <li key={item.id} className="om-program-card">
-        <div className="om-row om-program-top"><span className={`om-chip${displayStatus(item) === 'draft' ? ' om-chip--warning' : displayStatus(item) === 'published' ? ' om-chip--success' : ''}`}>{officerLabel(displayStatus(item))}</span>
-          {item.builtin && <span className="om-subtle">기본 사업 · 읽기 전용</span>}
+        <div className="om-row om-program-top"><span className={`om-chip${displayStatus(item) === 'draft' ? ' om-chip--warning' : displayStatus(item) === 'published' ? ' om-chip--success' : ''}`}>{item.builtin ? item.phase_label : officerLabel(displayStatus(item))}</span>
+          {item.builtin && <button type="button" className="om-text" onClick={() => openTab(item, 'settings')}>사업 설정</button>}
           {!item.builtin && <OfficerMenu label={`${item.title} 더보기`} actions={[
             { label: '수정하기', onSelect: () => openTab(item, 'settings') },
             { label: '사업 정보', onSelect: () => openTab(item, 'info') },

@@ -17,6 +17,7 @@ import FormSignatureDialog from './FormSignatureDialog.tsx'
 import AccountInputs from './AccountInputs.tsx'
 import type { ConsentValue } from './consent-model.ts'
 import { isValidEmail, normalizeEmail } from './email.ts'
+import { addSecondRound, canAddSecondRound, formatJobInput, jobInputType, validJobInput } from './job-input.ts'
 import { formatPhone, isValidPhone, phoneCursorPosition } from './phone.ts'
 import { EMPTY_FORM1, type Form1Value } from './form1-model.ts'
 import { JOB_PACKAGE_SELF_CHECK_ITEMS, type SelfCheckAnswers } from './form2-model.ts'
@@ -173,8 +174,9 @@ function FormsEditor({
   const signatureTrigger = useRef<HTMLButtonElement>(null)
   const [previewKey, setPreviewKey] = useState(0)
   const [downloadVersion, setDownloadVersion] = useState(0)
-  const [selectedItems, setSelectedItems] = useState<string[]>([])
-  const [subsidySelections, setSubsidySelections] = useState<SubsidySelection[]>([])
+  const [subsidy, setSubsidy] = useState<SubsidyState | null>(null)
+  const subsidySelections = subsidy?.selections ?? []
+  const selectedItems = subsidySelections.map(item => item.item_type)
   const scrollRef = useRef<HTMLDivElement>(null)
   const sessionEpoch = useRef(0)
   const pendingOperation = useRef<number | null>(null)
@@ -201,9 +203,8 @@ function FormsEditor({
     if (!generic) {
       fetchSubsidyItems(applicationId).then((state) => {
         if (!alive) return
-        setSelectedItems(state.selections.map((item) => item.item_type))
-        setSubsidySelections(state.selections)
-      }).catch(() => undefined)
+        setSubsidy(state)
+      }).catch(() => { if (alive) setLocalError('신청 횟수를 불러오지 못했습니다. 새로고침해 주세요.') })
     }
     return () => { alive = false; sessionEpoch.current += 1 }
   }, [applicationId, generic, readOnly])
@@ -303,6 +304,14 @@ function FormsEditor({
 
   const requiredItems = (formNo: string): string[] => {
     const keys = generic ? Object.entries(layouts[formNo]?.fields || {}).filter(([, field]) => field.required).map(([key]) => key) : requiredKeys(formNo)
+    if (!generic && formNo === 'job_application') {
+      for (const item of subsidySelections) {
+        if (item.item_type === 'photo') keys.push('job.photo.paymentDate', 'job.photo.cost')
+        if (item.item_type === 'certificate') {
+          for (let index = 1; index <= item.count; index++) keys.push(`job.certificate.${index}.date`)
+        }
+      }
+    }
     for (const rule of layouts[formNo]?.requirements || []) {
       if (rule.kind === 'all_or_none') {
         if (rule.fields.some((field) => truthy(readForm(form1, field)))) keys.push(...rule.fields)
@@ -319,6 +328,8 @@ function FormsEditor({
       if (field?.type === 'check') return choiceSatisfied(form1 as unknown as Record<string, unknown>, allFields(), key)
       return truthy(readForm(form1, key))
     }
+    const format = jobInputType(key)
+    if (format) return validJobInput(format, String(readForm(form1, key) ?? ''))
     if (key.startsWith('self_check.')) return !!answers[Number(key.split('.')[1])]
     if (key === 'consent.privacy') return !!consent.privacy
     if (key === 'consent.thirdParty') return !!consent.thirdParty
@@ -370,6 +381,20 @@ function FormsEditor({
     onForm1({ ...(form1 as unknown as Record<string, unknown>), [key]: value } as unknown as Form1Value)
   }
 
+  const changeSubsidy = (update: (state: SubsidyState) => SubsidySelection[], focusId?: string) => {
+    void runSavedAction(async isCurrent => {
+      const state = await fetchSubsidyItems(applicationId)
+      if (!isCurrent()) return
+      const saved = await saveSubsidyItems(applicationId, update(state))
+      if (!isCurrent()) return
+      setSubsidy(saved)
+      onChangedSubsidy?.(saved)
+      if (focusId) requestAnimationFrame(() => {
+        if (isCurrent()) document.getElementById(focusId)?.focus()
+      })
+    }, false)
+  }
+
   const toggleChoice = (key: string, checked: boolean) => {
     if (generic) {
       onForm1(toggledChoices(form1 as unknown as Record<string, unknown>, allFields(), key, checked) as unknown as Form1Value)
@@ -387,15 +412,11 @@ function FormsEditor({
     if (group === 'consent.thirdParty') { onConsent({ ...consent, thirdParty: checked ? option : '' }); return }
     if (group.startsWith('subsidy.')) {
       const itemType = group.split('.')[1]
-      void (async () => {
-        const state = await fetchSubsidyItems(applicationId)
-        const selections = state.selections.filter((item) => item.item_type !== itemType)
-        if (checked) selections.push({ item_type: itemType, count: 1, receipts: [null], linked_interview_indices: [1] })
-        const saved = await saveSubsidyItems(applicationId, selections)
-        setSelectedItems(saved.selections.map((item) => item.item_type))
-        setSubsidySelections(saved.selections)
-        onChangedSubsidy?.(saved)
-      })().catch((e: unknown) => setLocalError(friendlyError(e, '서식을 저장하지 못했습니다. 다시 시도해 주세요.')))
+      changeSubsidy(state => {
+        if (!checked) return state.selections.filter(item => item.item_type !== itemType)
+        if (state.selections.some(item => item.item_type === itemType)) return state.selections
+        return [...state.selections, { item_type: itemType, count: 1, receipts: [null], linked_interview_indices: [1] }]
+      })
       return
     }
     const value = readForm(form1, group)
@@ -624,6 +645,9 @@ function FormsEditor({
     const round = key.match(/^job\.(interview|suit|certificate)\.(\d+)\./)
     const roundEnabled = !round || (subsidySelections.find((item) => item.item_type === round[1])?.count ?? 0) >= Number(round[2])
     const photoEnabled = !key.startsWith('job.photo.') || selectedItems.includes('photo')
+    const format = !generic && roundEnabled && photoEnabled ? jobInputType(key) : undefined
+    const hint = format === 'date' ? 'YYYY.MM.DD' : format === 'won' ? '예) 15,000원' : undefined
+    const invalidFormat = format && !validJobInput(format, value)
     const suitField = key.match(/^job\.suit\.(\d+)\.(company|location|date)$/)
     const suitLink = suitField
       ? subsidySelections.find((item) => item.item_type === 'suit')?.linked_interview_indices[Number(suitField[1]) - 1]
@@ -645,6 +669,14 @@ function FormsEditor({
       return <span key={key} className={`pdf-form__auto-date pdf-form__auto-date--${reference?.font_family || 'sans'}`} aria-hidden="true" data-auto-date="true" style={{ left: x0 * scale, top: baseline - autoSize * 0.79, width: boxStyle.width, height: autoSize, fontSize: autoSize, lineHeight: `${autoSize}px`, textAlign: field.align || 'center' }}>{text}</span>
     }
     const baseFont = Math.min(12, Math.max(8, Number(field.size || 9) * scale))
+    if (!generic && !readOnly && round?.[2] === '2' && /\.(exam|company)$/.test(key)
+        && subsidy && canAddSecondRound(subsidy, round[1])) {
+      const itemType = round[1]
+      const item = subsidy.catalog.find(row => row.item_type === itemType)
+      return <button type="button" key={key} className="pdf-form__text pdf-form__add-round"
+        style={{ ...boxStyle, fontSize: baseFont }} aria-label={`${item?.label} 2차 추가`}
+        onClick={() => changeSubsidy(state => addSecondRound(state, itemType), publicId)}>+ 2차 추가</button>
+    }
     const fitFont = value.length > 0 ? Math.max(7, Math.min(baseFont, boxStyle.width / (value.length * 0.62))) : baseFont
     return (
       <Fragment key={key}>
@@ -655,16 +687,26 @@ function FormsEditor({
         className={`pdf-form__text pdf-form__text--${field.font_family || 'sans'} ${isMissing && required ? 'is-missing' : ''}`}
         style={{ ...boxStyle, fontSize: fitFont, textAlign: field.align || 'left' }}
         aria-label={label}
-        aria-invalid={invalidEmail || (attempted && isMissing) || undefined}
-        aria-describedby={invalidEmail || (attempted && isMissing) ? 'pdf-field-guidance' : undefined}
+        placeholder={readOnly ? undefined : hint}
+        aria-invalid={(attempted && invalidFormat) || invalidEmail || (attempted && isMissing) || undefined}
+        aria-describedby={(attempted && invalidFormat) || invalidEmail || (attempted && isMissing) ? 'pdf-field-guidance' : undefined}
         value={applyFieldFormat(dateValue, field.format)}
         readOnly={readOnly || locked || !roundEnabled || !photoEnabled || suitFieldsLinked || key.startsWith('written') || key.includes('.year') || key.includes('.month') || key.includes('.day') || key.startsWith('job.application')}
-        inputMode={key === 'ecContact' ? 'numeric' : undefined}
+        inputMode={format || key === 'ecContact' ? 'numeric' : undefined}
         maxLength={key === 'ecContact' ? 13 : undefined}
         onChange={(event) => {
           const input = event.currentTarget
           const next = event.currentTarget.value
-          if (key === 'ecContact' || key === 'mobile') {
+          if (format) {
+            const formatted = formatJobInput(format, next)
+            const caret = input.selectionStart ?? next.length
+            const digits = next.slice(0, caret).replace(/\D/g, '').length
+            const pos = caret === next.length && formatted.endsWith('원') ? formatted.length - 1
+              : caret === next.length ? formatted.length : phoneCursorPosition(formatted, digits)
+            input.value = formatted
+            input.setSelectionRange(pos, pos)
+            setText(key, formatted)
+          } else if (key === 'ecContact' || key === 'mobile') {
             const digitCount = next.slice(0, event.currentTarget.selectionStart ?? next.length).replace(/\D/g, '').length
             const formatted = formatPhone(next)
             setText(key, formatted)
@@ -675,6 +717,9 @@ function FormsEditor({
         }}
         onBlur={key === 'email' ? () => setText(key, normalizeEmail(value)) : undefined}
         />
+        {attempted && invalidFormat && <span className="pdf-form__email-hint" role="alert" style={{ left: x0 * scale, top: y1 * scale + 2 }}>
+          {format === 'date' ? '날짜를 확인해 주세요. 예) 2026.03.03' : '원 단위 숫자를 입력해 주세요.'}
+        </span>}
         {invalidEmail && <span className="pdf-form__email-hint" role="alert" style={{ left: x0 * scale, top: y1 * scale + 2, width: Math.max(150, 190 * scale) }}>이메일 형식으로 입력해 주세요.</span>}
       </Fragment>
     )

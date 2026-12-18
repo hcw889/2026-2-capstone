@@ -24,3 +24,22 @@
 
 .pinfo__heading { max-width: calc(var(--content-max) + var(--gutter) * 2); margin: auto; padding: var(--sp-6) var(--gutter); border: 0; }
 .pinfo__heading .pinfo__back { display: flex; width: fit-content; }
+
+/* 취업지원패키지의 긴 안내문을 펼쳐도 신청 버튼의 위치는 유지한다. */
+.pinfo__layout--job { align-items: start; gap: var(--sp-4); }
+.pinfo__layout--job .pinfo__aside { order: 0; }
+.pinfo__layout--job .pinfo__apply-card { justify-items: stretch; }
+.pinfo__layout--job .pinfo__apply-note { margin: var(--sp-3) 0 0; }
+.pinfo__layout--job .pinfo__guidance { overflow-wrap: anywhere; }
+.pinfo__layout--job .pinfo__toggle { margin-top: var(--sp-3); padding-inline: 0; }
+.pinfo__toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+@media (min-width: 901px) {
+  .pinfo__layout--job { grid-template-columns: minmax(0, 1fr) 30%; }
+  .pinfo__layout--job .pinfo__aside { order: 1; }
+}
+@media (max-width: 900px) {
+  .pinfo__layout--job .pinfo__apply-card { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-3); align-items: center; }
+  .pinfo__layout--job .pinfo__apply-card .pinfo__card-title { margin: 0; }
+  .pinfo__layout--job .pinfo__apply-card .btn { grid-area: 1 / 2 / 3; }
+  .pinfo__layout--job .pinfo__apply-note { margin-top: var(--sp-1); }
+}

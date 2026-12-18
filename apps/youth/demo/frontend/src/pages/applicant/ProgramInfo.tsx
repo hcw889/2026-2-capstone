@@ -16,7 +16,20 @@ import { formatDate } from '../../lib/format.ts'
 import useDocumentTitle from '../../hooks/useDocumentTitle.ts'
 import Icon from '../../components/Icon.tsx'
 import ProgramGuidance from '../../components/ProgramGuidance.tsx'
+import { guidancePreview } from './guidance-preview.ts'
 import './program-info.css'
+
+function JobGuidance({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const { summary, expandable } = guidancePreview(text)
+  return <>
+    <div id="job-guidance"><ProgramGuidance text={expanded ? text : summary} /></div>
+    {expandable && <button type="button" className="btn btn--quiet btn--small pinfo__toggle"
+      aria-expanded={expanded} aria-controls="job-guidance" onClick={() => setExpanded(!expanded)}>
+      {expanded ? '안내문 접기' : '안내문 전체 보기'}<Icon name="chevronDown" size={18} />
+    </button>}
+  </>
+}
 
 interface Props {
   postingId: number
@@ -150,7 +163,7 @@ export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
         </p>
       </header></div>
       <div className="pinfo">
-      <div className="pinfo__layout">
+      <div className={posting.builtin ? 'pinfo__layout pinfo__layout--job' : 'pinfo__layout'}>
         <aside className="pinfo__aside" aria-label="온라인 신청">
           <div className="pinfo__card pinfo__apply-card">
             <h2 className="pinfo__card-title">온라인 신청</h2>
@@ -171,7 +184,7 @@ export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
           <section className="pinfo__card" aria-labelledby="pinfo-guidance-title">
             <h2 className="pinfo__card-title" id="pinfo-guidance-title">안내</h2>
             {paragraphs.length > 0 ? (
-              <ProgramGuidance text={posting.guidance_text} />
+              posting.builtin ? <JobGuidance key={posting.id} text={posting.guidance_text} /> : <ProgramGuidance text={posting.guidance_text} />
             ) : (
               <p className="pinfo__quiet">
                 {noticeUrl ? '등록된 안내문이 없습니다. 자세한 내용은 아래 공고문을 확인해 주세요.' : '등록된 안내문이 없습니다.'}
