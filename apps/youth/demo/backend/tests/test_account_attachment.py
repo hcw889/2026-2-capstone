@@ -61,6 +61,25 @@ def targets(client, aid):
     return {item["target"]: item for item in response.json()["blockers"]}
 
 
+def test_job_upload_asks_for_issue_date_only_on_abstract(client):
+    path = f"/api/applications/{identify(client)}"
+    selections = [{"item_type": kind, "count": 1} for kind in ("interview", "suit", "photo", "certificate")]
+    assert client.post(path + "/subsidy-items", json={"items": selections}).status_code == 200
+    rows = {row["slot_key"]: row for row in client.get(path + "/required-documents").json()["items"] if row["upload"]}
+    assert {key for key, row in rows.items() if row["check_declared_date"]} == {"resident_abstract"}
+    assert "발급일" in rows.pop("resident_abstract")["issue_rule_label"]
+    assert set(rows) == {"interview_1_confirmation", "suit_1_receipt", "photo_1_photo",
+                         "photo_1_receipt", "certificate_1_exam", "certificate_1_receipt"}
+    assert all(not row["issue_rule_label"] and not any("발급일" in n for n in row["notes"]) for row in rows.values())
+    assert "응시일" in rows["certificate_1_exam"]["required_fields"]
+    assert "면접일" in rows["interview_1_confirmation"]["required_fields"]
+    response = client.post(path + "/documents", data={"slot_key": "certificate_1_receipt"},
+                           files={"file": ("FAKE-receipt.pdf", fake_pdf(), "application/pdf")})
+    assert response.status_code == 200
+    with models.get_session() as session:
+        assert session.get(models.Document, response.json()["document_id"]).declared_issue_date is None
+
+
 def test_missing_account_fields_disappear_after_holder_and_real_attachment(client):
     aid = identify(client)
     assert {"accountHolder", "bankbookFileName"} <= targets(client, aid).keys()
@@ -117,7 +136,7 @@ def test_encrypted_bankbook_rejected(client):
 
 def test_job_package_identity_forms_upload_submit_api_journey(client):
     aid = identify(client)
-    form = {"address": "전북특별자치도 전주시 완산구 합성동 0", "gender": "여", "mobile": "010-1111-2222",
+    form = {"address": "전북특별자치도 전주시 완산구 합성동 0", "mobile": "010-1111-2222",
             "email": "fake@example.test", "bankName": "가상은행", "accountNo": "000-FAKE-000", "accountHolder": "김청년"}
     assert client.patch(f"/api/applications/{aid}", json={"form1": form}).status_code == 200
     assert client.post(f"/api/applications/{aid}/self-check", json={"answers": {"1": "예", "2": "예"}}).json()["eligible"]
@@ -132,6 +151,7 @@ def test_job_package_identity_forms_upload_submit_api_journey(client):
                                files={"file": (name, (samples / name).read_bytes(), "application/pdf")})
         assert response.status_code == 200, response.text
     final = client.get(f"/api/applications/{aid}/final-check").json()
+    assert all(item["label"] != "성별" and item["value"] for item in final["form_summary"])
     assert final["can_submit"], final["blockers"]
     response = client.post(f"/api/applications/{aid}/submit")
     assert response.status_code == 200, response.text

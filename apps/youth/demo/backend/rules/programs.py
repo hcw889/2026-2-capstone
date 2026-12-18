@@ -430,7 +430,6 @@ PROGRAMS: dict[str, ProgramConfig] = {
         summary_fields=(
             ("name", "신청자 이름"),
             ("birth", "생년월일"),
-            ("gender", "성별"),
             ("address", "주소"),
             ("mobile", "연락처"),
             ("account", "입금 받을 계좌"),

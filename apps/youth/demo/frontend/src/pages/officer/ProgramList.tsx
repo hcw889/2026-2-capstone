@@ -51,12 +51,14 @@ export default function ProgramList({ onNew, onOpen }: Props) {
         <button type="button" className="btn" onClick={retry}>다시 시도</button>
       </div> : <ul className="plist__grid">{items.map((item) => <li key={item.id} className="om-program-card">
         <div className="om-row om-program-top"><span className={`om-chip${displayStatus(item) === 'draft' ? ' om-chip--warning' : displayStatus(item) === 'published' ? ' om-chip--success' : ''}`}>{item.builtin ? item.phase_label : officerLabel(displayStatus(item))}</span>
-          {item.builtin && <button type="button" className="om-text" onClick={() => openTab(item, 'settings')}>사업 설정</button>}
-          {!item.builtin && <OfficerMenu label={`${item.title} 더보기`} actions={[
+          <OfficerMenu label={`${item.title} 더보기`} actions={[
             { label: '수정하기', onSelect: () => openTab(item, 'settings') },
             { label: '사업 정보', onSelect: () => openTab(item, 'info') },
-            { label: item.application_count > 0 ? '사업 삭제 (신청서가 있어 불가)' : '사업 삭제', danger: true, disabled: busy || item.application_count > 0, onSelect: () => setRemoving(item) },
-          ]} />}
+            ...(item.builtin ? [] : [{
+              label: item.application_count > 0 ? '사업 삭제 (신청서가 있어 불가)' : '사업 삭제',
+              danger: true, disabled: busy || item.application_count > 0, onSelect: () => setRemoving(item),
+            }]),
+          ]} />
         </div>
         <a className="plist__card" href={routeHref(`/officer/programs/${item.id}`)} onClick={(event) => {
           if (!isPlainClick(event)) return

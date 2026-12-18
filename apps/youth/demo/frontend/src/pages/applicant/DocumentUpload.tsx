@@ -343,7 +343,7 @@ function SlotCard({
         </div>
       </div>
 
-      <p className="dslot__criteria">{item.issue_rule_label}{item.notes.filter((note) => note.startsWith('조회기간에 ') || note.startsWith('최근 ')).map((note) => ` · ${note}`).join('')}</p>
+      {item.issue_rule_label && <p className="dslot__criteria">{item.issue_rule_label}{item.notes.filter((note) => note.startsWith('조회기간에 ') || note.startsWith('최근 ')).map((note) => ` · ${note}`).join('')}</p>}
       {item.required_fields.length > 0 && <p className="dslot__criteria">{item.required_fields.join('·')} 표기 필수</p>}
       <MoreInfo summary="서류 안내 보기" className="dslot__more"><SlotInfo item={item} /></MoreInfo>
 
@@ -560,7 +560,7 @@ export default function DocumentUpload({applicationId, onProgress, onPendingChan
       if (!checked.ok) { setProblems((current) => ({ ...current, [item.slot_key]: checked.message })); return }
       urls.current.add(checked.previewUrl)
       dispatch({ type: 'enqueue', now: Date.now(), item: {
-        id: crypto.randomUUID(), slotKey: item.slot_key, file, declared: ymdToISO(declared[item.slot_key] ?? EMPTY_YMD),
+        id: crypto.randomUUID(), slotKey: item.slot_key, file, declared: item.check_declared_date ? ymdToISO(declared[item.slot_key] ?? EMPTY_YMD) : '',
         previewUrl: checked.previewUrl, kind: checked.kind, pages: checked.pages, hint: checked.hint,
         estimateSec: estimateSeconds(checked.kind, checked.pages, observation.current),
       } })

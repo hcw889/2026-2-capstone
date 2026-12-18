@@ -33,6 +33,7 @@ function JobGuidance({ text }: { text: string }) {
 
 interface Props {
   postingId: number
+  onLoaded: (posting: PublicPostingDetail) => void
   onBack: () => void
   onApply: (path: string) => void
 }
@@ -62,7 +63,7 @@ function useBoxWidth(): [(element: HTMLDivElement | null) => void, number] {
   return [setBox, width]
 }
 
-export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
+export default function ProgramInfo({ postingId, onLoaded, onBack, onApply }: Props) {
   const [posting, setPosting] = useState<PublicPostingDetail | null>(null)
   const [problem, setProblem] = useState<'' | 'missing' | 'failed'>('')
   const [attempt, setAttempt] = useState(0)
@@ -76,30 +77,18 @@ export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
   useEffect(() => {
     let active = true
     fetchPosting(postingId)
-      .then((body) => { if (active) setPosting(body) })
+      .then((body) => {
+        if (!active) return
+        setPosting(body)
+        onLoaded(body)
+      })
       .catch((error: unknown) => { if (active) setProblem(isNotFound(error) ? 'missing' : 'failed') })
     return () => { active = false }
-  }, [postingId, attempt])
-
-  const back = (
-    <a
-      className="pinfo__back"
-      href={routeHref('/')}
-      onClick={(event) => {
-        if (!isPlainClick(event)) return
-        event.preventDefault()
-        onBack()
-      }}
-    >
-      <Icon name="chevronLeft" size={18} />
-      사업 찾기로 돌아가기
-    </a>
-  )
+  }, [postingId, attempt, onLoaded])
 
   if (problem) {
     return (
       <div className="pinfo">
-        {back}
         <div className="pinfo__notice" role="alert">
           {problem === 'missing' ? (
             <>
@@ -128,7 +117,6 @@ export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
   if (posting === null) {
     return (
       <div className="pinfo">
-        {back}
         {showSkeleton && (
           <Skeleton label="사업 안내를 불러오는 중">
             <div className="pinfo__head">
@@ -154,7 +142,16 @@ export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
   return (
     <>
       <div className="headband"><header className="pinfo__head pinfo__heading">
-        {back}
+        {!posting.builtin && (
+          <a className="pinfo__back" href={routeHref('/')} onClick={(event) => {
+            if (!isPlainClick(event)) return
+            event.preventDefault()
+            onBack()
+          }}>
+            <Icon name="chevronLeft" size={18} />
+            사업 찾기로 돌아가기
+          </a>
+        )}
         <span className={`pinfo__status pinfo__status--${posting.phase}`}><Icon name="calendar" size={16} />{posting.phase_label}</span>
         <h1 tabIndex={-1} className="pinfo__title">{posting.title}</h1>
         <p className="pinfo__period">
@@ -164,22 +161,6 @@ export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
       </header></div>
       <div className="pinfo">
       <div className={posting.builtin ? 'pinfo__layout pinfo__layout--job' : 'pinfo__layout'}>
-        <aside className="pinfo__aside" aria-label="온라인 신청">
-          <div className="pinfo__card pinfo__apply-card">
-            <h2 className="pinfo__card-title">온라인 신청</h2>
-            <button
-              type="button"
-              className="btn btn--primary btn--lg"
-              disabled={!posting.can_apply}
-              aria-describedby="pinfo-apply-note"
-              onClick={() => onApply(posting.apply_path ?? '/apply/identity')}
-            >
-              신청하기
-            </button>
-            <p className="pinfo__apply-note" id="pinfo-apply-note">{applyNote(posting)}</p>
-          </div>
-        </aside>
-
         <div className="pinfo__main">
           <section className="pinfo__card" aria-labelledby="pinfo-guidance-title">
             <h2 className="pinfo__card-title" id="pinfo-guidance-title">안내</h2>
@@ -208,6 +189,22 @@ export default function ProgramInfo({ postingId, onBack, onApply }: Props) {
             </section>
           )}
         </div>
+
+        <aside className="pinfo__aside" aria-label="온라인 신청">
+          <div className="pinfo__card pinfo__apply-card">
+            <h2 className="pinfo__card-title">온라인 신청</h2>
+            <button
+              type="button"
+              className="btn btn--primary btn--lg"
+              disabled={!posting.can_apply}
+              aria-describedby="pinfo-apply-note"
+              onClick={() => onApply(posting.apply_path ?? '/apply/identity')}
+            >
+              신청하기
+            </button>
+            <p className="pinfo__apply-note" id="pinfo-apply-note">{applyNote(posting)}</p>
+          </div>
+        </aside>
       </div>
 
       {enlarged && noticeUrl && (
