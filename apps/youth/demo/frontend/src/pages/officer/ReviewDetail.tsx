@@ -16,6 +16,7 @@ import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import DocumentViewer from './DocumentViewer.tsx'
 import { documentName, fieldDocumentTarget, jobDocumentGroups } from './job-documents.ts'
 import './job-documents.css'
+import { DecisionHistory, ReopenReview } from './ReopenReview.tsx'
 import { SupplementRequestForm } from './SupplementRequest.tsx'
 import { useReviewDraft } from './useReviewDraft.ts'
 import ReviewSaveStatus from './ReviewSaveStatus.tsx'
@@ -28,6 +29,7 @@ interface Props {
   onReject: () => void
   /** 판단이 기록되면 목록을 다시 읽어야 한다. */
   onDecided: () => void
+  onReopened: () => void
   /**
    * 열자마자 띄울 서류의 슬롯 키. 목록의 서류 칸을 눌러 들어온 경우에 온다.
    *
@@ -79,12 +81,14 @@ function ReviewDetailContent({
   role,
   onBack,
   onDecided,
+  onReopened,
   onReject,
   initialSlotKey,
 }: Props) {
   const [requestText, setRequestText] = useState('')
+  const [reopenReason, setReopenReason] = useState('')
   const draft = useReviewDraft({
-    hasPendingInput: Boolean(requestText.trim()),
+    hasPendingInput: Boolean(requestText.trim() || reopenReason.trim()),
     load: () => fetchReviewDetail(applicationId, role),
     write: (decision, memo, expectedRevision) => postDecision(applicationId, { role, decision: decision as DecisionKey, memo, expected_revision: expectedRevision }),
     errorText: reviewSaveError, onSaved: onDecided,
@@ -154,6 +158,7 @@ function ReviewDetailContent({
   }
   const fields = detail.job_fields ?? []
   const groups = [...new Set(fields.map(field => field.group))]
+  const final = detail.job_queue === 'selected' || detail.job_queue === 'rejected'
   const state = JOB_LABEL[detail.job_queue ?? 'applied']
 
   return (
@@ -292,17 +297,29 @@ function ReviewDetailContent({
                 <em>{detail.decision.decided_at}</em>
               </p>
             )}
-            <textarea
-              className="memo"
-              value={memo}
-              rows={3}
-              placeholder="담당자 메모 (판단 근거·확인 사항)"
-              aria-label="담당자 메모"
-              onChange={(e) => editor.edit(e.target.value)}
-            />
-            <ReviewSaveStatus editor={editor} state={draft} />
+            <DecisionHistory history={detail.decision_history} />
+            {final && !draft.needsCheck ? <>
+              {detail.decision.memo && <p>담당자 메모 · {detail.decision.memo}</p>}
+              <ReopenReview detail={detail} disabled={saving} reason={reopenReason} setReason={setReopenReason}
+                onChanged={async revision => {
+                  await editor.adoptOwnWrite(revision, '신청으로 되돌렸습니다. 필요한 경우 아래에서 보완 요청을 보내세요.',
+                    (before, after) => after.job_queue === 'applied' && after.decision.decision === null
+                      && after.decision.memo === before.decision.memo && after.decision_history?.[0]?.revision === revision)
+                  onReopened()
+                }} />
+            </> : <>
+              <textarea
+                className="memo"
+                value={memo}
+                rows={3}
+                placeholder="담당자 메모 (판단 근거·확인 사항)"
+                aria-label="담당자 메모"
+                onChange={(e) => editor.edit(e.target.value)}
+              />
+              <ReviewSaveStatus editor={editor} state={draft} />
+            </>}
             {saving && <p role="status">처리 결과와 메모를 저장하고 있습니다.</p>}
-            <div className="actions" aria-busy={saving}>
+            {!final && <div className="actions" aria-busy={saving}>
               {detail.role.actions.filter(a => a.key !== 'hold').map((a) => (
                 <button
                   key={a.key}
@@ -314,7 +331,7 @@ function ReviewDetailContent({
                   {a.key === 'approve' && role === 'province' ? '선정' : a.label}
                 </button>
               ))}
-            </div>
+            </div>}
             {detail.supplement_policy?.can_request && requestText.trim() && <p className="muted">보완 요청을 보내거나 작성 중인 요청을 지우면 선정할 수 있습니다.</p>}
             {detail.supplement_policy?.can_request && (
               <SupplementRequestForm key={detail.revision} applicationId={applicationId} role={role}

@@ -216,3 +216,17 @@ test('a save refused with 404 (application cancelled by the applicant) says not 
   assert.match(text, /새로고침/)
   assert.doesNotMatch(text, /다시 시도/)
 })
+
+test('reopening adopts only the expected revision and keeps the saved memo', async () => {
+  for (const [decision, revision, conflict] of [[null, 2, false], ['reject', 2, true], [null, 3, true]] as const) {
+    const s = setup()
+    s.server = row('합성 메모', 'approve', 1)
+    await s.editor.check()
+    s.server = row('합성 메모', decision, revision)
+    await s.editor.adoptOwnWrite(1, '신청 복귀', (before, after) =>
+      after.decision.decision === null && after.decision.memo === before.decision.memo)
+    assert.equal(s.editor.state.conflict, conflict)
+    assert.equal(s.editor.state.memo, '합성 메모')
+    assert.equal(s.editor.state.message === '신청 복귀', !conflict)
+  }
+})

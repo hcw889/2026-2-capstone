@@ -345,10 +345,13 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
           download={doc.file_name}
           target="_blank"
           rel="noopener noreferrer"
-          title="이 원본 파일을 이 PC에 저장합니다. 보관·파기는 기관 기준을 따릅니다."
+          title="원본 내려받기 · 보관·파기는 기관 기준을 따릅니다."
           aria-label={`${doc.label} 원본 내려받기`}
         >
-          내려받기
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+          </svg>
         </a>
       </div>
 

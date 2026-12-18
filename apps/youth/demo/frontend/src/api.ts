@@ -936,6 +936,12 @@ export interface FormExport {
 }
 
 export interface ReviewDetailData {
+  can_reopen?: boolean
+  decision_history?: {
+    revision: number; decision: 'approve' | 'reject'; role: string
+    memo: string | null; notice: string | null; decided_at: string | null
+    reopened_at: string; reason: string
+  }[]
   job_queue?: JobQueue
   job_fields?: JobField[]
   revision: number | null
@@ -1032,6 +1038,14 @@ export const fetchReviewDetail = async (applicationId: number, role: string): Pr
 /** 행을 펼쳤을 때 읽는 확인 필요 사유. 저장된 규칙 판정 결과만 온다. */
 export const fetchApplicationReasons = async (applicationId: number, role: string): Promise<ApplicationReasons> => {
   return json<ApplicationReasons>(`/api/officer/applications/${applicationId}/reasons?${query({ role })}`)
+}
+
+export function reopenReview(id: number, role: string, expectedRevision: number, reason: string) {
+  requireReviewRevision(expectedRevision)
+  return json(`/api/officer/applications/${id}/reopen`, {
+    method: 'POST', body: JSON.stringify({ role, expected_revision: expectedRevision, reason }),
+    signal: AbortSignal.timeout(15000),
+  })
 }
 
 export async function postSupplementRequest(id: number, message: string, role: string, expectedRevision: number) {

@@ -110,11 +110,11 @@ export class ReviewDraft<T extends ReviewSnapshot> {
     } finally { if (this.live && request === this.generation) this.update({ busy: false }) }
   }
   /**
-   * The officer's own non-decision write (보완 요청, B1) advanced the revision by exactly one.
-   * Adopt that state without a conflict only when decision and memo are unchanged; anything else
-   * is another writer and keeps the conflict gate. A memo draft is never replaced.
+   * Only adopt a verified single-step transition. By default a supplement request
+   * must leave the decision intact. Reopening verifies the archived decision instead.
    */
-  async adoptOwnWrite(previousRevision: number, notice: string) {
+  async adoptOwnWrite(previousRevision: number, notice: string,
+    verify: (before: T, after: T) => boolean = (before, after) => JSON.stringify(after.decision) === JSON.stringify(before.decision)) {
     if (this.state.busy) return
     const request = ++this.generation
     this.update({ busy: true })
@@ -122,7 +122,7 @@ export class ReviewDraft<T extends ReviewSnapshot> {
       const data = await this.load()
       if (!this.live || request !== this.generation) return
       const own = this.baseline !== null && data.revision === previousRevision + 1
-        && JSON.stringify(data.decision) === JSON.stringify(this.baseline.decision)
+        && this.baseline.revision === previousRevision && verify(this.baseline, data)
       if (own) {
         this.baseline = data; this.wanted = null
         this.update({ data, needsCheck: false, conflict: false, phase: this.dirty ? 'DIRTY' : 'IDLE', message: notice })

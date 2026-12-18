@@ -315,11 +315,15 @@ def test_bulk_hold_and_reject_are_allowed_for_needs_check_cases(client, decision
     assert listing(client)["queues"] == {"needs_check": 1, "pass": 2, "done": 5}
 
 
-def test_bulk_approve_is_still_allowed_for_pass_and_decided_cases(client):
+def test_bulk_approve_cannot_overwrite_rejection_or_partially_commit(client):
     made = seed_queues()
-    response = bulk_decide(client, "approve", [made["pass_a"], made["held"], made["rejected"]])
+    ids = [made["pass_a"], made["held"], made["rejected"]]
+    before = [stored_review(i).revision for i in ids]
+    assert bulk_decide(client, "approve", ids).status_code == 409
+    assert [stored_review(i).revision for i in ids] == before
+    response = bulk_decide(client, "approve", ids[:2])
     assert response.status_code == 200, response.text
-    assert response.json()["processed"] == 3
+    assert response.json()["processed"] == 2
 
 
 def test_single_approve_from_the_review_screen_is_not_affected(client):
@@ -551,6 +555,13 @@ def decide(client, application_id, **body):
     return response.json()
 
 
+def reopen(client, aid, reason="가상 변경 사유"):
+    result = client.post(f"{LIST}/{aid}/reopen", json={
+        "role": "province", "reason": reason, "expected_revision": stored_review(aid).revision})
+    assert result.status_code == 200, result.text
+    return client.get(f"{LIST}/{aid}").json()
+
+
 def stored_review(application_id):
     with models.get_session() as session:
         return session.exec(select(models.Review).where(models.Review.application_id == application_id)).one()
@@ -564,7 +575,9 @@ def test_reject_stores_the_applicant_notice_separately_from_the_memo(client):
     review = stored_review(application_id)
     assert review.reject_notice == "제출하신 신청이 아래 사유로 반려되었습니다.\n- FAKE 사유"
     assert review.officer_memo == "FAKE 내부 메모"
-    # Any later non-reject decision clears the notice so the applicant no longer sees it.
+    detail = reopen(client, application_id)
+    assert detail["decision_history"][0]["notice"] == review.reject_notice
+    assert stored_review(application_id).reject_notice is None
     decide(client, application_id, decision="hold", memo="FAKE 재검토", notice="무시되는 안내")
     assert stored_review(application_id).reject_notice is None
 
@@ -648,6 +661,12 @@ def test_final_job_rejection_stops_payment_and_supplement_without_erasing_histor
     assert client.get(path + "/final-check").json()["subsidy"] is None
     assert stored_review(aid).supplement_deadline == deadline
 
+    detail = reopen(client, aid)
+    assert detail["job_queue"] == "applied" and detail["supplement"] is None
+    assert stored_review(aid).supplement_history_json[-1]["deadline"] == deadline.isoformat()
+    applicant = client.get(path + "/status").json()
+    assert applicant["rejection"] is None and applicant["supplement"] is None
+    assert "가상 변경 사유" not in str(applicant) and "FAKE 내부 메모" not in str(applicant)
     decide(client, aid, decision="approve", memo="FAKE 재심")
     approved = client.get(path + "/status").json()
     assert approved["rejection"] is None
@@ -760,3 +779,49 @@ def test_supplement_respects_application_criteria(client, allowed, days):
     else:
         assert request.status_code == 409
         assert current.supplement_requested_at is current.supplement_deadline is None
+
+
+def test_reopen_then_supplement_keeps_identity_and_history(client):
+    aid = add_application(48, ai="PASS")
+    path = f"{LIST}/{aid}"
+    original = client.get(path).json()
+    for i, decision in enumerate(("approve", "reject"), 1):
+        decide(client, aid, decision=decision, memo="합성 심사 메모", notice="합성 반려 안내")
+        final = client.get(path).json()
+        assert final["can_reopen"] and not final["supplement_policy"]["can_request"]
+        assert not client.get(path, params={"role": "city"}).json()["can_reopen"]
+        body = dict(role="province", reason="정정", expected_revision=final["revision"])
+        for changes, expected in [({"reason": "   "}, 422), ({"reason": "가"*301}, 422),
+                                  ({"role": "city"}, 403), ({"expected_revision": None}, 428),
+                                  ({"expected_revision": 1}, 409)]:
+            assert client.post(path + "/reopen", json={**body, **changes}).status_code == expected
+        assert client.post(path + "/decision", json={
+            "role": "province", "decision": "hold", "expected_revision": final["revision"]}).status_code == 409
+        assert client.get(path).json()["revision"] == final["revision"]
+        detail = reopen(client, aid, "  잘못 누름  ")
+        assert detail["revision"] == final["revision"] + 1
+        assert detail["job_queue"] == "applied" and not detail["can_reopen"]
+        assert detail["decision"]["decision"] is None and detail["decision"]["memo"] == "합성 심사 메모"
+        assert detail["submitted_at"] == original["submitted_at"]
+        assert detail["application_no"] == original["application_no"]
+        assert len(detail["decision_history"]) == i
+        event = detail["decision_history"][0]
+        assert event["decision"] == decision and event["reason"] == "잘못 누름"
+        assert event["memo"] == "합성 심사 메모" and event["role"] == "province"
+        assert client.post(path + "/reopen", json=body).status_code == 409
+        assert detail["supplement_policy"]["can_request"]
+    assert client.post(path + "/supplement-request", json={
+        "message": "영수증 확인", "expected_revision": detail["revision"]}).status_code == 200
+    latest = client.get(path).json()
+    assert latest["job_queue"] == "supplement"
+    assert latest["decision_history"] == detail["decision_history"]
+
+
+def test_reopen_excludes_other_programs_drafts_and_cancelled(client):
+    for number, args in enumerate([{"program": DOUBLE_SAVINGS, "status": models.STATUS_DECIDED},
+                                    {"status": models.STATUS_DRAFT}, {"status": models.STATUS_CANCELLED}], 1):
+        aid = add_application(number, decision="approve", ai="PASS", **args)
+        response = client.post(f"{LIST}/{aid}/reopen", json={
+            "role": "province", "reason": "합성 검증", "expected_revision": 1})
+        assert response.status_code == 404
+        assert stored_review(aid).revision == 1
