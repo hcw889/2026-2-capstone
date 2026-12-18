@@ -17,7 +17,29 @@
 .job-support small { display: block; margin-top: 4px; }
 .job-support__over { color: var(--ui-color-danger-text); }
 .job-support details { padding: 0 20px; border-top: 1px solid var(--ui-color-divider); }
-.job-support summary { padding: 12px 0; color: var(--ui-color-primary); font-weight: 600; cursor: pointer; }
+.job-support summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+  list-style: none;
+  color: var(--ui-color-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.job-support summary::-webkit-details-marker { display: none; }
+.job-support summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 5px 5px 0;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.job-support details[open] summary::after { transform: translateY(5px) rotate(225deg); }
+.job-support summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.job-support summary:focus-visible { outline: 2px solid var(--ui-color-primary); outline-offset: -2px; }
 .job-support p { line-height: 1.6; margin: 0 0 12px; }
 .job-support table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
 .job-support caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }

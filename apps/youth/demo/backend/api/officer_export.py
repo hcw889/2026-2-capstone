@@ -19,7 +19,7 @@ from .officer import JOB_QUEUES, application_list_data
 router = APIRouter(prefix="/api/officer", tags=["officer"])
 SHEET_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 SHEET_COLUMNS = ("신청번호", "시군", "읍면동", "접수일시", "AI 판정", "확인 항목 수", "미비 서류 수", "처리 상태", "보완 상태")
-JOB_SHEET_COLUMNS = (*SHEET_COLUMNS[:4], "구분", "지급처", "은행", "계좌번호", "지급액", "처리 상태", "보완 상태")
+JOB_SHEET_COLUMNS = (*SHEET_COLUMNS[:4], "구분", "신청인", "은행", "계좌번호", "지급액", "처리 상태", "보완 상태")
 SUPPLEMENT = {"open": "보완 요청 중", "expired": "보완 기한 지남", "submitted": "보완 제출"}
 STALE = "목록이 변경되었습니다. 새로고침한 뒤 다시 저장해 주세요."
 
@@ -108,7 +108,7 @@ def _job_sheet_rows(rows: list[dict]) -> list[list]:
                 # 계좌번호는 문자열로 보존한다. 서명, 첨부, 기타 개인정보는 내보내지 않는다.
                 accounts[identifier] = [
                     values[key].strip() if isinstance(values.get(key), str) else ""
-                    for key in ("accountHolder", "bankName", "accountNo")
+                    for key in ("name", "bankName", "accountNo")
                 ]
             if len(accounts) != len(batch):
                 raise HTTPException(409, STALE)

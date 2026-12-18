@@ -1,7 +1,7 @@
 /** 취업패키지 담당자가 제출 원본과 신청서 입력 내역을 함께 확인한다. */
 import { JOB_LABEL } from './list-tabs.ts'
 import { formatDayTime } from '../../posting-format.ts'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import {
   fetchReviewDetail,
@@ -10,12 +10,12 @@ import {
   type DecisionKey,
   type FormExport,
   type OfficerDocument,
-  type ReviewDetailData,
 } from '../../api.ts'
 import { Skeleton, SkeletonBlock, SkeletonLine } from '../../components/Skeleton.tsx'
 import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import DocumentViewer from './DocumentViewer.tsx'
-import ReviewDocumentButton from './ReviewDocumentButton.tsx'
+import { documentName, fieldDocumentTarget, jobDocumentGroups } from './job-documents.ts'
+import './job-documents.css'
 import { SupplementRequestForm } from './SupplementRequest.tsx'
 import { useReviewDraft } from './useReviewDraft.ts'
 import ReviewSaveStatus from './ReviewSaveStatus.tsx'
@@ -69,20 +69,6 @@ function asViewerDoc(form: FormExport, index: number): OfficerDocument {
   }
 }
 
-/**
- * 열자마자 띄울 서류.
- *
- * 목록에서 "초본" 칸을 눌러 들어왔으면 초본이 떠야 한다. 그 슬롯이 없으면
- * (안 낸 서류를 어떻게든 눌렀거나 목록과 상세가 어긋난 경우) 첫 서류로 떨어진다.
- */
-function pickInitialDoc(
-  detail: ReviewDetailData,
-  slotKey: string | null | undefined,
-): number | null {
-  const wanted = slotKey ? detail.documents.find((d) => d.slot_key === slotKey) : undefined
-  return (wanted ?? detail.documents[0])?.document_id ?? null
-}
-
 export default function ReviewDetail(props: Props) {
   // A draft and every pending response belong to exactly one application and role.
   return <ReviewDetailContent key={`${props.applicationId}:${props.role}`} {...props} />
@@ -104,18 +90,28 @@ function ReviewDetailContent({
     errorText: reviewSaveError, onSaved: onDecided,
   })
   const { data: detail, memo, busy: saving, loadError: error, editor } = draft
-  const [activeDocId, setActiveDocId] = useState<number | null>(null)
-  /** 작성 서식 탭이 켜져 있으면 서식 번호. 업로드 서류 탭을 누르면 꺼진다. */
-  const [activeForm, setActiveForm] = useState<string | null>(null)
+  const [selection, setSelection] = useState<{ group: string; id: number; fromField: boolean } | null>(null)
+  const viewer = useRef<HTMLElement>(null)
+  const viewerId = useId()
+  const fieldPane = useRef<HTMLElement>(null)
   const showSkeleton = useDelayedFlag(!detail && !error)
+  const documentGroups = useMemo(() => detail ? jobDocumentGroups(
+    [...detail.documents, ...detail.forms.map(asViewerDoc)], detail.subsidy?.lines ?? [], detail.job_fields,
+  ) : [], [detail])
 
-  const activeDoc: OfficerDocument | null = useMemo(() => {
-    if (!detail) return null
-    return (
-      detail.documents.find((d) => d.document_id === (activeDocId ?? pickInitialDoc(detail, initialSlotKey))) ?? null
-    )
-  }, [detail, activeDocId, initialSlotKey])
-
+  // 서류에서 입력 내역으로 갈 때만 오른쪽을 움직인다. 입력 내역에서 고르면 읽던 위치를 유지한다.
+  useLayoutEffect(() => {
+    const pane = fieldPane.current
+    if (!pane || selection?.fromField || (!selection && !initialSlotKey) || window.matchMedia('(max-width: 1100px)').matches) return
+    const button = pane.querySelector('.job-docs__links button[aria-pressed="true"]')
+    const target = button?.closest('.review__job-group') ?? button?.closest('.panel')
+    if (!target) return
+    const box = target.getBoundingClientRect()
+    const bounds = pane.getBoundingClientRect()
+    if (box.top < bounds.top || box.bottom > Math.min(bounds.bottom, window.innerHeight)) {
+      pane.scrollTop += box.top - bounds.top - 16
+    }
+  }, [selection, initialSlotKey, documentGroups])
 
   if (error) return <div><button type="button" className="review__back" onClick={onBack}>← 신청 목록</button><p className="officer__error" role="alert">{error} <button type="button" className="btn" onClick={() => void editor.check()}>다시 시도</button></p></div>
   if (!detail) return showSkeleton ? (
@@ -131,9 +127,31 @@ function ReviewDetailContent({
     </Skeleton>
   ) : null
 
-  const formIndex = detail.forms.findIndex((f) => f.form_no === activeForm)
-  const viewingForm = formIndex >= 0 ? detail.forms[formIndex] : null
-  const viewing = viewingForm ? asViewerDoc(viewingForm, formIndex) : activeDoc
+  const selectedGroup = documentGroups.find(group => group.key === selection?.group)
+  const activeGroup = selectedGroup ?? documentGroups.find(group =>
+    group.documents.some(doc => doc.slot_key === initialSlotKey)) ?? documentGroups[0]
+  const viewing = activeGroup?.documents.find(doc => selectedGroup
+    ? doc.document_id === selection?.id
+    : doc.slot_key === initialSlotKey) ?? activeGroup?.documents[0]
+  const showDocument = (group: string, doc: OfficerDocument, fromField = false) => {
+    setSelection({ group, id: doc.document_id, fromField })
+    // 좁은 화면은 원본이 입력 내역 위에 있어 바로 보이도록 이동한다.
+    if (window.matchMedia('(max-width: 1100px)').matches) {
+      viewer.current?.focus({ preventScroll: true })
+      viewer.current?.scrollIntoView({ block: 'start' })
+    }
+  }
+  const shortcuts = (key: string, slot?: string) => {
+    const group = documentGroups.find(item => item.key === key)
+    const docs = group?.documents.filter(doc => !slot || doc.slot_key === slot)
+    if (!group || !docs?.length) return null
+    return <div className="job-docs__links" role="group" aria-label={`${group.label} 서류 열기`}>
+      {docs.map(doc => <button type="button" key={doc.document_id} aria-controls={viewerId}
+        aria-label={`${group.label} ${documentName(doc)} 열기`}
+        aria-pressed={activeGroup === group && viewing?.document_id === doc.document_id}
+        onClick={() => showDocument(group.key, doc, true)}>{documentName(doc)} 열기</button>)}
+    </div>
+  }
   const fields = detail.job_fields ?? []
   const groups = [...new Set(fields.map(field => field.group))]
   const state = JOB_LABEL[detail.job_queue ?? 'applied']
@@ -173,27 +191,29 @@ function ReviewDetailContent({
         <span className="review__role">{detail.role.name} 화면</span>
       </header>
 
-      <nav className="review__tabs" aria-label="제출 서류">
-        {detail.documents.map((d) => (
-          <ReviewDocumentButton key={d.document_id} label={d.label}
-            selected={!viewingForm && d.document_id === activeDoc?.document_id}
-            hideStatusIcon
-            onSelect={() => { setActiveForm(null); setActiveDocId(d.document_id) }} />
-        ))}
-        {detail.forms.map((f) => (
-          <ReviewDocumentButton key={f.form_no} label={`${f.public_form ?? f.title} 작성본`}
-            selected={activeForm === f.form_no} onSelect={() => setActiveForm(f.form_no)} />
-        ))}
-      </nav>
+      {activeGroup && <nav className="job-docs__groups" aria-label="제출 서류 묶음">
+        {documentGroups.map(group => <button type="button" key={group.key}
+          aria-controls={viewerId} aria-pressed={group === activeGroup}
+          onClick={() => showDocument(group.key, group === activeGroup ? viewing : group.documents[0])}>
+          {group.label}<span aria-label={`${group.documents.length}개`}>{group.documents.length}</span>
+        </button>)}
+      </nav>}
       <div className="review__split">
-        <section className="review__left" aria-label="제출 원본">
+        <section className="review__left" id={viewerId} ref={viewer} tabIndex={-1} aria-label="제출 원본">
+          {activeGroup && <nav className="job-docs__files" aria-label="묶음 안의 서류">
+            <strong>{activeGroup.label}</strong>
+            {activeGroup.documents.map(doc => <button type="button" key={doc.document_id}
+              aria-pressed={viewing === doc} onClick={() => showDocument(activeGroup.key, doc)}>
+              {documentName(doc)}
+            </button>)}
+          </nav>}
           {viewing ? <DocumentViewer
             doc={viewing}
             highlight={null}
           /> : <p className="muted">확인할 원본 서류가 없습니다.</p>}
         </section>
 
-        <section className="review__right">
+        <section className="review__right" ref={fieldPane}>
           {detail.supplement && <Panel title="보완 내역">
             <div className={`supplement supplement--${detail.supplement.state}`}>
               <strong>{detail.supplement.state === 'submitted'
@@ -207,11 +227,16 @@ function ReviewDetailContent({
             </div>
           </Panel>}
           <Panel title="신청서 입력 내역">
-            {groups.map(group => <div className="review__job-group" key={group}>
-              <h4>{group}</h4>
-              <dl>{fields.filter(field => field.group === group).map(field =>
-                <div key={field.key}><dt>{field.label}</dt><dd>{field.value || '입력 없음'}</dd></div>)}</dl>
-            </div>)}
+            {shortcuts('forms')}
+            {groups.map(group => {
+              const values = fields.filter(field => field.group === group)
+              const target = fieldDocumentTarget(values[0].key)
+              return <div className="review__job-group" key={group}>
+                <div className="job-docs__heading"><h4>{group}</h4>{target && shortcuts(target.group, target.slot)}</div>
+                <dl>{values.map(field =>
+                  <div key={field.key}><dt>{field.label}</dt><dd>{field.value || '입력 없음'}</dd></div>)}</dl>
+              </div>
+            })}
             {!fields.length && <p>신청서 작성본에서 입력 내용을 확인해 주세요.</p>}
           </Panel>
 

@@ -78,7 +78,7 @@ export default function SheetExportButton({ list, disabled }: { list: OfficerLis
       <p>현재 {tab && <strong>‘{JOB_LABEL[tab]}’</strong>} 탭 또는 네 탭 전체를 저장합니다.
         관할·검색어·접수 기간은 유지됩니다.</p>
       <p className="om-notice"><strong>지급액은 회차별 한도를 적용한 예정액입니다.</strong> 반려 건에도 표시되므로 실제 송금 여부는 별도로 확인하세요.</p>
-      <p>동명이인은 신청번호로 구분하세요. 예금주와 계좌번호가 담긴 파일은 안전하게 보관해 주세요.</p>
+      <p>동명이인은 신청번호로 구분하세요. 신청인 이름과 계좌번호가 담긴 파일은 안전하게 보관해 주세요.</p>
     </OfficerDialog>}
     {message && <span className="officer__error" role="alert">{message}</span>}
   </div>
