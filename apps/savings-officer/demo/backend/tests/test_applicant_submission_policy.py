@@ -116,7 +116,7 @@ def test_hidden_outcomes_submit_and_preserve_stored_and_officer_decisions(client
         "IMAGE_RESOLUTION_TOO_LOW": "해상도가 낮음",
         "LOW_IMAGE_QUALITY": "화질이 낮음",
         "MISSING_ADDRESS_DATES": "주소 변동 날짜 누락",
-        "MISSING_BILLING_MONTHS": "고지 월 누락",
+        "MISSING_BILLING_MONTHS": "고지 기간 확인 필요" if severity == "NEEDS_REVIEW" else "고지 월 누락",
         "PAGES_INCOMPLETE": "빠진 쪽 있음",
         "UNREADABLE_FILE": "파일을 열 수 없음",
         "WRONG_DOCUMENT_TYPE": "요구한 서류와 종류가 다름",

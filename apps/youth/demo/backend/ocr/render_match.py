@@ -1513,14 +1513,33 @@ def _verified_sum_row(path, pages, cleaned, period, table):
     # tokens must still be present and match the independently balanced table.
     raw, clean = [nhis_common.page_lines(*ps[0]) for ps in (pages, cleaned)]
     totals = [line for line in raw if squash(line[0].text) == "합계"]
-    if (len(totals) != 1 or len(totals[0]) != 9 or totals[0][0].conf < MIN_CONFIDENCE
-            or any(squash(w.text).replace(",", "") != str(value) or value and w.conf < MIN_CONFIDENCE
-                   for w, value in zip(totals[0][1:], table[-1])) or any(row[2] for row in table)):
+    printed = [line for line in clean if squash(line[0].text) == "합계"]
+    if (len(totals) != 1 or len(printed) != 1 or len(totals[0]) != 9 or len(printed[0]) != 9
+            or len(table[-1]) != 8 or any(row[2] for row in table)):
         return False
     with pymupdf.open(path) as doc:
         page = doc[0]
         if page.rotation or page.first_annot or page.first_widget:
             return False
+        for raw_cell, cell, want in zip(totals[0], printed[0], ["합계", *map(str, table[-1])]):
+            token = squash(raw_cell.text).replace(",", "")
+            if token != want and not (want == "0" and token in ("O", "o")):
+                return False
+            if not 0 <= raw_cell.conf <= 1 or squash(cell.text).replace(",", "") != want:
+                return False
+            if token == want and (want == "0" or raw_cell.conf >= MIN_CONFIDENCE):
+                continue
+            # A weak label, non-zero amount or letter O requires a third
+            # literal read from the corresponding original print cell.
+            if (abs(raw_cell.cy - cell.cy) > .45 or abs(raw_cell.x1 - cell.x1) > 1
+                    or not MIN_CONFIDENCE <= cell.conf <= 1):
+                return False
+            box = pymupdf.Rect(cell.px) / (localocr.RENDER_RETRY_DPI / 72)
+            if box.is_empty or not page.rect.contains(box):
+                return False
+            value, score = _read_clip(page, box)
+            if squash(value).replace(",", "") != want or not MIN_CONFIDENCE <= score <= 1:
+                return False
         for month in range(int(start[-2:]), int(end[-2:]) + 1):
             labels = {f"{month}월", f"{month:02d}월"}
             before, after = [[line for line in ls if squash(line[0].text) in labels] for ls in (raw, clean)]
@@ -1546,37 +1565,47 @@ def _retry_calendar_zeros(first, path, pages, check):
     period = json.loads(first.fields.get(payment_period.FIELD, "{}"))
     table = json.loads(first.fields.get(payment_completeness.FIELD, "{}"))
     if (period.get("status") not in ("UNDETERMINED", "CONFLICT") or not period.get("period")
-            or not _complete(first) or not _all_pages_read(first, pages)
+            or not _complete(first) or len(pages) != 1 or first.page_count != 1
             or not all(table.get(k) for k in ("arithmetic_complete", "issue_information_read"))
             or not payment_paging.fallback_allowed(json.loads(first.fields[payment_paging.FIELD]), 1)):
         return first
+    check.stage = "조회기간과 원본 표 위치 확인"
     image, read = pages[0]
-    if image.dpi != localocr.RENDER_RETRY_DPI:
-        return first
+    weak_sum = not table.get("printed_total_observed")
+    # The first OCR pass can be the embedded full-page image. Only the
+    # weak-sum branch uses normalized coordinates against a fresh composite.
+    if _all_pages_read(first, pages):
+        if image.dpi != localocr.RENDER_RETRY_DPI:
+            return check.hold(first)
+    elif not weak_sum or not _embedded_payment_page(path, pages):
+        return check.hold(first)
     start, end = period["period"]
     if (not all(re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", m) for m in (start, end))
             or start > end or start[:4] != end[:4]):
         return first
-    if period["status"] == "CONFLICT" or not table.get("printed_total_observed"):
-        # Vector print without a text layer. Keep all already validated
-        # financial fields, verify the unused rows against the original ink.
+    if period["status"] == "CONFLICT" or weak_sum:
+        # Require a full composited read including any image masks.
+        check.stage = "납부표 PDF 인쇄 구성 확인"
         kinds = localocr._page_draw_kinds(path)
-        if len(kinds) != 1 or "fill-image" not in kinds[0] or kinds[0] - {"fill-image", "fill-path", "stroke-path"}:
-            return first
+        if (len(kinds) != 1 or "fill-image" not in kinds[0] or not _calendar_artwork(kinds[0])
+                or ("fill-imgmask" in kinds[0] and not masked_print(path))):
+            return check.hold(first)
+        check.stage = "납부표 전체 화면 재판독"
         cleaned = _nhis_print(path, DocType.NHIS_PAYMENT)
-        if not _all_pages_read(first, cleaned):
-            return first
+        if not _all_pages_read(first, cleaned) or cleaned[0][0].dpi != localocr.RENDER_RETRY_DPI:
+            return check.hold(first)
         _reread_cells(path, cleaned, DocType.NHIS_PAYMENT, raster=True)
         calendar = _annual_table(cleaned, visible=False, check=check,
                                  placeholder_period=(int(start[-2:]), int(end[-2:])))
         if not calendar:
-            return first
-        if not table.get("printed_total_observed"):
+            return check.hold(first)
+        if weak_sum:
+            check.stage = "합계 행과 조회기간 원본 대조"
             if not _verified_sum_row(path, pages, cleaned, period, calendar[0]):
-                return first
+                return check.hold(first)
             return _confirmed_calendar(first, path, cleaned, period, check, optional_zeros=True)
-        if not _outside_zero_rows(path, pages, cleaned, period, text_zeros=False):
-            return first
+        if not _outside_zero_rows(path, pages, cleaned, period, text_zeros=False, check=check):
+            return check.hold(first)
         return _confirmed_calendar(first, path, cleaned, period, check)
     calendar = _annual_table(pages, visible=True, check=check,
                              placeholder_period=(int(start[-2:]), int(end[-2:])))
@@ -1607,6 +1636,7 @@ def _retry_calendar_zeros(first, path, pages, check):
 def _confirmed_calendar(first, path, verified, period, check, *, optional_zeros=False):
     from engine_v2.extractors import payment_period, payment_completeness
 
+    check.stage = "재판독한 월별 금액·조회기간과 최초 판독 대조"
     candidate = localocr.LocalOcr()._from_ocr_pages(verified, [verified[0][0]], path, "own", retry=False)
     keys = set(payment_completeness.FINANCIAL_FIELDS)
     if optional_zeros and candidate:

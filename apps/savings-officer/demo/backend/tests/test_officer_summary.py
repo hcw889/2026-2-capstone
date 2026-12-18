@@ -354,3 +354,38 @@ def test_summary_api(isolated_demo, capsys, monkeypatch):
         assert client.post(f"/api/officer/applications/{aid}/summary", params={"role": "province"}).status_code == 200
         assert client.get(f"/api/officer/applications/{aid}/summary", params={"role": "nobody"}).status_code == 400
         assert client.get("/api/officer/applications/999999/summary").status_code == 404
+
+
+@pytest.mark.parametrize("status", ["UNDETERMINED", "OVER_LIMIT", "MET"])
+def test_pending_income_does_not_become_a_disqualifying_check(status):
+    detail = deepcopy(DETAIL)
+    pending = status == "UNDETERMINED"
+    detail["eligibility"][1]["ok"] = status == "MET"
+    detail["score_sheet"].update(income_status=status, income_percent=None if pending else 120,
+                                 tiebreak=[-80, 999.0 if pending else 120, -1800, -1100, -730000])
+    if pending:
+        detail["ai"]["reasons"].append({"code": "INCOME_UNDETERMINED", "message": "소득 미확인"})
+    data = summary.summary_payload(detail, FORM1, IDENTITY)
+    income = next(row for row in data["eligibility"] if row["key"] == "income")
+    assert income["ok"] is (None if pending else status == "MET")
+    evidence = {e["code"]: e for e in data["evidence_codes"]}
+    assert ("ELIGIBILITY_INCOME" in evidence) is (status == "OVER_LIMIT")
+    if pending:
+        assert evidence["INCOME_UNDETERMINED"]["kind"] == "rule"
+        assert "income_percent" not in data["score_sheet"]["tiebreak"]
+        assert "999.0" not in json.dumps(data)
+        fallback = summary.rule_summary(data)
+        assert "소득 미확인" in fallback["score_note"] and "None" not in fallback["score_note"]
+        assert "미충족" not in json.dumps(fallback, ensure_ascii=False)
+        assert sum("INCOME_UNDETERMINED" in p["codes"] for p in fallback["check_points"]) == 1
+    else:
+        assert data["score_sheet"]["tiebreak"]["income_percent"] == 120
+
+
+@pytest.mark.parametrize("severity", ["FAIL", "NEEDS_REVIEW"])
+def test_unverified_month_is_different_from_missing_month(severity):
+    from demo.backend.review_reasons import annotate_findings
+    item = {"code": "MISSING_BILLING_MONTHS", "severity": severity}
+    title = "고지 월 누락" if severity == "FAIL" else "고지 기간 확인 필요"
+    assert summary.readable_reason(item)["title"] == title
+    assert annotate_findings([summary.readable_reason(item)], {})[0]["title"] == title

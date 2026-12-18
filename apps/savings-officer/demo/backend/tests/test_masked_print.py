@@ -489,3 +489,67 @@ def test_missing_qualification_counter_is_distinct_from_a_table_failure():
     assert "전체 쪽수" in describe(verdict.codes[0], result.fields)["title"]
     result.fields["판독검증실패"] += ", form_recognized"
     assert "표 구조" in check_document(req, result).findings[0].message
+
+
+@pytest.mark.parametrize("source, defect", [
+    ("embedded", "none"), ("mask", "none"), ("embedded", "misaligned"), ("mask", "invalid"),
+    ("mask", "overlay"), ("embedded", "missing_total"), ("mask", "conflict"), ("mask", "crop"),
+])
+def test_weak_sum_retry_requires_aligned_source_and_complete_render(tmp_path, monkeypatch, source, defect):
+    from demo.backend.tests.test_payment_paging import assess, pages
+
+    raw, cleaned = _calendar(), _calendar()
+    for group in (raw, cleaned):
+        image, read = group[0]
+        image.source, image.dpi, read.engine = PageSource.RENDER, 300, "own"
+    kinds = {"fill-image"}
+    if source == "embedded":
+        raw[0][0].source, raw[0][0].dpi = PageSource.EMBEDDED, 250
+    else:
+        kinds.add("fill-imgmask")
+    if defect == "overlay":
+        kinds.add("fill-text")
+    if defect == "conflict":
+        raw[0][1].words[-1].text = "3"
+    if defect == "missing_total":
+        cleaned[0][1].words.pop()
+    raw[0][1].words[-1].confidence = .3
+    first, _ = assess(pages())
+    first.fields.pop("양식판독상태", None)
+    first.fields.pop("판독검증실패", None)
+    period = ["2025-10", "2025-12"]
+    first.fields[payment_period.FIELD] = json.dumps(dict(period=period, periods=[period],
+        status="UNDETERMINED", month_rows=[]))
+    first.fields[payment_completeness.FIELD] = json.dumps(dict(arithmetic_complete=True,
+        issue_information_read=True, printed_total_observed=False))
+    monkeypatch.setattr(match, "_embedded_payment_page", lambda *_: defect != "misaligned")
+    monkeypatch.setattr(match, "masked_print", lambda _: defect != "invalid")
+    monkeypatch.setattr(localocr, "_page_draw_kinds", lambda _: [kinds])
+    monkeypatch.setattr(match, "_nhis_print", lambda *_: cleaned)
+    monkeypatch.setattr(match, "_reread_cells", lambda *a, **kw: None)
+    monkeypatch.setattr(match, "_read_clip", lambda *_: ("8" if defect == "crop" else "0", .99))
+    verified = object()
+    monkeypatch.setattr(match, "_confirmed_calendar", lambda *a, **kw: verified)
+    out = match._retry_calendar_zeros(first, _pdf(tmp_path), raw, match._PaymentCheck())
+    if defect == "none":
+        assert out is verified
+    else:
+        assert out is first and first.payment_retry_note.startswith("납부확인서 재판독 보류")
+
+
+@pytest.mark.parametrize("index, value, accept", [
+    (-9, "합계", True), (-9, "소계", False), (-8, "100", True), (-8, "101", False),
+    (-1, "0", True), (-1, "O", False), (-1, "", False),
+])
+def test_ambiguous_total_needs_matching_ink(tmp_path, monkeypatch, index, value, accept):
+    raw, cleaned = _calendar(), _calendar()
+    table, _ = match._annual_table(cleaned, visible=False)
+    period = ["2025-10", "2025-12"]
+    proof = dict(period=period, periods=[period], status="UNDETERMINED", month_rows=[])
+    word = raw[0][1].words[index]
+    word.confidence = .3
+    if index == -1:
+        word.text = "O"
+    answers = iter([value, "0", "0", "0"])
+    monkeypatch.setattr(match, "_read_clip", lambda *_: (next(answers), .99))
+    assert match._verified_sum_row(_pdf(tmp_path), raw, cleaned, proof, table) is accept
