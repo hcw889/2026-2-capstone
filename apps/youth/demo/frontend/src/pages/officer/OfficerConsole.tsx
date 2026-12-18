@@ -272,6 +272,7 @@ export default function OfficerConsole({ initialBase }: { initialBase: string })
           onBack={() => { if (confirmOfficerLeave()) { setOpen(null); void reload() } }}
           onReject={() => { if (confirmOfficerLeave()) setOpen({ id: open.id, slot: open.slot, reject: true }) }}
           onDecided={reload}
+          onReopened={() => patch({ queue: 'applied', status: undefined, page: 1 })}
         />
       ) : list ? (
         <ApplicationList

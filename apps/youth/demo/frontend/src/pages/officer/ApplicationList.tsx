@@ -126,7 +126,7 @@ export default function ApplicationList({
   const tab = tabOf(query)
   /** 지금 표에 있는 행이 속한 구분. 탭을 막 옮긴 직후에는 `queue`보다 한 박자 늦다. */
   const shownQueue = (job ? JOB_TABS : OFFICER_QUEUES).find((key) => key === list.filters.applied.queue) ?? queue
-  const canBulk = list.role.can_bulk
+  const canBulk = list.role.can_bulk && !(job && shownQueue === 'selected')
   const rejectedJob = job && shownQueue === 'rejected'
   const columnCount = HEADERS.length + 2
 

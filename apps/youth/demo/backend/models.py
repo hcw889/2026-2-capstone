@@ -266,6 +266,8 @@ class Review(SQLModel, table=True):
     supplement_submitted_at: Optional[datetime] = None
     #: 다시 요청할 때 앞 요청을 옮겨 두는 감사 기록.
     supplement_history_json: Optional[list[Any]] = Field(default=None, sa_column=Column(JSON))
+    #: 취업지원 최종 처리 변경 이력. 담당자 상세에만 제공한다.
+    decision_history_json: Optional[list[Any]] = Field(default=None, sa_column=Column(JSON))
     #: 담당자 판단 — 여기부터는 officer 태스크가 채운다.
     officer_role: Optional[str] = None
     officer_decision: Optional[str] = None

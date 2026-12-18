@@ -71,6 +71,13 @@ def test_support_counts_rounds_and_approved_cost_separately(client):
     status = client.get(f"/api/applications/{second}/status").json()["first_come"]
     assert status["position"] == 2 and status["remaining"] == 895
     assert "budget" not in status and "items" not in status
+    reopened = client.post(f"/api/officer/applications/{first}/reopen", json={
+        "role": "province", "reason": "합성 재심사", "expected_revision": revision})
+    assert reopened.status_code == 200
+    revision = reopened.json()["revision"]
+    restored = summary(client)
+    assert restored["selected"] == restored["selected_cases"] == 0
+    assert restored["budget"] == empty["budget"] and restored["remaining"] == 900
     for decision in ("hold", "reject"):
         revision = decide(client, first, "province", decision, revision)
         changed = summary(client)

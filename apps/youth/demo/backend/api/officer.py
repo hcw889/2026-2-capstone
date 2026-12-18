@@ -278,11 +278,15 @@ SORTS = {
 JOB_QUEUES = {"applied": "신청", "selected": "선정", "supplement": "보완요청", "rejected": "반려"}
 
 
+def _job_final(review: Review | None) -> bool:
+    # 읍면동의 서류 확인과 시군의 1차 선발도 approve를 쓰지만 최종 선정은 아니다.
+    return bool(review and (review.officer_decision == DECISION_REJECT or
+                (review.officer_decision == DECISION_APPROVE and review.officer_role == ROLE_PROVINCE)))
+
+
 def job_queue(entry: Entry, now: datetime) -> str:
-    if entry.decision == DECISION_REJECT:
-        return "rejected"
-    if entry.decision == DECISION_APPROVE and entry.review.officer_role == ROLE_PROVINCE:
-        return "selected"
+    if _job_final(entry.review):
+        return "rejected" if entry.decision == DECISION_REJECT else "selected"
     if supplement_state(entry.review, now) in (STATE_OPEN, "expired"):
         return "supplement"
     return "applied"
@@ -1106,7 +1110,11 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
         "application_no": app.application_no,
         "criteria_version": app.criteria_version,
         "name": entry.name,
-        **({"job_queue": job_queue(entry, datetime.now()), "job_fields": job_fields(app, subsidy_rows(application_id), review)}
+        **({"job_queue": job_queue(entry, datetime.now()),
+            "can_reopen": bool(app.status == STATUS_DECIDED and _job_final(review)
+                               and review.officer_role == role_config.key),
+            "decision_history": list(reversed(review.decision_history_json or [])) if review else [],
+            "job_fields": job_fields(app, subsidy_rows(application_id), review)}
            if app.program_code == JOB_PACKAGE else {}),
         # 본인인증 여부. 연락처 등 원문은 내보내지 않는다.
         "identity": {
@@ -1272,6 +1280,56 @@ def _check_counts(entries: list[Entry]) -> dict[int, int]:
 # ---------------------------------------------------------------- 담당자 판단
 
 
+class ReopenRequest(BaseModel):
+    model_config = {"extra": "forbid", "str_strip_whitespace": True}
+    role: str
+    reason: str = Field(min_length=1, max_length=300)
+    expected_revision: StrictInt | None = Field(default=None, ge=1, le=MAX_EXPECTED_REVISION)
+
+
+@router.post("/applications/{application_id}/reopen")
+@transactional_write
+def reopen_job_review(application_id: int, body: ReopenRequest) -> dict[str, Any]:
+    """같은 역할에서만 최종 결과를 회수한다. 보완 메시지는 별도로 전송한다."""
+    try:
+        role = get_role(body.role)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    with get_session() as s:
+        app = s.get(Application, application_id)
+        if not app or app.program_code != JOB_PACKAGE:
+            raise HTTPException(404, "취업지원 신청을 찾을 수 없습니다.")
+        require_officer_visible(app)
+        review = s.exec(select(Review).where(Review.application_id == application_id)).first()
+        if not review or app.status != STATUS_DECIDED or not _job_final(review):
+            raise HTTPException(409, "선정·반려 상태만 변경할 수 있습니다. 최신 상태를 확인해 주세요.")
+        if review.officer_role != role.key:
+            raise HTTPException(403, "기존 결과를 처리한 역할에서만 변경할 수 있습니다.")
+
+        now = datetime.now()
+        event = {
+            "decision": review.officer_decision, "role": role.key, "memo": review.officer_memo,
+            "notice": review.reject_notice, "revision": review.revision,
+            "decided_at": review.decided_at.isoformat() if review.decided_at else None,
+            "reopened_at": now.isoformat(), "reason": body.reason,
+        }
+        values = dict(officer_role=None, officer_decision=None, decided_at=None, reject_notice=None,
+                      decision_history_json=[*(review.decision_history_json or []), event])
+        # 최종 처리로 종료된 미제출 보완 요청은 다시 열지 않고 이전 이력에 보관한다.
+        if review.supplement_requested_at and review.supplement_targets_json and not review.supplement_submitted_at:
+            values.update(
+                supplement_history_json=[*(review.supplement_history_json or []), history_entry(review)],
+                supplement_requested_at=None, supplement_targets_json=None,
+                supplement_deadline=None, supplement_requested_role=None,
+            )
+        revision = update_review(s, application_id, body.expected_revision, **values)
+        app.status = STATUS_REVIEWING
+        app.updated_at = now
+        s.add(app)
+        s.commit()
+    return {"application_id": application_id, "revision": revision, "job_queue": "applied"}
+
+
 class DecisionRequest(BaseModel):
     model_config = {"extra": "forbid"}
     expected_revision: StrictInt | None = Field(default=None, ge=1, le=MAX_EXPECTED_REVISION)
@@ -1305,6 +1363,13 @@ def _apply_decision(
         validate_decision(app, review, decision, memo)
         if review is None:
             raise HTTPException(400, "심사 결과가 없어 판단을 기록할 수 없습니다.")
+
+        # 단건·일괄 판단으로 변경 사유와 이력 기록을 건너뛰지 못하게 한다.
+        if app.program_code == JOB_PACKAGE and _job_final(review):
+            if require_revision(expected_revision) != review.revision:
+                raise HTTPException(409, {"code": "REVIEW_REVISION_CONFLICT",
+                                          "message": "최신 심사 상태를 확인해 주세요."})
+            raise HTTPException(409, "심사 결과 변경으로 신청 상태로 되돌린 후 처리해 주세요.")
 
         decided_at = datetime.now()
         values = dict(officer_role=role.key, officer_decision=decision,
