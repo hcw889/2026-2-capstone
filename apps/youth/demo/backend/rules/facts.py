@@ -427,7 +427,7 @@ def extract_region(address: str, known_regions: list[str]) -> str:
 
 
 def job_officer_location(address: str, known_regions: list[str]) -> tuple[str, str]:
-    """취업패키지 담당자 목록과 엑셀에는 주소에 명시된 행정구역만 표시한다."""
+    """취업패키지 담당자 관할을 구한다. 시군이 생략된 익산대로는 익산시로 본다."""
     # 도로명이나 건물명에 다른 시군의 약칭이 있어도 주소 앞쪽의 시군이 우선이다.
     tail = re.sub(r"^(?:\[\d{5}\]|\(\d{5}\)|\d{5})\s*", "", address.strip())
     tail = re.sub(r"^(?:전북특별자치도|전라북도|전북)\s*", "", tail)
@@ -438,6 +438,8 @@ def job_officer_location(address: str, known_regions: list[str]) -> tuple[str, s
             region = name
             tail = tail.removeprefix(name if tail.startswith(name) else first).strip()
             break
+    if not region and "익산시" in known_regions and re.match(r"^익산대로(?=$|[\s,\d(])", tail):
+        region = "익산시"
     if region == "전주시":
         tail = re.sub(r"^(?:완산구|덕진구)\s*", "", tail)
 

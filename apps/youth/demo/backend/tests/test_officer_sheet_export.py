@@ -126,7 +126,7 @@ def job_application(client, number, *, region="전주시", address=None, name="�
     return identifier
 
 
-def test_job_list_and_sheets_show_only_explicit_towns(client):
+def test_job_list_shows_towns_and_exports_only_city(client):
     examples = [
         ("전북 완주군 가상5로 0 102동 0000호", "완주군", ""),
         ("전주시 덕진구 송천동 0 101동", "전주시", "송천동"),
@@ -138,12 +138,16 @@ def test_job_list_and_sheets_show_only_explicit_towns(client):
         ("전북 전주시 덕진구 송천1동 0", "전주시", ""),
         ("[00000] 전북특별자치도전주시완산구효자동1가 0", "전주시", "효자동"),
         ("전북 군산시 가상길 0 202동", "군산시", ""),
+        ("익산대로 0 102동", "익산시", ""),
+        ("전북 익산대로12길 0 (영등동)", "익산시", "영등동"),
+        ("전북 완주군 익산대로 0", "완주군", ""),
+        ("익산대로변빌딩 0", "", ""),
     ]
     expected = {}
     for number, (address, region, town) in enumerate(examples, 1):
         job_application(client, number, address=address)
         expected[f"FAKE-CANCEL-{number:03}"] = (region, town)
-    for filters in (dict(role="province"), dict(role="city", region="완주군")):
+    for filters in (dict(role="province"), dict(role="city", region="완주군"), dict(role="city", region="익산시")):
         scope = {key: pair for key, pair in expected.items() if "region" not in filters or pair[0] == filters["region"]}
         params = dict(program="job_package", queue="applied", **filters)
         data = client.get("/api/officer/applications", params=params).json()
@@ -152,7 +156,9 @@ def test_job_list_and_sheets_show_only_explicit_towns(client):
             response = client.post(PATH, json=listing(client, all_statuses=all_statuses, **params))
             assert response.status_code == 200
             rows, raw = sheet_cells(response.content)
-            assert {row[0]: (row[1], row[2] or "") for row in rows[1:]} == scope
+            assert rows[0][:3] == ["신청번호", "시군", "접수일시"]
+            assert {row[0]: row[1] or "" for row in rows[1:]} == {key: pair[0] for key, pair in scope.items()}
+            assert all(value not in raw for value in ("읍면동", "영등동", "송천동", "봉동읍", "이서면"))
             assert "102동" not in raw and "0000호" not in raw
     town = client.get("/api/officer/applications", params={
         "role": "town", "program": "job_package", "region": "군산시", "queue": "applied",
@@ -175,7 +181,7 @@ def test_job_tabs_and_all_statuses_export_one_row_per_number(client):
     request = client.post(f"/api/officer/applications/{supplement}/supplement-request",
                           json={"message": "예금주 확인", "expected_revision": 1})
     assert request.status_code == 200
-    header = ["신청번호", "시군", "읍면동", "접수일시", "구분", "신청인", "은행", "계좌번호", "지급액", "처리 상태", "보완 상태"]
+    header = ["신청번호", "시군", "접수일시", "구분", "신청인", "은행", "계좌번호", "지급액", "처리 상태", "보완 상태"]
     expected = []
     for number, (key, label, amount) in enumerate([
         ("applied", "신청", "165000"), ("selected", "선정", "32000"),
@@ -187,23 +193,23 @@ def test_job_tabs_and_all_statuses_export_one_row_per_number(client):
         rows, raw = sheet_cells(response.content)
         assert len(rows) == 2 and rows[0] == header
         assert rows[1][0] == f"FAKE-CANCEL-{number:03}"
-        assert rows[1][5] == ("=1+1" if key == "rejected" else "가상신청")
-        assert rows[1][6:] == ["합성은행", f"00{number}-012-03", amount, label,
+        assert rows[1][4] == ("=1+1" if key == "rejected" else "가상신청")
+        assert rows[1][5:] == ["합성은행", f"00{number}-012-03", amount, label,
                                "보완 요청 중" if key == "supplement" else None]
-        assert '<autoFilter ref="A1:K2"' in raw
+        assert '<autoFilter ref="A1:J2"' in raw
         expected.append(rows[1])
 
     body = listing(client, queue="selected", all_statuses=True, sort="submitted", page_size=1)
     response = client.post(PATH, json=body)
     rows, raw = sheet_cells(response.content)
     assert rows == [header, *expected]
-    assert rows[1][4] == "면접비 1회차, 면접비 2회차, 면접정장비 1회차, 면접사진비 1회차"
-    assert rows[1][5] == rows[2][5] == "가상신청" and rows[1][0] != rows[2][0]
-    assert rows[4][5] == "=1+1"
+    assert rows[1][3] == "면접비 1회차, 면접비 2회차, 면접정장비 1회차, 면접사진비 1회차"
+    assert rows[1][4] == rows[2][4] == "가상신청" and rows[1][0] != rows[2][0]
+    assert rows[4][4] == "=1+1"
     xml = ElementTree.fromstring(raw)
-    assert xml.find("m:autoFilter", NS).get("ref") == "A1:K5"
-    assert xml.find(".//m:c[@r='H2']", NS).get("t") == "inlineStr"
-    assert xml.find(".//m:c[@r='I2']/m:v", NS).text == "165000"
+    assert xml.find("m:autoFilter", NS).get("ref") == "A1:J5"
+    assert xml.find(".//m:c[@r='G2']", NS).get("t") == "inlineStr"
+    assert xml.find(".//m:c[@r='H2']/m:v", NS).text == "165000"
     assert xml.find(".//m:f", NS) is None
     assert all(text not in raw for text in ("가상예금주", "private@example", "synthetic-original", "가상 메모", "예금주 확인"))
 

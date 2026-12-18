@@ -24,6 +24,7 @@ import { formatDayTime } from '../../posting-format.ts'
 import { bulkActionsFor, queueOf } from './bulk-actions.ts'
 import SortToggle from './SortToggle.tsx'
 import RejectionTable from './RejectionTable.tsx'
+import { OfficerDialog } from './OfficerModern.tsx'
 import { YOUTH_PROGRAM } from '../../program-scope.ts'
 import { JOB_TABS, JOB_LABEL, LIST_TABS, nextTab, shownTabOf, tabCount, tabOf, tabQuery, type ListTab } from './list-tabs.ts'
 import './application-list.css'
@@ -75,6 +76,18 @@ function StatusChip({ row }: { row: OfficerRow }) {
   </>
 }
 
+function RejectionNotice({ row }: { row: OfficerRow }) {
+  const [open, setOpen] = useState(false)
+  return <>
+    <button type="button" className="alist__link" aria-haspopup="dialog"
+      aria-label={`${row.application_no} 반려 안내`} onClick={() => setOpen(true)}>반려 안내</button>
+    {open && <OfficerDialog title={`${row.application_no} 반려 안내`} onClose={() => setOpen(false)}>
+      <p>반려일 {row.decided_at ? formatDayTime(row.decided_at) : '-'}</p>
+      <p className="rejection-table__full">{row.reject_notice || '신청자에게 보낸 안내가 없습니다.'}</p>
+    </OfficerDialog>}
+  </>
+}
+
 interface Props {
   list: OfficerList
   query: OfficerListQuery
@@ -114,6 +127,7 @@ export default function ApplicationList({
   /** 지금 표에 있는 행이 속한 구분. 탭을 막 옮긴 직후에는 `queue`보다 한 박자 늦다. */
   const shownQueue = (job ? JOB_TABS : OFFICER_QUEUES).find((key) => key === list.filters.applied.queue) ?? queue
   const canBulk = list.role.can_bulk
+  const rejectedJob = job && shownQueue === 'rejected'
   const columnCount = HEADERS.length + 2
 
   // ---- 검색어. 입력 칸의 글자는 여기서 쥐고, 멈췄을 때만 목록 조건으로 올린다.
@@ -380,9 +394,8 @@ export default function ApplicationList({
         aria-labelledby={`${uid}-tab-${tab}`}
         onKeyDown={onTableKey}
       >
-        {shownTabOf(list) === 'rejected' ? <RejectionTable
+        {!job && shownTabOf(list) === 'rejected' ? <RejectionTable
           rows={list.rows} tableClassName="alist__table" onOpen={(id) => openApplication(id)}
-          renderStatus={job ? (row) => <StatusChip row={row} /> : undefined}
         /> : <table className="alist__table">
           <colgroup>
             {/* 일괄 처리가 없는 역할도 열을 비워 둔다. 역할을 바꿔도 열 위치가 그대로다. */}
@@ -404,7 +417,7 @@ export default function ApplicationList({
                       type="checkbox"
                       aria-label="전체 선택"
                       checked={allChecked}
-                      disabled={busy || pageIds.length === 0}
+                      disabled={busy || rejectedJob || pageIds.length === 0}
                       onChange={() => onSelect(allChecked ? [] : pageIds)}
                     />
                   </label>
@@ -436,7 +449,7 @@ export default function ApplicationList({
               return (
                 <Fragment key={id}>
                   <tr className={rowClass} onClick={() => openApplication(id)}>
-                    {canBulk ? (
+                    {canBulk && !rejectedJob ? (
                       <td className="alist__check" onClick={(event) => event.stopPropagation()}>
                         <label>
                           <input
@@ -468,6 +481,7 @@ export default function ApplicationList({
                     <td className="alist__time">{formatDayTime(row.submitted_at)}</td>
                     <td><div className="alist__statuses"><StatusChip row={row} /></div></td>
                     <td className="alist__more" onClick={(event) => event.stopPropagation()}>
+                      {rejectedJob && <RejectionNotice row={row} />}
                       {!job && (showAllReasons || needsCheck(row)) && (
                         <button
                           type="button"
