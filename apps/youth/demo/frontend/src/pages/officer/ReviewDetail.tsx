@@ -177,7 +177,7 @@ function ReviewDetailContent({
         {detail.documents.map((d) => (
           <ReviewDocumentButton key={d.document_id} label={d.label}
             selected={!viewingForm && d.document_id === activeDoc?.document_id}
-            attachment
+            hideStatusIcon
             onSelect={() => { setActiveForm(null); setActiveDocId(d.document_id) }} />
         ))}
         {detail.forms.map((f) => (
