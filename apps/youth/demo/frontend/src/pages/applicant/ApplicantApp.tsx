@@ -9,6 +9,7 @@
  */
 import { useEffect, useState } from 'react'
 
+import type { PublicPostingDetail } from '../../api.ts'
 import { requestApplicantLeave } from '../../lib/applicant-navigation.ts'
 import { routeUrl } from '../../navigation-url.ts'
 import logo from '../../assets/brand/jbyouthhub-logo.png'
@@ -40,6 +41,10 @@ function readRoute(): Route {
 export default function ApplicantApp() {
   const [headerHost, setHeaderHost] = useState<HTMLDivElement | null>(null)
   const [route, setRoute] = useState<Route>(readRoute)
+  const [posting, setPosting] = useState<PublicPostingDetail | null>(null)
+  const info = route.screen === 'info' && posting?.id === route.id ? posting : null
+  const showFinder = route.screen === 'finder' || route.screen === 'program-flow' || info?.builtin === false
+  const brand = <img className="shell__logo" src={logo} alt="전북지역거점 청년지원센터 전북청년허브센터" />
 
   // 알 수 없는 주소는 사업 찾기로 보고 주소도 맞춘다.
   useEffect(() => {
@@ -56,6 +61,7 @@ export default function ApplicantApp() {
       <ProgramInfo
         key={route.id}
         postingId={route.id}
+        onLoaded={setPosting}
         onBack={() => go({ screen: 'finder' }, '/')}
         onApply={(path) => {
           // 신청 화면은 같은 쪽이라 문서를 다시 부르지 않는다. 그 밖의 주소는 통째로 이동한다.
@@ -75,11 +81,13 @@ export default function ApplicantApp() {
       <a className="skip-link" href="#main">본문으로 건너뛰기</a>
       <header className="shell">
         <div className="shell__inner">
-          <button type="button" className="shell__home" onClick={() => requestApplicantLeave(() => go({ screen: 'finder' }, '/'))} aria-label="사업 찾기로 이동">
-            <img className="shell__logo" src={logo} alt="전북지역거점 청년지원센터 전북청년허브센터" />
-          </button>
+          {showFinder ? (
+            <button type="button" className="shell__home" onClick={() => requestApplicantLeave(() => go({ screen: 'finder' }, '/'))} aria-label="사업 찾기로 이동">
+              {brand}
+            </button>
+          ) : brand}
           <div className="shell__tools" ref={setHeaderHost}>
-            {route.screen === 'finder' && <button type="button" className="btn btn--small"
+            {(route.screen === 'finder' || info?.builtin) && <button type="button" className="btn btn--small"
               onClick={() => go({ screen: 'flow' }, '/apply/mypage')}>취업지원 마이페이지</button>}
           </div>
         </div>
