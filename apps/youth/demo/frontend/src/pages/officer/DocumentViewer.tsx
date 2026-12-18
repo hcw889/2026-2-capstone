@@ -31,6 +31,7 @@ const FIT = ZOOM_STEPS.indexOf(1)
 
 interface Props {
   doc: OfficerDocument
+  iconOnlySave?: boolean
   /** 심사표 항목 클릭이 채우는 하이라이트 위치. */
   highlight: BBox | null
   /** 하이라이트 옆에 띄울 설명 (어느 항목의 근거인지). */
@@ -71,7 +72,7 @@ function place(
   }
 }
 
-export default function DocumentViewer({ doc, highlight, highlightLabel }: Props) {
+export default function DocumentViewer({ doc, highlight, highlightLabel, iconOnlySave = false }: Props) {
   const stageRef = useRef<HTMLDivElement>(null)
   const [stageWidth, setStageWidth] = useState(0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -239,15 +240,20 @@ export default function DocumentViewer({ doc, highlight, highlightLabel }: Props
         {/* R4.1의 예외(12-17 사용자 결정, D20 전 기본값): 보고 있는 원본을 같은 inline 주소로 저장한다.
             Chrome·Edge는 download 속성대로 저장하고, inline을 앞세우는 브라우저는 새 탭에서 연다. */}
         <a
-          className="viewer__save"
+          className={iconOnlySave ? 'viewer__save-icon' : 'viewer__save'}
           href={doc.file_url}
           download={doc.file_name}
           target="_blank"
           rel="noopener noreferrer"
-          title="이 원본 파일을 이 PC에 저장합니다. 보관·파기는 기관 기준을 따릅니다."
+          title={iconOnlySave ? '원본 내려받기 · 보관·파기는 기관 기준을 따릅니다.' : '이 원본 파일을 이 PC에 저장합니다. 보관·파기는 기관 기준을 따릅니다.'}
           aria-label={`${doc.label} 원본 내려받기`}
         >
-          내려받기
+          {iconOnlySave ? (
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+            </svg>
+          ) : '내려받기'}
         </a>
       </div>
 

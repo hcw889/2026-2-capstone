@@ -209,6 +209,7 @@ function ReviewDetailContent({
           </nav>}
           {viewing ? <DocumentViewer
             doc={viewing}
+            iconOnlySave
             highlight={null}
           /> : <p className="muted">확인할 원본 서류가 없습니다.</p>}
         </section>
