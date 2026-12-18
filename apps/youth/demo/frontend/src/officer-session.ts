@@ -1,5 +1,10 @@
 export const OFFICER_HOME = '/officer'
 export const PROGRAMS_HOME = '/officer/programs'
+export const PROGRAMS_TITLE = '전북청년허브센터 사업 관리'
+
+export function officerDestinationPath({ pathname, search }: Pick<Location, 'pathname' | 'search'>) {
+  return pathname === '/officer/login' ? officerReturnPath(new URLSearchParams(search).get('returnTo')) : pathname
+}
 
 export function officerRoute(path: string) {
   if (/^\/officer\/programs\/new\/?$/.test(path)) return { screen: 'new' } as const

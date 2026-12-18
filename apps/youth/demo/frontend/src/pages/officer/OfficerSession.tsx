@@ -1,7 +1,7 @@
 import { confirmOfficerLeave } from './review-navigation.ts'
 import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { OFFICER_HOME, officerHome, officerReturnPath } from '../../officer-session.ts'
+import { OFFICER_HOME, officerDestinationPath, officerHome, PROGRAMS_TITLE } from '../../officer-session.ts'
 import { createModernNavigationRegistration, OfficerNavigationContext } from './officer-navigation-context.ts'
 import './officer-fonts.css'
 import './officer-session.css'
@@ -11,7 +11,7 @@ import './officer-entry-modern.css'
 
 export default function OfficerSession({ children, headerHost = null }: { children: ReactNode; headerHost?: HTMLElement | null }) {
   const loginPage = window.location.pathname === '/officer/login'
-  const destination = loginPage ? officerReturnPath(new URLSearchParams(window.location.search).get('returnTo')) : window.location.pathname
+  const destination = officerDestinationPath(window.location)
   const jobLogin = officerHome(destination.split('?')[0]) === OFFICER_HOME
   const [reauthenticate, setReauthenticate] = useState(false)
   const [sessionCheck, setSessionCheck] = useState(0)
@@ -81,7 +81,7 @@ export default function OfficerSession({ children, headerHost = null }: { childr
     }
   }
   const loginForm = <main className="om officer-login om-entry-login"><form onSubmit={(event) => void login(event)}>
-    <span className="officer-login__eyebrow">{jobLogin ? '전북청년 취업지원패키지 · 담당자' : '전북 청년정책 · 사업 관리'}</span>
+    <span className="officer-login__eyebrow">{jobLogin ? '전북청년 취업지원패키지 · 담당자' : PROGRAMS_TITLE}</span>
     <h1>담당자 로그인</h1>
     <label htmlFor="officer-password">담당자 비밀번호</label>
     <input id="officer-password" type="password" autoComplete="current-password" required autoFocus value={password}

@@ -12,7 +12,7 @@ import { confirmOfficerLeave, handleOfficerHistory } from './pages/officer/revie
 import { lazy, Suspense, useEffect, useState } from 'react'
 
 import { handleApplicantHistory } from './lib/applicant-navigation.ts'
-import { officerHome } from './officer-session.ts'
+import { officerDestinationPath, officerHome, PROGRAMS_HOME, PROGRAMS_TITLE } from './officer-session.ts'
 import logo from './assets/brand/jbyouthhub-logo.png'
 import { currentMode, goToHome, routeUrl, type Mode } from './navigation-url.ts'
 import './app-shell.css'
@@ -29,6 +29,7 @@ const TITLES: Record<Mode, string> = {
 export default function App() {
   /** 문서를 불러올 때 한 번 정한다. 다른 화면으로는 새로 불러와야만 넘어간다. */
   const [mode] = useState<Mode>(currentMode)
+  const managing = mode === 'officer' && officerHome(officerDestinationPath(window.location).split('?')[0]) === PROGRAMS_HOME
   /** 값이 바뀌면 현재 화면이 새로 마운트돼 주소에서 상태를 다시 읽는다. */
   const [screenKey, setScreenKey] = useState(0)
   /** 담당자 머리글 오른쪽 자리. 로그인 상태·로그아웃 버튼을 여기에 그린다. */
@@ -50,8 +51,8 @@ export default function App() {
   }, [mode])
 
   useEffect(() => {
-    document.title = TITLES[mode]
-  }, [mode])
+    document.title = managing ? PROGRAMS_TITLE : TITLES[mode]
+  }, [mode, managing])
 
   const goHome = () => {
     if (mode === 'officer' && !confirmOfficerLeave()) return
@@ -69,7 +70,7 @@ export default function App() {
             <button className="shell__home" type="button" onClick={goHome} aria-label="처음으로">
               <img className="shell__logo" src={logo} alt="전북청년허브센터" />
             </button>
-            <span className="shell__role">담당자</span>
+            <span className="shell__role">{managing ? '사업 관리' : '담당자'}</span>
             <div className="shell__tools" ref={setToolsHost} />
           </div>
         </header>

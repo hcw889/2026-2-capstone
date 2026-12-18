@@ -1,12 +1,29 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { officerRoute, officerHome, officerReturnPath, officerLoginUrl } from '../src/officer-session.ts'
+import { programTab, programTabs } from '../src/pages/officer/officer-shell-context.ts'
+import { officerRoute, officerHome, officerReturnPath, officerLoginUrl, officerDestinationPath } from '../src/officer-session.ts'
 import { fetchJobPosting, fetchOfficerPosting, fetchOfficerPostings, fetchOfficerRoles, fetchOfficerList, fetchReasonExplanation, fetchReviewDetail, postDecision, postBulkDecision, postSupplementRequest } from '../src/api.ts'
 
 test('session return paths remain on officer screens', () => {
   for (const path of ['https://example.test', '//example.test', '/apply', '/officer/login?returnTo=/officer']) assert.equal(officerReturnPath(path), '/officer')
   assert.equal(officerReturnPath('/officer/programs/4/applications/8?role=province'), '/officer/programs/4/applications/8?role=province')
   assert.equal(officerLoginUrl('/officer/programs/4'), '/officer/login?returnTo=%2Fofficer%2Fprograms%2F4')
+})
+
+test('사업 관리와 취업패키지 로그인은 원래 링크를 유지한다', () => {
+  for (const path of ['/officer', '/officer/programs', '/officer/programs/7?tab=info']) {
+    const login = new URL(officerLoginUrl(path), 'https://example.test')
+    assert.equal(officerDestinationPath(login), path)
+  }
+})
+
+test('취업패키지는 사업 정보와 설정만 열고 관리 주소의 심사 탭 요청을 무시한다', () => {
+  assert.deepEqual(programTabs(true).map(([key]) => key), ['settings', 'info'])
+  for (const tab of [null, 'applications', 'review', 'info']) assert.equal(programTab(true, tab), 'info')
+  assert.equal(programTab(true, 'settings'), 'settings')
+  assert.equal(programTab(false, null), 'applications')
+  assert.equal(programTab(false, 'applications'), 'applications')
+  assert.ok(programTabs(false).some(([key]) => key === 'applications'))
 })
 
 test('legacy preview URLs always use the server and keep empty counts and lists empty', async () => {

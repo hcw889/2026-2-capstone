@@ -18,9 +18,9 @@ import { createPortal } from 'react-dom'
 import { fetchOfficerPostings, type OfficerPosting } from '../../api.ts'
 import { isPlainClick } from '../../navigation-url.ts'
 import { OfficerNavigationContext } from './officer-navigation-context.ts'
-import { OfficerShellContext, type OfficerShellNav, type OfficerTab } from './officer-shell-context.ts'
+import { OfficerShellContext, programTabs, type OfficerShellNav, type OfficerTab } from './officer-shell-context.ts'
 import { badgeLabel, newApplicationCounts, readSeenCounts, writeSeenCounts, type SeenCounts } from './officer-badges.ts'
-import { PROGRAMS_HOME } from '../../officer-session.ts'
+import { PROGRAMS_HOME, PROGRAMS_TITLE } from '../../officer-session.ts'
 import { officerDestination } from './officer-modern-model.ts'
 import './officer-shell.css'
 
@@ -76,7 +76,7 @@ export default function OfficerShell({ headerHost, onList, onNew, onProgram, chi
     setSeen((previous) => {
       let next: SeenCounts | null = null
       for (const item of list) {
-        const here = viewing?.postingId === item.id && viewing.current === 'applications'
+        const here = viewing?.postingId === item.id && (item.builtin || viewing.current === 'applications')
         if (previous[item.id] === undefined || (here && previous[item.id] !== item.application_count)) {
           next ??= { ...previous }
           next[item.id] = item.application_count
@@ -119,8 +119,7 @@ export default function OfficerShell({ headerHost, onList, onNew, onProgram, chi
   const total = Object.values(badges).reduce((sum, value) => sum + value, 0)
 
   useEffect(() => {
-    const base = '전북 청년정책 담당자'
-    document.title = total > 0 ? `(${total}) ${base}` : base
+    document.title = total > 0 ? `(${total}) ${PROGRAMS_TITLE}` : PROGRAMS_TITLE
   }, [total])
 
   const setSidebar = (next: boolean) => {
@@ -143,7 +142,7 @@ export default function OfficerShell({ headerHost, onList, onNew, onProgram, chi
   const locked = nav?.disabled ?? false
   const after = () => { if (narrow) setOpen(false) }
   const goList = () => { const handler = nav?.handlers.current.onList; if (handler) handler(); else onList(); after() }
-  const goProgram = (item: OfficerPosting, tab: OfficerTab = 'applications') => {
+  const goProgram = (item: OfficerPosting, tab: OfficerTab) => {
     const onTab = nav?.handlers.current.onTab
     if (nav?.postingId === item.id && onTab) onTab(tab)
     else onProgram(item, tab)
@@ -182,23 +181,23 @@ export default function OfficerShell({ headerHost, onList, onNew, onProgram, chi
     {headerHost && createPortal(menuButton, headerHost)}
     <div className={`osb${open ? ' osb--open' : ' osb--closed'}${narrow ? ' osb--narrow' : ''}`}>
       {narrow && open && <div className="osb__shade" onPointerDown={() => setOpen(false)} />}
-      <aside ref={side} id={sideId} className="om osb__side" aria-label="담당자 메뉴" hidden={!open} onScroll={hideTip}>
-        <nav className="osb__nav" aria-label="담당자 이동">
+      <aside ref={side} id={sideId} className="om osb__side" aria-label="사업 관리 메뉴" hidden={!open} onScroll={hideTip}>
+        <nav className="osb__nav" aria-label="사업 관리">
           {link(<><span>사업 목록</span>{total > 0 && <span className="osb-badge" aria-label={`새 신청 ${total}건`}>{badgeLabel(total)}</span>}</>, officerDestination(PROGRAMS_HOME), nav?.current === 'list', goList)}
           {link(<span>새 사업 올리기</span>, officerDestination('/officer/programs/new'), nav?.current === 'new', () => { onNew(); after() })}
         </nav>
         {postings.length > 0 && <nav className="osb__nav osb__programs" aria-label="사업 바로가기">
-          <p className="osb__section">사업</p>
+          <p className="osb__section">등록 사업</p>
           {postings.map((item) => {
             const here = nav?.postingId === item.id
             const count = badges[item.id] ?? 0
             return <div key={item.id} className={here ? 'osb__program is-current' : 'osb__program'}>
               {link(<><span className="osb__program-name">{item.title}</span>{count > 0 && <span className="osb-badge" aria-label={`새 신청 ${count}건`}>{badgeLabel(count)}</span>}</>,
-                officerDestination(`/officer/programs/${item.id}`), false, () => goProgram(item), 'osb__link', item.title)}
+                officerDestination(`/officer/programs/${item.id}`, 'info'), false, () => goProgram(item, 'info'), 'osb__link', item.title)}
               {here && <div className="osb__sub">
-                {link('신청 목록', officerDestination(`/officer/programs/${item.id}`, 'applications'), nav?.current === 'applications', () => goProgram(item, 'applications'), 'osb__sublink')}
-                {link('사업 설정', officerDestination(`/officer/programs/${item.id}`, 'settings'), nav?.current === 'settings', () => goProgram(item, 'settings'), 'osb__sublink')}
-                {link('사업 정보', officerDestination(`/officer/programs/${item.id}`, 'info'), nav?.current === 'info', () => goProgram(item, 'info'), 'osb__sublink')}
+                {programTabs(item.builtin).map(([key, label]) => <div key={key}>
+                  {link(label, officerDestination(`/officer/programs/${item.id}`, key), nav?.current === key, () => goProgram(item, key), 'osb__sublink')}
+                </div>)}
               </div>}
             </div>
           })}

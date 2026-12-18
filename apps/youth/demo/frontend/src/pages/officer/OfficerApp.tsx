@@ -37,7 +37,7 @@ function OfficerScreens({ headerHost }: { headerHost: HTMLElement | null }) {
 
   const toNew = useCallback(() => go({ screen: 'new' }, '/officer/programs/new'), [go])
   /** 사이드바에서 사업의 탭으로 간다. 같은 사업이어도 작업 공간을 새로 올려 주소의 탭을 다시 읽게 한다. */
-  const openProgramTab = useCallback((posting: OfficerPosting, tab: OfficerTab = 'applications') => {
+  const openProgramTab = useCallback((posting: OfficerPosting, tab: OfficerTab = 'info') => {
     if (!confirmOfficerLeave()) return
     const path = `/officer/programs/${posting.id}`
     routeUrl(path, tab === 'applications' ? {} : { tab })
@@ -62,7 +62,6 @@ function OfficerScreens({ headerHost }: { headerHost: HTMLElement | null }) {
       target={route.target}
       initialPosting={route.posting}
       management={management}
-      onApplications={openProgramTab}
       onBack={toList}
       onGone={replaceWithList}
     />
