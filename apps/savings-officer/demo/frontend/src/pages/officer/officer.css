@@ -37,6 +37,9 @@
 .btn--danger { color: var(--ui-color-danger-text); border-color: var(--ui-color-danger-border); }
 .btn--danger:hover:not(:disabled) { background: var(--ui-color-danger-bg); }
 .btn--sm { min-height: 32px; padding: 0 var(--ui-space-3); font-size: var(--ui-fs-13); }
+.btn--excel { padding: 5px 14px; border-radius: 0; font-size: 14px; font-weight: 400; line-height: 1.6; white-space: nowrap; }
+.btn--excel:not(:disabled) { background: #217346; border-color: #217346; color: #fff; }
+.btn--excel:hover:not(:disabled) { background: #185c37; border-color: #185c37; }
 
 .notice { display: flex; gap: var(--ui-space-2); align-items: flex-start; margin: 0; padding: var(--ui-space-3) var(--ui-space-4); border: 1px solid; border-radius: var(--ui-radius-8); font-size: var(--ui-fs-15); line-height: var(--ui-line-height-compact); }
 .notice__icon { font-weight: var(--ui-font-weight-bold); flex: none; }

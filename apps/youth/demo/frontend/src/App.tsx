@@ -2,7 +2,7 @@ import { confirmOfficerLeave, handleOfficerHistory } from './pages/officer/revie
 /**
  * 진입점. 주소로 신청자 쪽과 담당자 쪽 중 하나를 고른다.
  *
- *   /officer...        담당자 쪽 (사업 목록 · 새 사업 · 사업 작업 공간)
+ *   /officer...        담당자 쪽 (취업패키지 신청 관리 · 별도 사업 관리)
  *   /apply...          신청자 쪽 (신청)
  *   그 밖(/ 포함)      ?mode=officer면 담당자, 아니면 신청자 (사업 찾기 · 사업 안내)
  *
@@ -12,6 +12,7 @@ import { confirmOfficerLeave, handleOfficerHistory } from './pages/officer/revie
 import { lazy, Suspense, useEffect, useState } from 'react'
 
 import { handleApplicantHistory } from './lib/applicant-navigation.ts'
+import { officerHome } from './officer-session.ts'
 import logo from './assets/brand/jbyouthhub-logo.png'
 import { currentMode, goToHome, routeUrl, type Mode } from './navigation-url.ts'
 import './app-shell.css'
@@ -54,7 +55,7 @@ export default function App() {
 
   const goHome = () => {
     if (mode === 'officer' && !confirmOfficerLeave()) return
-    if (mode === 'officer') routeUrl('/officer')
+    if (mode === 'officer') routeUrl(officerHome(window.location.pathname))
     else goToHome()
     setScreenKey((key) => key + 1)
     window.scrollTo({ top: 0 })
@@ -65,7 +66,7 @@ export default function App() {
       <div className="app-shell app-shell--officer">
         <header className="shell">
           <div className="shell__inner">
-            <button className="shell__home" type="button" onClick={goHome} aria-label="사업 목록으로 이동">
+            <button className="shell__home" type="button" onClick={goHome} aria-label="처음으로">
               <img className="shell__logo" src={logo} alt="전북청년허브센터" />
             </button>
             <span className="shell__role">담당자</span>

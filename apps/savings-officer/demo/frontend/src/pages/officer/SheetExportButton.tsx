@@ -3,7 +3,7 @@ import { fetchOfficerSheet, type OfficerListQuery, type OfficerRow } from '../..
 import { HttpError } from '../../lib/http-error.ts'
 
 /**
- * 목록 화면의 '엑셀로 저장'(묶음 B3).
+ * 목록 화면의 '엑셀 저장'(묶음 B3).
  *
  * P4 허용 목록(`OFFICER_SHEET_ALLOWLIST`)에 오른 파일이다. 서버가 만든 신청 목록 표(xlsx)를 받아 이 기기에 파일로
  * 저장한다. 표에는 원본 서류와 파일 주소가 없고, 정한 열만 들어 있다. 저장한 파일은 이 PC에 남는다.
@@ -35,8 +35,8 @@ export default function SheetExportButton({ query, shown, disabled }: {
     } finally { setBusy(false) }
   }
   return <span className="officer__sheet">
-    <button type="button" className="btn btn--sm" disabled={busy || disabled} onClick={() => { void save() }}
-      title={`현재 탭의 검색 결과 ${shown.length}건을 화면 순서대로 저장합니다. 원본 서류는 포함하지 않습니다.`}>{busy ? '표 만드는 중…' : '엑셀로 저장'}</button>
+    <button type="button" className="btn btn--sm btn--excel" disabled={busy || disabled} onClick={() => { void save() }}
+      title={`현재 탭의 검색 결과 ${shown.length}건을 화면 순서대로 저장합니다. 원본 서류는 포함하지 않습니다.`}>{busy ? '표 만드는 중…' : '엑셀 저장'}</button>
     {message && <span className="officer__error" role="alert">{message}</span>}
   </span>
 }

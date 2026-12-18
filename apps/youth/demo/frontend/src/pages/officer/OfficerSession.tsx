@@ -1,7 +1,7 @@
 import { confirmOfficerLeave } from './review-navigation.ts'
 import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { officerReturnPath } from '../../officer-session.ts'
+import { OFFICER_HOME, officerHome, officerReturnPath } from '../../officer-session.ts'
 import { createModernNavigationRegistration, OfficerNavigationContext } from './officer-navigation-context.ts'
 import './officer-fonts.css'
 import './officer-session.css'
@@ -11,6 +11,8 @@ import './officer-entry-modern.css'
 
 export default function OfficerSession({ children, headerHost = null }: { children: ReactNode; headerHost?: HTMLElement | null }) {
   const loginPage = window.location.pathname === '/officer/login'
+  const destination = loginPage ? officerReturnPath(new URLSearchParams(window.location.search).get('returnTo')) : window.location.pathname
+  const jobLogin = officerHome(destination.split('?')[0]) === OFFICER_HOME
   const [reauthenticate, setReauthenticate] = useState(false)
   const [sessionCheck, setSessionCheck] = useState(0)
   const [ready, setReady] = useState(false)
@@ -41,7 +43,7 @@ export default function OfficerSession({ children, headerHost = null }: { childr
             setReady(true); setReauthenticate(false)
             expiryTimer = setTimeout(expired, remaining)
           }
-          else if (response.status === 401) expired()
+          else if (response.status === 401) setReauthenticate(true)
           else setError(response.status === 503 ? '일시적으로 담당자 세션을 확인할 수 없습니다 (503).' : '담당자 세션을 확인하지 못했습니다.')
         }
       }).catch(() => { if (active) setError('서버에 연결하지 못했습니다. 다시 시도해 주세요.') })
@@ -59,26 +61,43 @@ export default function OfficerSession({ children, headerHost = null }: { childr
       const body = await response.json().catch(() => null) as { detail?: string } | null
       setPassword('')
       if (!response.ok) { setError(body?.detail || '로그인하지 못했습니다.'); return }
-      if (loginPage) window.location.replace(officerReturnPath(new URLSearchParams(window.location.search).get('returnTo')))
+      if (loginPage) window.location.replace(destination)
       else { setReady(true); setReauthenticate(false); setError(''); setSessionCheck((value) => value + 1) }
     } catch { setError('서버에 연결하지 못했습니다. 다시 시도해 주세요.') }
     finally { setBusy(false) }
   }
+  const logout = async () => {
+    if (busy || !confirmOfficerLeave()) return
+    setBusy(true)
+    try {
+      const response = await fetch('/api/officer/logout', { method: 'POST', credentials: 'same-origin' })
+      if (!response.ok && response.status !== 401) throw new Error()
+      window.location.replace(OFFICER_HOME)
+    } catch {
+      setReady(false)
+      setReauthenticate(true)
+      setError('로그아웃을 확인하지 못했습니다. 다시 로그인해 주세요.')
+      setBusy(false)
+    }
+  }
   const loginForm = <main className="om officer-login om-entry-login"><form onSubmit={(event) => void login(event)}>
-    <span className="officer-login__eyebrow">전북 청년정책 · 담당자</span>
+    <span className="officer-login__eyebrow">{jobLogin ? '전북청년 취업지원패키지 · 담당자' : '전북 청년정책 · 사업 관리'}</span>
     <h1>담당자 로그인</h1>
     <label htmlFor="officer-password">담당자 비밀번호</label>
     <input id="officer-password" type="password" autoComplete="current-password" required autoFocus value={password}
-      disabled={busy} onChange={(event) => setPassword(event.target.value)} />
-    {error && <p role="alert">{error}</p>}
+      aria-invalid={!!error} aria-describedby={error ? "officer-login-error" : undefined} disabled={busy} onChange={(event) => setPassword(event.target.value)} />
+    {error && <p id="officer-login-error" role="alert">{error}</p>}
     <button className="btn btn--primary" disabled={busy} type="submit">{busy ? '확인 중' : '로그인'}</button>
   </form></main>
   if (loginPage) return loginForm
-  if (!ready && !reauthenticate) return <main className="om officer-login om-entry-login"><p role={error ? 'alert' : 'status'}>{error || '담당자 세션을 확인하고 있습니다.'}</p><button type="button" className="btn" onClick={() => { setError(''); setSessionCheck((value) => value + 1) }}>다시 시도</button></main>
+  if (!ready && !reauthenticate) return <main className="om officer-login om-entry-login">
+    <p role={error ? 'alert' : 'status'}>{error || '담당자 세션을 확인하고 있습니다.'}</p>
+    {error && <button type="button" className="btn" onClick={() => { setError(''); setSessionCheck((value) => value + 1) }}>다시 시도</button>}
+  </main>
   // 로그인 상태 줄은 머리글 오른쪽 자리가 있으면 그곳에 그린다. 서랍이 있는 화면은 서랍의 로그아웃을 쓴다.
-  const sessionBar = <div className="officer-session-bar"><span>담당자 로그인됨</span><button type="button" className="btn" onClick={() => {
-    if (!confirmOfficerLeave()) return
-    void fetch('/api/officer/logout', { method: 'POST', credentials: 'same-origin' }).then(() => window.location.replace('/officer/login'))
-  }}>로그아웃</button></div>
+  const sessionBar = <div className="officer-session-bar">
+    <span>담당자 로그인됨</span>
+    <button type="button" className="btn" disabled={busy} onClick={() => void logout()}>로그아웃</button>
+  </div>
   return <OfficerNavigationContext.Provider value={registerModernDrawer}>{!reauthenticate && modernDrawerCount === 0 && (headerHost ? createPortal(sessionBar, headerHost) : sessionBar)}<div hidden={reauthenticate} inert={reauthenticate}>{ready && children}</div>{reauthenticate && loginForm}</OfficerNavigationContext.Provider>
 }

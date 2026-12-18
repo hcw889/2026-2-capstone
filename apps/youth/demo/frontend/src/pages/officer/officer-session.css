@@ -1,1 +1,4 @@
 .officer-login{max-width:460px;margin:72px auto;padding:36px;background:#fff;border:1px solid var(--ui-color-border);border-radius:12px;color:var(--ui-color-text)}.officer-login form{display:grid;gap:16px}.officer-login h1{margin:0;font-size:26px}.officer-login p{margin:0;line-height:1.6}.officer-login label{font-weight:600}.officer-login input{min-height:44px;padding:8px 12px;border:1px solid #9aaaba;border-radius:6px;font:inherit}.officer-login [role=alert]{color:var(--ui-color-danger-text)}.officer-login__eyebrow,.officer-login small{font-size:13px;color:var(--ui-color-text-muted)}.officer-session-bar{max-width:1440px;margin:auto;padding:8px 24px;display:flex;justify-content:flex-end;align-items:center;gap:14px;font-size:13px}
+
+.officer-login form { grid-template-columns: minmax(0, 1fr); }
+.officer-login input { min-width: 0; }

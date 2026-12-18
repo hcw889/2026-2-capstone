@@ -103,6 +103,15 @@ def officer_item(client, posting_id):
 # ---------------------------------------------------------------- built-in row
 
 
+def test_officer_job_home_excludes_other_postings(client):
+    created(client)
+    published(client, title="FAKE 일반 사업")
+    path = "/api/officer/postings?job_package_only=true"
+    assert TestClient(app).get(path).status_code == 401
+    assert client.get(path).json()["items"] == [officer_item(client, builtin_row().id)]
+    assert len(client.get("/api/officer/postings").json()["items"]) == 3
+
+
 def test_job_guidance_defaults_without_writing_to_the_posting(client):
     row = builtin_row()
     guidance = client.get(f"/api/postings/{row.id}").json()["guidance_text"]
