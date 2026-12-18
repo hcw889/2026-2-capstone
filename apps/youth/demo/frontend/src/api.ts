@@ -782,6 +782,8 @@ export interface OfficerListQuery {
 }
 
 export interface OfficerList {
+  /** 취업패키지 전체 상태 저장에 쓰는 관할·검색·기간 내 목록 버전. */
+  job_sheet_version?: string
   role: OfficerRole
   scope: {
     region: string

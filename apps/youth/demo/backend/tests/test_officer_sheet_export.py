@@ -5,11 +5,13 @@ from xml.etree import ElementTree
 
 from fastapi.testclient import TestClient
 
+from demo.backend import models
 from demo.backend.api.officer_export import SHEET_COLUMNS, SHEET_MEDIA_TYPE
 from demo.backend.main import app
 from demo.backend.tests.test_applicant_cancel import seeded, cancel
 from demo.backend.tests.test_generic_officer import submitted
 from demo.backend.tests.test_generic_programs import client  # noqa: F401
+from demo.backend.tests.test_job_support import add_items
 from demo.backend.tests.run_p4_scenarios import OFFICER_SHEET_ALLOWLIST
 from demo.backend.xlsx_sheet import build_xlsx
 
@@ -48,11 +50,13 @@ def test_text_stays_text_numbers_stay_numbers_and_xml_is_safe():
     assert 's="1"' in raw.split("</row>")[0]  # header row uses the bold style
 
 
-def listing(client, program="job_package", **kwargs):
-    params = dict(program=program, role="province", **kwargs)
+def listing(client, program="job_package", *, role="province", all_statuses=False, **kwargs):
+    params = dict(program=program, role=role, **kwargs)
     response = client.get("/api/officer/applications", params=params)
     assert response.status_code == 200, response.text
     data = response.json()
+    if all_statuses:
+        params.update(all_statuses=True, job_sheet_version=data["job_sheet_version"])
     return {
         **params, "page": data["page"], "page_size": data["page_size"], "total": data["total"],
         "visible": [{"application_id": r["application_id"], "revision": r["revision"]} for r in data["rows"]],
@@ -95,6 +99,8 @@ def test_generic_sheet_only_exports_requested_posting(client, monkeypatch):
     assert response.status_code == 200
     rows, raw = sheet_cells(response.content)
     assert len(rows) == 2 and rows[1][0] == application["application_no"]
+    assert rows[0] == list(SHEET_COLUMNS) and "autoFilter" not in raw
+    assert client.post(PATH, json=dict(body, all_statuses=True)).status_code == 400
     assert "FAKE-CANCEL" not in raw and "synthetic.pdf" not in raw
     assert client.post(PATH, json=dict(body, program="job_package")).status_code == 409
     assert client.post(PATH, json=dict(body, program="posting_999999")).status_code == 404
@@ -104,3 +110,106 @@ def test_export_exception_is_limited_to_sheet_files():
     assert set(OFFICER_SHEET_ALLOWLIST) == {
         "backend/api/officer_export.py", "frontend/src/pages/officer/SheetExportButton.tsx",
     }
+
+
+def job_application(client, number, *, region="전주시", name="가상신청", holder="가상예금주", **kwargs):
+    identifier = seeded(client, number, **kwargs)
+    with models.get_session() as session:
+        app = session.get(models.Application, identifier)
+        app.form1_json = {
+            "name": name, "address": f"전북특별자치도 {region} 가상동 0",
+            "accountHolder": holder, "bankName": "합성은행", "accountNo": f"00{number}-012-03",
+            "email": "private@example.invalid", "job.signature": "synthetic-original",
+        }
+        session.add(app)
+        session.commit()
+    return identifier
+
+
+def test_job_tabs_and_all_statuses_export_one_row_per_number(client):
+    applied = job_application(client, 1)
+    selected = job_application(client, 2, decision="approve", status=models.STATUS_DECIDED)
+    supplement = job_application(client, 3)
+    rejected = job_application(client, 4, decision="reject", status=models.STATUS_DECIDED, holder="=1+1")
+    cancelled = job_application(client, 5)
+    assert cancel(client, cancelled).status_code == 200
+    job_application(client, 6, status=models.STATUS_DRAFT)
+    add_items(applied, ("suit", 70_000), ("interview", None), ("interview", None), ("photo", 15_000))
+    add_items(selected, ("certificate", 32_000))
+    add_items(supplement, ("photo", 17_000))
+    add_items(rejected, ("photo", 30_000))
+    request = client.post(f"/api/officer/applications/{supplement}/supplement-request",
+                          json={"message": "예금주 확인", "expected_revision": 1})
+    assert request.status_code == 200
+    header = ["신청번호", "시군", "읍면동", "접수일시", "구분", "지급처", "은행", "계좌번호", "지급액", "처리 상태", "보완 상태"]
+    expected = []
+    for number, (key, label, amount) in enumerate([
+        ("applied", "신청", "165000"), ("selected", "선정", "32000"),
+        ("supplement", "보완요청", "17000"), ("rejected", "반려", "20000"),
+    ], 1):
+        body = listing(client, queue=key)
+        response = client.post(PATH, json=body)
+        assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+        rows, raw = sheet_cells(response.content)
+        assert len(rows) == 2 and rows[0] == header
+        assert rows[1][0] == f"FAKE-CANCEL-{number:03}"
+        assert rows[1][6:] == ["합성은행", f"00{number}-012-03", amount, label,
+                               "보완 요청 중" if key == "supplement" else None]
+        assert '<autoFilter ref="A1:K2"' in raw
+        expected.append(rows[1])
+
+    body = listing(client, queue="selected", all_statuses=True, sort="submitted", page_size=1)
+    response = client.post(PATH, json=body)
+    rows, raw = sheet_cells(response.content)
+    assert rows == [header, *expected]
+    assert rows[1][4] == "면접비 1회차, 면접비 2회차, 면접정장비 1회차, 면접사진비 1회차"
+    assert rows[1][5] == rows[2][5] == "가상예금주" and rows[1][0] != rows[2][0]
+    assert rows[4][5] == "=1+1"
+    xml = ElementTree.fromstring(raw)
+    assert xml.find("m:autoFilter", NS).get("ref") == "A1:K5"
+    assert xml.find(".//m:c[@r='H2']", NS).get("t") == "inlineStr"
+    assert xml.find(".//m:c[@r='I2']/m:v", NS).text == "165000"
+    assert xml.find(".//m:f", NS) is None
+    assert all(text not in raw for text in ("가상신청", "private@example", "synthetic-original", "가상 메모", "예금주 확인"))
+
+
+def test_job_all_statuses_scope_empty_tab_and_stale_list(client):
+    first = job_application(client, 1)
+    job_application(client, 2, region="군산시")
+    job_application(client, 3, day=4)
+    job_application(client, 4, name="검색제외")
+    job_application(client, 5, decision="approve", status=models.STATUS_DECIDED)
+    filters = dict(role="city", region="전주시", q="가상신청", submitted_from="2026-11-01",
+                   submitted_to="2026-11-03", sort="latest", all_statuses=True)
+    empty = listing(client, queue="supplement", **filters)
+    assert empty["visible"] == [] and empty["total"] == 0
+    rows, raw = sheet_cells(client.post(PATH, json=empty).content)
+    assert [r[0] for r in rows[1:]] == ["FAKE-CANCEL-005", "FAKE-CANCEL-001"]
+    assert "002-012-03" not in raw
+    assert client.post(PATH, json=dict(empty, all_statuses=False)).status_code == 422
+    body = listing(client, queue="selected", **filters)
+    assert TestClient(app).post(PATH, json=body).status_code == 401
+    assert client.post(PATH, json=dict(body, role="town")).status_code == 403
+    assert client.post(PATH, json=dict(body, role="province")).status_code == 409
+    assert client.post(PATH, json=dict(body, region="군산시")).status_code == 409
+    assert client.post(PATH, json=dict(body, job_sheet_version=None)).status_code == 409
+    assert client.post(PATH, json=dict(body, visible=[])).status_code == 422
+    assert client.post(PATH, json=dict(body, visible=[dict(body["visible"][0], revision=99)])).status_code == 409
+    assert client.post(PATH, json=dict(body, accountNo="000")).status_code == 422
+    # 다른 탭이 바뀌면 전체 저장만 중단한다. 선택한 탭의 보이는 행은 그대로다.
+    assert client.post(f"/api/officer/applications/{first}/supplement-request",
+                       json={"message": "확인 요청", "expected_revision": 1}).status_code == 200
+    assert client.post(PATH, json=body).status_code == 409
+    assert client.post(PATH, json=dict(body, all_statuses=False)).status_code == 200
+
+
+def test_job_sheet_checks_current_page_and_exports_every_matching_page(client):
+    job_application(client, 1)
+    job_application(client, 2, decision="reject", status=models.STATUS_DECIDED)
+    job_application(client, 3)
+    for all_statuses, numbers in [(False, [3, 1]), (True, [3, 2, 1])]:
+        body = listing(client, queue="applied", page=2, page_size=1, sort="latest", all_statuses=all_statuses)
+        assert len(body["visible"]) == 1
+        rows, _ = sheet_cells(client.post(PATH, json=body).content)
+        assert [row[0] for row in rows[1:]] == [f"FAKE-CANCEL-{n:03}" for n in numbers]
+        assert client.post(PATH, json=dict(body, page=1)).status_code == 409

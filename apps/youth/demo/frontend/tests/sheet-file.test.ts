@@ -32,3 +32,19 @@ test('엑셀 파일 이름은 안전한 서버 제안만 사용한다', () => {
     assert.equal(sheetFileName("filename*=UTF-8''" + value), '신청목록.xlsx')
   }
 })
+
+test('전체 상태는 현재 탭과 조회 조건을 유지하고 서버의 목록 버전을 보낸다', () => {
+  const list = {
+    role: { key: 'city' }, scope: { region: '전주시', town: '' },
+    filters: { applied: { program: 'job_package', queue: 'selected', q: '가상', submitted_from: '2026-11-01',
+      submitted_to: '2026-11-05', sort: 'submitted' } },
+    job_sheet_version: 'a'.repeat(64), page: 1, page_size: 20, total: 0, rows: [],
+  }
+  const current = sheetRequest(list)
+  assert.equal('all_statuses' in current, false)
+  assert.deepEqual(sheetRequest(list, true), { ...current, all_statuses: true, job_sheet_version: list.job_sheet_version })
+  assert.equal(current.region, '전주시')
+  assert.equal(current.queue, 'selected')
+  assert.equal(current.submitted_from, '2026-11-01')
+  assert.equal(current.submitted_to, '2026-11-05')
+})

@@ -15,6 +15,7 @@ SQL ORDER BY로 표현하기 어려운 복합 키인데다, 데모 규모에서�
 비용이 없다. 실서비스로 옮길 때 `tiebreak_json`을 정렬 컬럼으로 승격하면 된다.
 """
 
+import hashlib
 import math
 
 from datetime import date, datetime, timedelta
@@ -623,7 +624,7 @@ def application_list_data(
     *, role: str, region: str | None, town: str | None, program: str | None,
     status: str | None, ai_status: str | None, submitted_from: str | None,
     submitted_to: str | None, sort: str | None, queue: str | None, q: str | None,
-    page: int, page_size: int | None,
+    page: int, page_size: int | None, all_job_statuses: bool = False,
 ) -> dict[str, Any]:
     """목록과 엑셀의 필터·정렬을 공유한다. 전체 범위(None)는 내부 호출에서만 쓴다."""
     try:
@@ -673,7 +674,17 @@ def application_list_data(
     # 처리 완료 가운데 반려한 건. 목록의 '반려' 탭 건수이며 처리 완료 건수에 이미 들어 있다.
     rejected_count = sum(1 for e in rows if e.decision == DECISION_REJECT)
 
-    if queue:
+    # 전체 저장 시 화면에 없는 다른 탭과 페이지의 변경도 확인한다.
+    sheet_version = {}
+    if job_view and role in (ROLE_CITY, ROLE_PROVINCE):
+        digest = hashlib.sha256()
+        digest.update(f"{role}|{picked_region}|{picked_town}|".encode())
+        for entry in sorted(rows, key=lambda e: e.app.id):
+            revision = entry.review.revision if entry.review else None
+            digest.update(f"{entry.app.id}:{revision}:{group(entry)};".encode())
+        sheet_version["job_sheet_version"] = digest.hexdigest()
+
+    if queue and not (job_view and all_job_statuses):
         rows = [e for e in rows if group(e) == queue]
     if ai_status:
         rows = [e for e in rows if e.ai_status == ai_status]
@@ -754,6 +765,7 @@ def application_list_data(
         "quota": quota,
         "first_come": _first_come_summary(program),
         "queues": queue_counts,
+        **sheet_version,
         "rejected": rejected_count,
         "total": total,
         "page": page,

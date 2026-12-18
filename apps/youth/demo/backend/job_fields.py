@@ -17,16 +17,22 @@ def cost_key(item):
     return f"job.{item.item_type}.{item.count_index}.{suffix}"
 
 
+def current_values(form, history, targets):
+    """서명한 최초 신청서에 제출 완료된 보완만 순서대로 반영한다."""
+    values = dict(form or {})
+    for record in [*(history or []), {"targets": targets}]:
+        for row in record.get("targets") or []:
+            if row.get("slot_key") == MESSAGE_SLOT:
+                for change in row.get("changes", []):
+                    values[change["key"]] = change["after"]
+    return values
+
+
 def job_fields(app, items, review=None):
-    values = dict(app.form1_json or {})
+    values = current_values(app.form1_json, review and review.supplement_history_json,
+                            review and review.supplement_targets_json)
     birth = parse_ymd(values.get("birth"))
     values["birth"] = birth.isoformat() if birth else ""
-    if review:
-        for record in [*(review.supplement_history_json or []), {"targets": review.supplement_targets_json}]:
-            for row in record.get("targets") or []:
-                if row.get("slot_key") == MESSAGE_SLOT:
-                    for change in row.get("changes", []):
-                        values[change["key"]] = change["after"]
     result = []
 
     def add(key, label, kind="text", editable=True):
