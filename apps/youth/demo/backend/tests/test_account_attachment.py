@@ -136,7 +136,7 @@ def test_encrypted_bankbook_rejected(client):
 
 def test_job_package_identity_forms_upload_submit_api_journey(client):
     aid = identify(client)
-    form = {"address": "전북특별자치도 전주시 완산구 합성동 0", "gender": "여", "mobile": "010-1111-2222",
+    form = {"address": "전북특별자치도 전주시 완산구 합성동 0", "mobile": "010-1111-2222",
             "email": "fake@example.test", "bankName": "가상은행", "accountNo": "000-FAKE-000", "accountHolder": "김청년"}
     assert client.patch(f"/api/applications/{aid}", json={"form1": form}).status_code == 200
     assert client.post(f"/api/applications/{aid}/self-check", json={"answers": {"1": "예", "2": "예"}}).json()["eligible"]
@@ -151,6 +151,7 @@ def test_job_package_identity_forms_upload_submit_api_journey(client):
                                files={"file": (name, (samples / name).read_bytes(), "application/pdf")})
         assert response.status_code == 200, response.text
     final = client.get(f"/api/applications/{aid}/final-check").json()
+    assert all(item["label"] != "성별" and item["value"] for item in final["form_summary"])
     assert final["can_submit"], final["blockers"]
     response = client.post(f"/api/applications/{aid}/submit")
     assert response.status_code == 200, response.text

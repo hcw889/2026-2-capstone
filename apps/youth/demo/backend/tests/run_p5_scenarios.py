@@ -470,12 +470,11 @@ def test_s10_end_to_end(client) -> int:
     check("선착순 안내", final["first_come"]["quota"], 900)
     check("최종 확인 화면에도 예상 지원금", final["subsidy"]["total_granted"], 193000)
     check(
-        "요약에 거주기간·근로사항이 없다",
+        "요약에 신청서에서 묻지 않는 성별·거주기간·근로사항이 없다",
         [f["label"] for f in final["form_summary"]],
         [
             "신청자 이름",
             "생년월일",
-            "성별",
             "주소",
             "연락처",
             "입금 받을 계좌",
