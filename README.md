@@ -1,14 +1,19 @@
 # 전북 청년정책 신청서류 검토 시스템
 
-Capstone Team: **온잇(ON:IT)**.
+**온잇(ON:IT) · 개발사 인수인계**
 
-> **공식 단일 Monorepo: 이 저장소 하나로 전체 시스템을 받습니다.** 두배적금(신청자·담당자)과 청년 취업지원패키지·범용 청년사업(youth)의 실행 코드가
-> 모두 `apps/` 아래에 있습니다. 다른 저장소를 더 받을 필요가 없습니다. 인수인계 문서는 [handoff/README.md](handoff/README.md)에서 시작하세요.
+| 필요한 작업 | 먼저 볼 문서 |
+|---|---|
+| 허브센터·취업패키지를 서버에 연결하고 검수 | [서버 연동 인수인계와 검수표](handoff/34-youth-server-integration.md) |
+| 두배적금 신청자·담당자 연결 및 전체 서비스 설치 | [Linux 서버 구성](handoff/30-linux-install-and-run.md) |
+| 기관 협의, 자료 인수, 권한·라이선스 확인 | [전달·수령 체크리스트](handoff/09-delivery-and-receipt.md) · [기술 문서 색인](handoff/README.md) |
+
+실행 소스는 이 저장소의 `apps/`에 모두 있습니다. **허브센터 사업 관리**(`/officer/programs`)와 **취업패키지 심사**(`/officer`)는 같은 youth 웹 빌드와 API를 사용합니다. 두배적금은 별도 백엔드를 사용합니다. 서버에는 Git에서 받은 소스를 기준으로 설치하고 OCR 모델, 승인된 서식과 인증 설정은 별도로 준비합니다.
 
 전북대학교 캡스톤디자인 교과목에서 전북특별자치도청과 협력해 수행한 학생 팀 프로젝트입니다. 신청자의 서식 작성·서류 업로드와
 담당자의 원본·판독 근거 검토를 OCR·Document AI와 명시적 규칙으로 연결합니다. 도청 공식 운영 시스템으로 배포되었거나 운영 승인을
 받은 서비스가 아닙니다. 실제 행정 운영과 업무 시간 절감 효과는 검증하지 않았으며, 실서류에 대한 일반화 성능은 입증되지 않았습니다.
-최종 전달 대상: 청년허브센터.
+전달 대상은 전북청년허브센터와 서버 연동을 맡은 개발사입니다.
 
 ## 1. 폴더 구조
 
@@ -17,7 +22,7 @@ Capstone Team: **온잇(ON:IT)**.
 ├─ apps/                      공식 실행 코드 (2026-11-30 통합, 아래 '원본 개발 이력 및 보존용 저장소')
 │  ├─ savings-officer/        두배적금 공용 백엔드(신청자·담당자 API, OCR·Document AI) + 담당자 화면
 │  ├─ savings-applicant/      두배적금 신청자 화면 (안의 demo/backend는 분리 당시 보존 사본 — 실행 금지)
-│  ├─ youth/                  취업지원패키지·범용 청년사업 독립 백엔드 + 신청자·담당자 화면
+│  ├─ youth/                  허브센터·취업지원패키지 백엔드 + 신청자·담당자 화면
 │  └─ SOURCES.json            각 앱의 원본 저장소·SHA·트리, 모델 해시, 공통 OCR manifest
 ├─ scripts/                   설치·모델·실행·회귀 시험 (아래 '빠른 시작')
 ├─ handoff/                   인수인계 문서·최신 감사 색인(handoff/README.md), 검증 도구(handoff/verification/)
@@ -26,6 +31,11 @@ Capstone Team: **온잇(ON:IT)**.
 ```
 
 ## 2. 빠른 시작 (macOS arm64, CPython 3.14, Node 26에서 검증)
+
+서버 연동에는 [개발사 안내](handoff/34-youth-server-integration.md)를 따릅니다. 아래 절차는 로컬에서 전체 시스템을 재현할 때만 사용합니다.
+
+<details>
+<summary>선택 사항 · 가상 자료로 로컬 실행 및 회귀 시험</summary>
 
 ```bash
 git clone https://github.com/zohijin-k/26-2-capstone.git && cd 26-2-capstone
@@ -48,6 +58,8 @@ scripts/stop.sh             # 위 스크립트가 띄운 서버 끄기
 - 합성 데이터만 씁니다. 실서류·주민번호·운영 DB를 넣지 않습니다. 외부 전송(전북AI OCR·LLM)은 scripts가 항상 끕니다.
 - 다른 OS: 해시 잠금은 macOS arm64 전용입니다. `ONIT_UNLOCKED=1 scripts/setup.sh`는 잠금 없는 설치입니다. Linux(Ubuntu)의 준비물·설치·확인 범위와 서버로 띄울 때 알아 둘 것은 [handoff/30 Linux에서 설치·실행](handoff/30-linux-install-and-run.md)에, 11-30 Linux 컨테이너 검증은 [최종 평가](handoff/13-final-quality-evaluation.md)에 있습니다.
 - 자세한 절차·기대 결과·문제 해결: [handoff/06 실행과 검증](handoff/06-run-and-verify.md).
+
+</details>
 
 ## 3. 원본 개발 이력 및 보존용 저장소
 
@@ -88,7 +100,7 @@ scripts/stop.sh             # 위 스크립트가 띄운 서버 끄기
 불확실성을 부적합으로 단정하지 않습니다. 담당자는 원본과 판독 근거를 대조해야 하며, 시스템의 서류 판정이 자동 최종 심사를 뜻하지 않습니다.
 
 판독은 별도 작업 프로세스에서 한 건씩, 작업량 한도 안에서만 돕니다. 읽지 못하거나 불확실하면 부적합으로 단정하지 않고 담당자 확인으로
-보냅니다. 새로 올린 지원 PDF는 모든 쪽을 화면에 그려 자체 OCR로 다시 읽습니다. 글자층과 핵심 항목이 일치하고 서류별 검증도 통과하면
+보냅니다. 취업패키지는 주민등록초본만 자동 판독하며 그 밖의 증빙은 담당자가 원본을 확인합니다. 자동 판독 대상 PDF는 모든 쪽을 화면에 그려 자체 OCR로 다시 읽습니다. 글자층과 핵심 항목이 일치하고 서류별 검증도 통과하면
 담당자에게 적합으로 표시할 수 있습니다. 대조하지 못한 글자층 PDF와 스캔 초본은 계속 확인 대상입니다.
 [대조 범위와 한계](handoff/33-pdf-render-match.md), [기존 안전장치](handoff/04-safety-and-invariants.md), [기관 결정 사항](handoff/08-limitations-and-decisions.md).
 

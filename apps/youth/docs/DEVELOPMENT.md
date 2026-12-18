@@ -1,8 +1,8 @@
-# 개발 안내
+# 허브센터·취업패키지 개발 환경 재현
 
-> **통합 저장소(2026-11-30):** 이 문서는 원본 저장소 시절에 썼습니다. 지금은 저장소 루트의 `scripts/setup.sh`·`scripts/run-savings.sh`·`scripts/run-youth.sh`로 설치·실행합니다([handoff/06](../../../handoff/06-run-and-verify.md)). 아래의 `26-2-savings-officer`·`26-2-savings-applicant`·`26-2-youth`는 각각 `apps/savings-officer`·`apps/savings-applicant`·`apps/youth`입니다.
+[서버 연동과 인수 검수](../../../handoff/34-youth-server-integration.md) · [앱 개요](../README.md)
 
-OCR은 서류 사진이나 PDF에서 글자를 읽는 기술입니다.
+서버 연결만 할 때는 이 문서의 로컬 실행 단계를 건너뛰세요. 장애를 재현하거나 기능을 수정할 때만 격리된 개발 사본과 가상 자료를 사용합니다. **`?mock=1`을 붙여도 실제 API를 호출합니다.** 환경 설정과 데이터 경로를 먼저 확인하세요.
 
 ## 목차
 
@@ -19,18 +19,13 @@ OCR은 서류 사진이나 PDF에서 글자를 읽는 기술입니다.
 
 ## 저장소와 브랜치
 
-저장소는 GitHub의 `zohijin-k/26-2-youth`입니다. 청년 취업지원패키지 신청자 화면과 담당자 화면을 함께 다루며, 기준 브랜치는 `main`입니다. 신청자 화면은 별도 저장소였던 `26-2-youth-applicant`의 내용을 이 저장소에 합친 것입니다. 이 저장소(이전 이름 `26-2-youth-officer`)의 기존 clone은 작업 중인 변경을 확인한 뒤 `git checkout main && git pull`로 갱신합니다. `26-2-youth-applicant`의 clone은 갱신되지 않으므로 이 저장소를 새로 clone합니다. git을 쓰지 않으면 저장소 첫 화면에서 브랜치가 `main`인지 확인하고 Code → Download ZIP으로 받습니다.
-
-이전 통합 저장소의 기능 브랜치 목록은 이 저장소의 브랜치 현황이 아닙니다.
+[통합 저장소](https://github.com/zohijin-k/26-2-capstone)의 `apps/youth`가 작업 대상입니다. 기존 분리 저장소는 이력 보존용입니다. 이미 받은 작업 폴더에서는 먼저 `git status`와 `git diff`로 다른 변경을 확인하세요.
 
 ## 협업 규칙
 
-1. 작업 전 `main`을 최신으로 받습니다: `git checkout main && git pull`.
-2. 새 브랜치를 만듭니다: `git checkout -b feat/<작업-내용>`.
-3. 커밋하고 push한 뒤 GitHub에서 `main`으로 PR(변경 내용을 검토받기 위한 병합 요청)을 만듭니다.
-4. PR에 변경 내용을 적고 병합합니다. 병합한 브랜치는 삭제합니다.
-5. `main`에 직접 push하지 않습니다.
-6. 커밋 전 `git status`로 실제 서류, 환경 설정 파일, API 키가 섞이지 않았는지 확인합니다.
+- 변경은 최신 `main`을 기준으로 별도 브랜치에서 진행합니다. 관련 파일만 검토해 커밋하고 보호된 브랜치의 필수 검사를 통과한 후 PR을 병합합니다.
+- 실제 신청 자료, DB, 업로드, 환경 설정값, 비공개 자료를 공유하거나 커밋하지 않습니다. 자동 배포가 연결된 환경에서는 병합 전에 대상 서버와 배포 승인을 확인합니다.
+- 아래 폴더 경로는 `apps/youth` 기준입니다.
 
 ## 폴더 구조
 
@@ -53,53 +48,31 @@ OCR은 서류 사진이나 PDF에서 글자를 읽는 기술입니다.
 
 ## 개발 환경과 실행
 
-엔진·백엔드·시나리오 기준선은 두 화면을 합치기 전 기준 커밋 `e449c55`에서 **WSL2 Ubuntu 24.04.5 LTS · Python 3.12.3 · Node 22.23.4 · npm 10.9.9**로 측정했습니다. 두 화면을 합친 뒤에는 macOS(Python 3.14.6 · Node 26.13.1 · npm 11.20.0)에서 같은 수치와 프런트엔드 lint·build·단위 시험을 확인했고, WSL2에서는 다시 실행하지 않았습니다. Python 3.12 이상, Node 22.13 이상을 사용합니다. Windows 네이티브와 macOS의 설치 절차는 이번에 검증하지 않았습니다. 데모 로컬 OCR은 own이 기본이며 macOS에서도 모델 설치가 필요합니다.
-
-저장소 루트에서 설치합니다.
+새 개발 사본의 **통합 저장소 루트**에서 실행합니다. macOS arm64에서는 Python 3.14, Node 26과 zsh를 준비합니다. Ubuntu는 [Linux 설치 안내](../../../handoff/30-linux-install-and-run.md)의 준비물과 설치 옵션을 확인하세요. 전체 설치 스크립트는 두배적금 의존성도 함께 준비합니다.
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r demo/backend/requirements.txt -r engine_v2/requirements.txt
-python -m engine_v2.tools.fetch_own_models
-cd demo/frontend
-npm ci
-cd ../..
+# 최초 한 번. Ubuntu에서는 첫 줄 대신 ONIT_UNLOCKED=1 PYTHON=python3 scripts/setup.sh
+scripts/setup.sh
+scripts/fetch-models.sh
+scripts/verify-models.sh
 ```
-
-백엔드와 프론트엔드를 별도 터미널에서 실행합니다.
 
 ```bash
-# 터미널 1 — 저장소 루트, 가상환경 활성화 후
-python -m uvicorn demo.backend.main:app --env-file .env --reload --port 8000
+# 개발 서버 시작
+scripts/run-youth.sh
+curl -fsS http://127.0.0.1:8010/api/health
 ```
 
-담당자 인증 설정을 읽도록 `--env-file .env` 옵션을 유지해 주세요. 환경 설정을 불러오지 않으면 담당자 로그인이 차단됩니다.
-
-```bash
-# 터미널 2 — 저장소 루트에서
-cd demo/frontend
-npm run dev
-```
-
-프런트 개발 서버 주소는 <http://localhost:5173>이며, 프런트엔드 하나가 주소에 따라 두 화면 중 하나만 엽니다.
-
-| 주소 | 열리는 화면 |
+| 로컬 주소 | 확인할 기능 |
 |---|---|
-| <http://localhost:5173/> | 신청자 화면의 사업 찾기. 게시된 사업이 카드로 나옵니다. |
-| `/programs/<사업 번호>` | 신청자 화면의 사업 안내. 취업지원패키지는 신청하기가 `/apply/identity`(본인인증)로 이어집니다. |
-| `/apply/...` | 신청자 화면의 신청 흐름. 본인인증 제출 시 생성하고 이후 같은 신청을 복원합니다. |
-| <http://localhost:5173/officer> | 담당자 화면의 사업 목록. `/officer/programs/new`에서 새 사업을 올립니다. |
-| `/officer/programs/<사업 번호>` | 담당자 화면의 사업별 작업 공간. 취업지원패키지는 신청 목록과 심사 상세가 이 주소 아래에서 열립니다. |
-| 그 밖의 주소 | `?mode=officer`가 있으면 담당자 화면, 없으면 신청자 화면입니다. 예전 담당자 주소(`/officer/<역할>`, `/officer/<역할>/review/<번호>`, `?mode=officer&o_open=...`)는 취업지원패키지 작업 공간의 같은 화면으로 옮겨집니다. `mode` 없이 저장해 둔 `?o_open=...` 주소는 신청자 화면으로 열립니다. |
+| <http://127.0.0.1:5183/> | 신청자 사업 찾기. 공고 상세는 `/programs/{id}` |
+| <http://127.0.0.1:5183/officer/programs> | 허브센터 사업 목록, 취업패키지 집계와 설정 |
+| <http://127.0.0.1:5183/officer> | 취업패키지 심사 전용 화면 |
+| <http://127.0.0.1:8010/docs> | 개발용 API 명세 |
 
-신청자 쪽과 담당자 쪽을 고르는 규칙은 `demo/frontend/src/navigation-url.ts`의 `currentMode()`에 있고, `demo/frontend/src/App.tsx`가 그 결과에 따라 한쪽 입구(`pages/applicant/ApplicantApp.tsx` 또는 `pages/officer/OfficerApp.tsx`)만 불러옵니다. 각 입구가 자기 주소를 읽어 화면 하나를 올립니다.
+종료할 때 루트에서 `scripts/stop.sh youth`를 실행합니다. Vite 프록시는 기본적으로 8010을 사용합니다. 담당자 로그인 값은 개발 사본의 `apps/youth/.env`에서 관리합니다. 별도 서버로 연결하지 말고 개발 사본에 생성되는 `demo/demo.db`와 `demo/storage/`에는 가상 자료만 넣으세요.
 
-사업은 백엔드의 사업 저장소(`ProgramPosting`, `demo/backend/api/postings.py`)에 있습니다. 담당자 API는 `/api/officer/postings`, 신청자 API는 `/api/postings`이며 신청자 쪽에는 게시되거나 마감된 사업만 나갑니다. 취업지원패키지는 서버가 처음 뜰 때 게시된 사업 한 건으로 들어가고, 실제 접수 기간이 지났으면 시연을 위해 종료일을 그해 12월 31일로 넣습니다. 접수 기간은 담당자 API로 고칠 수 있고 심사 기준의 날짜와는 별개입니다. 해가 바뀌어 취업지원패키지가 마감으로 보이면 `PATCH /api/officer/postings/<사업 번호>`에 `{"apply_end": "YYYY-MM-DD"}`를 보내 기간을 늘립니다(기간을 고치는 화면은 아직 없습니다). 관리형 새 사업은 입력칸 확인·확정 후 게시하면 사업 찾기와 온라인 신청에 연결됩니다. 화면을 오가는 탭은 없습니다.
-
-담당자 화면의 기존 합성 목업은 <http://localhost:5173/officer?mock=1>, 실제 API 목록만 확인하려면 <http://localhost:5173/officer?mock=0>을 사용합니다. 목업은 담당자 화면에만 있고 DB를 채우지 않으며 처리 결과는 새로고침하면 초기화됩니다. 신청 흐름(`/apply/...`)은 열릴 때 같은 탭에 저장된 신청을 복원하고, 본인인증 제출 시에만 신청을 새로 만듭니다. 사업 찾기와 사업 안내는 신청 건을 만들지 않습니다. 두 쪽 모두 백엔드를 함께 실행합니다. FastAPI 문서는 <http://localhost:8000/docs>입니다.
-
-시나리오 시험용 가상 PDF는 `demo/fixtures/samples/`가 없으면 시험에서 자동 생성합니다. 담당자 합성 목업 시연에는 이 PDF 생성이나 DB 초기화가 필요하지 않습니다. 신청자 화면에서 만든 신청 건은 `demo/demo.db`와 `demo/storage/`에 남습니다. 개발 중 DB·업로드 저장소 초기화가 필요하면 서버를 멈추고 `python -m demo.backend.reset --dry-run`으로 삭제 대상을 먼저 확인합니다. 서류 업로드 단계 시험용 `seed_application` 도구의 사용법은 [데모 안내](../demo/README.md#3-기동)에 있습니다.
+취업패키지 기간 및 신청자 안내문은 허브센터에서 사업을 선택한 뒤 **사업 설정**에서 수정합니다. 사업 기간과 심사 기준일은 별개입니다. 운영용 서식 설치 방법은 [서버 연동 안내](../../../handoff/34-youth-server-integration.md)에 있습니다. 아래 엔진·개별 시험 명령의 작업 경로는 별도 표기가 없으면 `apps/youth`이며 Python은 해당 앱의 가상환경을 사용합니다.
 
 ## OCR 판독 설정
 
@@ -125,31 +98,16 @@ own의 현재 평가는 합성 서류 3종(주민등록초본·납부확인서·
 
 ## 확인 및 테스트
 
-테스트는 가상 데이터와 임시 저장소를 사용합니다. 시나리오 전체와 OCR 엔진 테스트는 저장소 루트에서 실행합니다.
+`apps/youth`에서 아래 명령으로 CI의 가상 자료 검사와 프런트 검증을 재현합니다. OCR을 끈 CI 검사는 실제 모델로 가상 초본을 읽는 시험과 구분하세요.
 
 ```bash
-for f in demo/backend/tests/run_p*_scenarios.py; do echo "== $f"; python -m demo.backend.tests.$(basename "$f" .py) || echo "FAILED $f"; done
-python -m pip install pytest
-python -m pytest engine_v2/tests -q -ra
-python -m pytest demo/backend/tests -q -ra
+CI_SYNTHETIC_ROOT="$(mktemp -d)" PYTHONPATH="$PWD/.github/ci/safety:$PWD" \
+  JBAI_API_KEY='' JBAI_ALLOW_REAL_DOCS=false PROGRAM_LLM_ENABLED=false ENGINE_V2_OCR=off \
+  .venv/bin/python .github/ci/backend.py
+(cd demo/frontend && npm run lint && npm run build && node ../../.github/ci/frontend.mjs)
 ```
 
-`e449c55`의 WSL2 기준선은 엔진 1,264개 통과·합성 글꼴 누락 3개 건너뜀, 백엔드 1,227개 통과입니다. 건너뛴 3개는 `engine_v2/tests/test_own_format_integration.py`의 시험으로, own 모델을 설치한 상태에서 합성 글꼴을 `python -m engine_v2.tools.fetch_synth_fonts`로 `engine_v2/data/synth_fonts/`에 받아 두면 함께 실행되어 엔진 기준선은 1,267개 통과가 됩니다. 시나리오 18개는 확인 1,885개 통과·실패 0이며 P14의 원본 서식 8개 검증도 통과했습니다. Apple Vision 관련 시험 건너뜀은 없고 `ocrmac` 설치는 Darwin 조건에 따라 제외됩니다. 위 반복문은 한 시나리오가 실패해도 나머지를 계속 실행합니다. 사업 저장소를 넣은 뒤 백엔드는 시험 62개가 늘어 1,289개, 신청 목록의 탭·검색·확인 필요 사유와 일괄 승인 제한을 넣은 뒤 28개가 더 늘어 1,317개, 범용 사업 작업에서 95개가 더 늘어 1,412개 통과입니다(macOS Python 3.12.16에서 확인).
-
-프론트엔드 타입 검사·린트·빌드와 단위 시험은 다음과 같습니다.
-
-```bash
-cd demo/frontend
-npm run lint
-npm run build
-node --test src/forms/phone.test.ts src/pages/officer/bulk-actions.test.ts src/lib/*.test.ts tests/*.test.ts
-```
-
-`npm run lint`는 종료 코드 0에 경고 없이 끝납니다. `npm run build`는 종료 코드 0이며, 신청자 화면과 담당자 화면을 따로 나눠 싣기 때문에 청크 크기 안내는 나오지 않습니다. `node src/forms/phone.test.ts`는 신청자 서식의 전화번호 형식 단위 시험으로, Node가 TypeScript 파일을 직접 실행하므로 Node 22.18 이상에서 실행합니다. 통과하면 오류 없이 종료 코드 0으로 끝납니다. `node src/pages/officer/bulk-actions.test.ts`는 담당자 신청 목록의 구분과 일괄 처리 버튼 규칙 단위 시험입니다.
-
-하위 폴더별 기능과 추가 실행 방법은 [데모](../demo/README.md), [기존 엔진](../engine/README.md), [엔진 v2](../engine_v2/README.md), 대시보드 코드와 [대시보드 옛 안내](archive/dashboard-README.md)를 확인합니다.
-
-자체 OCR의 제작 과정·평가·한계는 [제작 과정 기록](../engine_v2/docs/own-ocr-history.md)을 참고하세요.
+화면 분기와 공용 인증은 [프런트 시험](../demo/frontend/tests/officer-session.test.ts), 취업패키지의 범용 심사 차단과 보완 흐름은 [백엔드 시험](../demo/backend/tests/test_job_manual_queue.py)을 확인합니다. 전체 검사 전 디스크 여유 공간과 모델·합성 글꼴을 확인하세요. [전체 시험 절차](../../../handoff/06-run-and-verify.md)
 
 ## 지켜야 할 원칙
 
@@ -157,7 +115,7 @@ node --test src/forms/phone.test.ts src/pages/officer/bulk-actions.test.ts src/l
 - 판정은 공고문에 근거한 규칙으로 합니다. OCR·모델은 문서를 읽는 데 씁니다.
 - 두배적금 화면은 없지만 두 사업의 신청 API와 판정 저장·DB 모델은 보존합니다. 신청자용 API의 배점·내부 판단 정보 비노출 시험도 유지합니다.
 - 파일 이름이 아니라 서류 내용으로 종류와 판정 근거를 판단합니다.
-- 담당자는 신청자가 올린 원본 서류를 내려받지 않고 화면으로만 확인합니다. 신청자는 본인이 작성한 서식만 내려받을 수 있으며 P4 시나리오가 이 경계를 확인합니다.
+- 취업패키지 전용 담당자는 원본 뷰어에서 파일을 내려받을 수 있습니다. 원본·엑셀 접근 권한과 기록을 함께 검수합니다.
 - 값을 출력하는 점검 도구는 이름·주소·번호를 가립니다.
 - OCR 모델·글꼴·패키지의 제3자 출처와 라이선스는 [제3자 고지](../THIRD_PARTY_NOTICES.md)와 [own OCR 설명](../engine_v2/docs/own-ocr.md)에서 확인합니다.
 - API 키를 코드·로그·커밋에 넣지 않습니다.
@@ -168,7 +126,7 @@ node --test src/forms/phone.test.ts src/pages/officer/bulk-actions.test.ts src/l
 - 혼합가입자가 제출할 서류와 건강보험료 합산 방식
 - 공고문 표가 7인까지인 상태에서 8\~10인 상한표를 적용할 출처·기준
 - 취업지원패키지 지원 횟수 누적 범위와 인정 시험 목록
-- 담당자 심사 상태를 승인·보완요청·부적격·재검토 4종으로 전환할지
+- 담당자별 인증·사업 배정 및 원본 열람·다운로드 기록 정책
 
 ## 참고 자료
 
@@ -177,11 +135,13 @@ node --test src/forms/phone.test.ts src/pages/officer/bulk-actions.test.ts src/l
 
 ## 관리형 사업 확장과 보안 검증
 
-담당자는 `/officer/login`에서 로그인합니다. 실행 설정에 `OFFICER_PASSWORD=<비밀번호>`와 `OFFICER_SESSION_SECRET=<서명 비밀값>`이 필요합니다. 비밀번호가 비어 있으면 담당자 API는 503을 반환합니다. 세션은 HttpOnly·SameSite=Lax 쿠키로 8시간 유지되며, 만료 후 로그인하면 원래 주소로 돌아갑니다. 역할·지역 선택은 로그인 뒤 업무 범위를 고르는 화면 선택이며 별도 인증 수단이 아닙니다. `?mock=1`은 로그인과 백엔드 요청 없이 합성 목록·심사 예시를 보여 줍니다.
+담당자는 `/officer/login`에서 로그인합니다. 실행 설정에 `OFFICER_PASSWORD=<비밀번호>`와 `OFFICER_SESSION_SECRET=<서명 비밀값>`이 필요합니다. 비밀번호가 비어 있으면 담당자 API는 503을 반환합니다. 세션은 HttpOnly·SameSite=Lax 쿠키로 8시간 유지되며, 만료 후 로그인하면 원래 주소로 돌아갑니다. 역할·지역 선택은 로그인 뒤 업무 범위를 고르는 화면 선택이며 별도 인증 수단이 아닙니다. 허브센터와 취업패키지 담당자는 같은 로그인 세션을 사용합니다.
 
 새 사업 올리기는 **공고문 PDF + 서식 PDF 여러 개 + 부가 설명문 → 분석하기 → 예시 페이지 수정·확인 → 올리기(게시)** 순서입니다. 예시 페이지는 ① 사업 제목·기간 ② 안내문 ③ 서식(서명용) ④ 제출 서류와 기준으로 구성합니다. 서식은 1~10개, 파일당 20MB·20쪽 이하이며 부가 설명은 4,000자 이하입니다. 노란 확인 항목과 서식 틀을 모두 확정하고 유효한 기간·네 칸의 내용을 저장해야 게시됩니다. 작성 중 저장, 게시 취소와 마감을 지원합니다. 글자층이 없거나 모호한 조건은 직접 입력·담당자 확인으로 남깁니다.
 
-`/officer/programs/<사업 번호>`에는 신청 목록·사업 설정·사업 정보 탭이 있습니다. 범용 심사는 `/officer/programs/<사업 번호>/applications/<신청 번호>`에서 제출 원본과 작성 PDF, 기존 규칙 결과와 기준 체크리스트를 함께 봅니다. 원본은 inline으로만 표시하며 심사표는 없습니다. 확인 필요 건은 원본과 기준 확인을 마쳐야 최종 선정할 수 있고 API에서도 미확인 선정과 일괄 선정을 차단합니다. 취업지원패키지는 기존 신청·목록·심사 상세를 유지하며 설정 화면은 읽기 전용입니다.
+허브센터에서 새로 등록한 사업은 신청 목록·사업 설정·사업 정보 탭을 사용합니다. `/officer/programs/{id}/applications/{applicationId}`에서 원본과 기준을 검토합니다. 확인 필요 건은 원본과 기준 확인을 마쳐야 최종 선정할 수 있습니다.
+
+취업패키지의 허브센터 화면에는 사업 정보와 설정만 있습니다. 신청 수와 검토 대기 건수를 보고 신청 기간과 안내문을 수정할 수 있습니다. 실제 심사는 `/officer`에서 진행합니다. 사업별 접근 권한은 공용 로그인과 별도로 구축해야 합니다.
 
 신청자는 `/programs/<사업 번호>`에서 안내를 보고 본인인증·서식 작성·업로드·제출을 진행합니다. 모든 사업 종류와 신청 버전의 개인 신청·작성본·원본 API는 신청별 소유자 쿠키를 검사합니다. 같은 브라우저의 기존 좁은 범위 쿠키는 유효한 동일 토큰만 범위를 옮겨 이어갑니다. 토큰 없는 과거 신청은 차단하며 재발급 경로는 없습니다. 공개 사업 안내·공고문과 기존 공개 빈 서식·좌표 경로는 유지합니다. 신청자 응답에는 공고문 분석의 담당자 체크리스트·인용·신뢰도와 엔진 내부 정보를 싣지 않습니다. 기존 관리형 API와 제출 시점의 서식·기준 사본은 호환되며 DB·저장소를 초기화하지 않습니다.
 
@@ -195,35 +155,7 @@ node --test src/forms/phone.test.ts src/pages/officer/bulk-actions.test.ts src/l
 
 호출마다 결과가 로거 `demo.backend.llm`에 한 줄 남습니다(예: `llm_call purpose=notice_analysis mode=json_object attempt=1 outcome=timeout seconds=30.0`). 결과 종류는 `ok`·`timeout`·`http_429`·`http_4xx`·`http_5xx`·`network`·`bad_transport`·`no_content`·`truncated`·`too_large`·`bad_shape`·`budget_exhausted`입니다. 실패는 WARNING이라 로그 설정 없이도 백엔드 콘솔에 보입니다. 응답을 읽은 뒤에는 `llm_result purpose=notice_analysis guidance=… criteria_received=… criteria_accepted=… criteria_reference=…` 한 줄(INFO)이 남고, `guidance`는 `accepted`·`none`·`shape`·`quote`·`length`·`number`·`promise` 중 하나입니다. `criteria_accepted`는 자동 기준 후보에 붙은 제안 수, `criteria_reference`는 담당자 확인 항목에 붙은 참고 수입니다. 키·주소·모델 이름·요청과 응답 본문·예외 문구는 남기지 않습니다.
 
-### 실행과 검증
-
-2026-11-15 합성 검증: 엔진 **1,267**, 백엔드 **1,645**, 프런트 단위 시험 **52** 통과, 시나리오 **18개 모듈 실패 0**, lint·빌드 청크 경고 0입니다. 기존 심사 상세 보호 파일은 변경하지 않았습니다.
-
-```bash
-source .venv/bin/activate
-python -m uvicorn demo.backend.main:app --env-file .env --host 127.0.0.1 --port 8010
-```
-
-```bash
-cd demo/frontend
-VITE_API_TARGET=http://127.0.0.1:8010 npm run dev -- --host 127.0.0.1 --port 5183 --strictPort
-```
-
-확인 주소: `http://127.0.0.1:5183/`, `/officer/login`, `/officer/programs/new`, `/officer/programs/<사업 번호>`, `/officer?mock=1`, 백엔드 문서 `http://127.0.0.1:8010/docs`.
-
-전체 시험은 엔진을 먼저 실행하고 다음을 확인합니다. 시험은 실행 설정 파일 없이 합성 자료와 임시 DB·저장소를 사용하며 외부 텍스트 공급자는 가짜 공급자로 검증합니다.
-
-```bash
-source .venv/bin/activate
-python -m pytest engine_v2/tests -q
-python -m pytest demo/backend/tests -q
-for f in demo/backend/tests/run_p*_scenarios.py; do
-  python -m demo.backend.tests.$(basename "$f" .py) || echo "FAILED $f"
-done
-cd demo/frontend
-npx tsc -b && npx oxlint && npx vite build
-node --test src/forms/phone.test.ts src/pages/officer/bulk-actions.test.ts src/lib/*.test.ts tests/*.test.ts
-```
+개발 환경과 검증 명령은 위의 [확인 및 테스트](#확인-및-테스트)를 참고하세요.
 
 ### JBAI 공고문 제안 시연
 

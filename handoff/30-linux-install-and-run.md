@@ -66,17 +66,7 @@ ONIT_UNLOCKED=1 PYTHON=python3 scripts/setup.sh
 - `PYTHON=python3`: 기본값 `python3.14`가 Ubuntu 24.04에 없습니다.
 - 그 밖의 일(합성 개발용 `.env` 생성, 세 프런트 `npm ci`)은 [06 §1](06-run-and-verify.md#1-설치)과 같습니다.
 
-**판을 잠금 파일에 맞추려면**: 잠금 파일에서 macOS 전용 꾸러미(ocrmac·pyobjc)를 뺀 판 목록을 pip 제약으로 줍니다.
-해시까지 확인하는 잠금은 아니지만 macOS에서 전체 시험을 통과한 판과 같아집니다. 운영 서버에는 이쪽을 권합니다.
-
-```bash
-mkdir -p .run
-grep -v -E '^(ocrmac|pyobjc)' apps/savings-officer/demo/backend/locks/macos-arm64-py314.txt \
-  | sed -n 's/^\([A-Za-z0-9._-]*==[^ ]*\).*/\1/p' > .run/linux-constraints.txt
-PIP_CONSTRAINT=$PWD/.run/linux-constraints.txt ONIT_UNLOCKED=1 PYTHON=python3 scripts/setup.sh
-```
-
-잠금 파일에 없는 꾸러미는 greenlet 하나입니다. SQLAlchemy가 Linux에서만 쓰는 꾸러미라 macOS 잠금에 없고, 그날의 판이 들어갑니다.
+**2026-12-18 의존성 변경** · [PR #134](https://github.com/zohijin-k/26-2-capstone/pull/134) 이후 두 앱의 CI 설치 목록은 PyMuPDF 2.2를 지정합니다. macOS 전용 잠금 파일의 2.1을 Linux 설치 조건으로 함께 지정하면 충돌합니다. 별도 검수 환경에서 위 명령으로 설치하고 각 앱에서 `.venv/bin/python -m pip check`를 실행하세요. 운영 환경의 버전은 대상 OS에서 확인한 조합으로 별도 고정해야 합니다.
 
 ## 3. OCR 모델
 
@@ -125,14 +115,14 @@ scripts/stop.sh
 |---|---|---|
 | 두배적금 신청자 | 두배적금 백엔드(`apps/savings-officer`) | `apps/savings-applicant/demo/frontend/dist` |
 | 두배적금 담당자 | 두배적금 백엔드 | `apps/savings-officer/demo/frontend/dist` |
-| 청년정책(신청자 `/`, 담당자 `/officer`) | youth 백엔드(`apps/youth`) | `apps/youth/demo/frontend/dist` |
+| 청년정책(신청자 `/`, 취업패키지 담당자 `/officer`, 허브센터 `/officer/programs`) | youth 백엔드(`apps/youth`) | `apps/youth/demo/frontend/dist` |
 
 설치는 §2·§3과 같고, 화면은 각 `demo/frontend`에서 `npm run build`로 `dist/`를 만듭니다(Node는 빌드할 때만 필요합니다).
 파일이 없는 경로에는 `index.html`을 줍니다(화면 안의 주소). 각 `dist/pdfjs/`(PDF 표시용 wasm·CMap·글꼴)도 그대로 줍니다.
 
 알아 둘 것:
 
-1. **사업마다 백엔드 프로세스 하나.** `uvicorn --workers`를 쓰지 않습니다. 세션이 단일 프로세스를 가정합니다([05](05-api-auth-and-integrity.md)).
+1. **두배적금과 youth에 각각 백엔드 프로세스 한 개를 둡니다.** 허브센터와 취업패키지는 youth를 공유합니다. `uvicorn --workers`를 쓰지 않습니다. 세션이 단일 프로세스를 가정합니다([05](05-api-auth-and-integrity.md)).
 2. **https와 쿠키.** 신청자·담당자 쿠키는 요청이 https일 때만 `Secure`가 붙습니다(`demo/backend/api/applications.py`, `demo/backend/officer_auth.py`).
    웹서버가 TLS를 끝내고 `X-Forwarded-Proto`를 넘기면, uvicorn은 `--proxy-headers --forwarded-allow-ips 127.0.0.1`로 같은 기계의 웹서버 값만 믿습니다.
    이 설정 없이 http로 받으면 쿠키에 `Secure`가 빠집니다.
@@ -266,5 +256,5 @@ nginx, 폐쇄망 설치, SSH 포트 전달, 브라우저 화면 검사, 운영 �
 
 ## 8. 남은 것
 
-- Linux용 해시 잠금(R11)은 없습니다. 운영 OS와 Python 판이 정해지면 그 환경에서 만듭니다. 지금은 macOS 잠금의 판을 제약으로 쓰는 방법(§2)까지입니다.
+- Linux용 해시 잠금(R11)은 없습니다. 운영 OS와 Python 판이 정해지면 그 환경에서 만듭니다. 현재 설치 조건과 주의점은 §2에 있습니다.
 - 운영 서버 OS, 담당자별 계정·권한, 감사 추적은 기관 결정입니다(D11, [12](12-institution-decisions.md)).
