@@ -36,7 +36,13 @@ export default function SheetExportButton({ query, shown, disabled }: {
   }
   return <span className="officer__sheet">
     <button type="button" className="btn btn--sm btn--excel" disabled={busy || disabled} onClick={() => { void save() }}
-      title={`현재 탭의 검색 결과 ${shown.length}건을 화면 순서대로 저장합니다. 원본 서류는 포함하지 않습니다.`}>{busy ? '표 만드는 중…' : '엑셀 저장'}</button>
+      title={`현재 탭의 검색 결과 ${shown.length}건을 화면 순서대로 저장합니다. 원본 서류는 포함하지 않습니다.`}>
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+      </svg>
+      {busy ? '저장 중…' : '엑셀 저장'}
+    </button>
     {message && <span className="officer__error" role="alert">{message}</span>}
   </span>
 }

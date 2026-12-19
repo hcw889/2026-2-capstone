@@ -1,5 +1,5 @@
 import { confirmOfficerLeave, handleOfficerHistory } from './review-navigation.ts'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   fetchOfficerList, fetchOfficerRoles, fetchReviewDetail, isOfficerMockActive, postBulkDecision,
@@ -32,12 +32,14 @@ export default function OfficerConsole() {
   // 목록 보기와 적립금 납입 확인 보기(묶음 B4). 신청 상세를 연 동안에는 상세가 보인다.
   const [view, setView] = useState<'list' | 'arrears'>(() => isArrearsPath(window.location.pathname) ? 'arrears' : 'list')
   const [roles, setRoles] = useState<OfficerRole[]>([])
-  const [roleKey, setRoleKey] = useState<RoleKey>(readRole)
+  const [requestedRole, setRequestedRole] = useState<RoleKey>(readRole)
   const [scope, setScope] = useState<{ region?: string; town?: string }>({})
-  const [list, setList] = useState<OfficerList | null>(null)
+  // 새 관할의 응답이 오면 역할과 해당 목록을 함께 교체한다.
+  const [loaded, setLoaded] = useState<{ role: RoleKey; list: OfficerList; key: string } | null>(null)
+  const list = loaded?.list ?? null
   const [roleBar, setRoleBar] = useState<HTMLDivElement | null>(null)
-  const [loadedKey, setLoadedKey] = useState('')
   const [error, setError] = useState('')
+  const roleKey = error ? requestedRole : loaded?.role ?? requestedRole
   const [reload, setReload] = useState(0)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -67,17 +69,17 @@ export default function OfficerConsole() {
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
   }, [page.applicationId, list])
-  const requestKey = `${roleKey}|${scope.region ?? ''}|${scope.town ?? ''}|${reload}`
-  const loading = loadedKey !== requestKey
+  const requestKey = `${requestedRole}|${scope.region ?? ''}|${scope.town ?? ''}|${reload}`
+  const loading = loaded?.key !== requestKey
   useEffect(() => {
     let active = true
-    collectOfficerList((next) => fetchOfficerList({ role: roleKey, ...scope }, next)).then((data) => {
-      if (active) { setList(data); setError(''); setLoadedKey(requestKey) }
+    collectOfficerList((next) => fetchOfficerList({ role: requestedRole, ...scope }, next)).then((data) => {
+      if (active) { setLoaded({ role: requestedRole, list: data, key: requestKey }); setError('') }
     }).catch((reason: unknown) => {
-      if (active) { setError(reason instanceof Error ? reason.message : String(reason)); setLoadedKey(requestKey) }
+      if (active) setError(reason instanceof Error ? reason.message : String(reason))
     })
     return () => { active = false }
-  }, [roleKey, scope, requestKey])
+  }, [requestedRole, scope, requestKey])
 
   const navigate = (next: OfficerPage) => {
     if (next.applicationId !== page.applicationId && !confirmOfficerLeave()) return
@@ -93,9 +95,9 @@ export default function OfficerConsole() {
     window.scrollTo({ top: 0 })
   }
   const switchRole = (next: RoleKey) => {
-    if (next === roleKey || !confirmOfficerLeave()) return
+    if (next === requestedRole || busy || !confirmOfficerLeave()) return
     try { window.sessionStorage.setItem(ROLE_STORAGE, next) } catch { /* 저장 못 해도 전환은 된다 */ }
-    setRoleKey(next)
+    setRequestedRole(next)
     setScope({})
     setNotice('')
   }
@@ -118,10 +120,7 @@ export default function OfficerConsole() {
   return <main className="officer">
     <header className="officer__program">
       <h1>{PROGRAM_TITLE}</h1>
-      {!mock && <div className="intake">
-        <IntakeControl showSettings={page.applicationId === null} />
-        {page.applicationId === null && roleKey === 'province' && <SupplementSettings />}
-      </div>}
+      {!mock && <ProgramControls showSettings={page.applicationId === null} province={roleKey === 'province'} />}
     </header>
     {mock && <p className="officer__mock">
       <strong>목업 데이터</strong> 합성 신청 건으로 채운 화면입니다. 판단 버튼은 눌리지만 브라우저 메모리에만 남고 새로고침하면 되돌아갑니다.
@@ -136,15 +135,15 @@ export default function OfficerConsole() {
       onSelect={(documentId, slotKey) => navigate({ ...page, documentId, slotKey })}
     /> : null}
     <div hidden={page.applicationId !== null} inert={page.applicationId !== null}>
-      {!mock && canUseArrears(roleKey) && <nav className="officer__views" aria-label="담당자 화면 고르기">
+      {!mock && <nav className="officer__views" aria-label="담당자 화면 고르기">
         <button type="button" aria-pressed={!arrearsView} className={arrearsView ? 'officer__view' : 'officer__view officer__view--on'}
           onClick={() => switchView('list')}>신청 심사</button>
-        <button type="button" aria-pressed={arrearsView} className={arrearsView ? 'officer__view officer__view--on' : 'officer__view'}
-          onClick={() => switchView('arrears')}>적립금 납입 확인</button>
+        {canUseArrears(roleKey) && <button type="button" aria-pressed={arrearsView} className={arrearsView ? 'officer__view officer__view--on' : 'officer__view'}
+          onClick={() => switchView('arrears')}>적립금 납입 확인</button>}
       </nav>}
       <div className="officer__role-bar" ref={setRoleBar}>
         <div className="officer__roles" role="group" aria-label="역할 전환">
-          {roleOptions.map((role) => <button key={role.key} type="button" aria-pressed={role.key === roleKey}
+          {roleOptions.map((role) => <button key={role.key} type="button" aria-pressed={role.key === roleKey} disabled={busy}
             className={role.key === roleKey ? 'officer__role officer__role--on' : 'officer__role'}
             onClick={() => switchRole(role.key as RoleKey)}>{role.name}</button>)}
         </div>
@@ -159,7 +158,7 @@ export default function OfficerConsole() {
 
       {error ? <p className="officer__error" role="alert">
         {error} <button type="button" className="alist__link" onClick={() => setReload((value) => value + 1)}>다시 시도</button>
-      </p> : list === null ? <p className="officer__loading" role="status">신청 목록을 불러오는 중입니다.</p> : <div aria-busy={loading || undefined} className={loading ? 'officer__list officer__list--loading' : 'officer__list'}>
+      </p> : list === null ? <p className="officer__loading" role="status">신청 목록을 불러오는 중입니다.</p> : <div aria-busy={loading || undefined} className="officer__list" inert={loading && roleKey !== requestedRole}>
         <ApplicationList
           key={roleKey}
           rows={list.rows}
@@ -169,7 +168,7 @@ export default function OfficerConsole() {
           )}
           role={activeRole}
           scope={list.scope ?? null}
-          busy={busy}
+          busy={busy || loading}
           notice={notice}
           onScope={(next) => setScope(next)}
           onBulk={bulk}
@@ -183,4 +182,47 @@ export default function OfficerConsole() {
       </>}
     </div>
   </main>
+}
+
+function ProgramControls({ showSettings, province }: { showSettings: boolean; province: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  const [host, setHost] = useState<HTMLDivElement | null>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const close = () => {
+    setExpanded(false)
+    trigger.current?.focus()
+  }
+  useEffect(() => {
+    if (!expanded) return
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Node && !trigger.current?.contains(event.target) && !host?.contains(event.target)) {
+        setExpanded(false)
+      }
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
+    }
+  }, [expanded, host])
+
+  // 메뉴에는 실행 버튼만 배치해 메뉴가 닫혀도 대화상자와 저장 안내를 유지한다.
+  return <div className="intake" onKeyDown={event => {
+    if (expanded && event.key === 'Escape') { event.preventDefault(); close() }
+  }}>
+    <IntakeControl menu={showSettings && host ? { host, close } : null} />
+    {showSettings && province && host && <SupplementSettings menu={{ host, close }} />}
+    {showSettings && <div className="program-settings">
+      <button ref={trigger} type="button" className="program-settings__trigger"
+        aria-label="사업 설정" title="사업 설정" aria-expanded={expanded} aria-controls="program-settings-panel"
+        onClick={() => setExpanded(!expanded)}>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+      <div id="program-settings-panel" className="program-settings__panel" ref={setHost} hidden={!expanded} />
+    </div>}
+  </div>
 }

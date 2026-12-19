@@ -16,9 +16,25 @@
 
 /* 로그인 상태 줄: 머리글 오른쪽 자리(App.tsx의 .shell__session)에 그린다. */
 .officer-session-bar { display: flex; align-items: center; gap: var(--ui-space-3); color: var(--ui-color-text-muted); font-size: var(--ui-fs-13); white-space: nowrap; }
+.officer-session-bar__label { font-size: 14px; font-weight: 500; }
+.officer-session-bar__logout {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  background: transparent;
+  color: var(--ui-color-primary);
+  cursor: pointer;
+}
+.officer-session-bar__logout:hover:enabled { background: var(--ui-color-primary-tint); }
+.officer-session-bar__logout:focus-visible { outline: 2px solid var(--ui-color-focus); outline-offset: 2px; }
+.officer-session-bar__logout:disabled { color: var(--ui-color-text-muted); cursor: wait; }
 
 @media (max-width: 600px) {
   .officer-login { padding: var(--ui-space-8) var(--ui-space-4); }
   .officer-login__card { padding: var(--ui-space-6) var(--ui-space-5); }
-  .officer-session-bar__label { display: none; }
+  .officer-session-bar { gap: var(--ui-space-1); }
 }

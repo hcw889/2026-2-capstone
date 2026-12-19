@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { fetchOfficerIntake, saveOfficerIntake, type OfficerIntake } from '../../api.ts'
 import { HttpError } from '../../lib/http-error.ts'
 import './intake.css'
@@ -10,7 +11,9 @@ const phases = {
 }
 const display = (value: string) => value.replace('T', ' ')
 
-export default function IntakeControl({ showSettings }: { showSettings: boolean }) {
+export type SettingsMenu = { host: HTMLDivElement; close: () => void }
+
+export default function IntakeControl({ menu }: { menu: SettingsMenu | null }) {
   const [current, setCurrent] = useState<OfficerIntake | null>(null)
   const [editing, setEditing] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -47,14 +50,17 @@ export default function IntakeControl({ showSettings }: { showSettings: boolean 
     return () => window.clearTimeout(timer)
   }, [saved])
 
-  if (failed) return <button type="button" className="btn btn--sm" onClick={() => setRetry(n => n + 1)}>접수 상태 다시 확인</button>
-  if (!current) return <span className="muted">접수 상태 확인 중</span>
+  const action = menu && createPortal(
+    <button type="button" aria-haspopup="dialog" disabled={!current || failed}
+      onClick={() => { menu.close(); setSaved(false); setEditing(true) }}>신청 기간 설정</button>, menu.host,
+  )
+  if (failed) return <div className="intake">{action}<button type="button" className="btn btn--sm" onClick={() => setRetry(n => n + 1)}>접수 상태 다시 확인</button></div>
+  if (!current) return <div className="intake">{action}<span className="muted">접수 상태 확인 중</span></div>
   const [label, tone] = phases[current.phase]
   return <div className="intake">
+    {action}
     {saved && <span role="status">설정을 저장했습니다.</span>}
     <span className={'officer__phase officer__phase--' + tone}>{label}{!current.enabled && ' · 기간 제한 없음'}</span>
-    {showSettings && <button type="button" className="btn btn--sm" aria-haspopup="dialog"
-      onClick={() => { setSaved(false); setEditing(true) }}>신청 기간 설정</button>}
     {editing && <IntakeDialog current={current} onClose={next => {
       if (next) { setCurrent(next); setSaved(true) }
       setEditing(false)

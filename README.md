@@ -53,7 +53,8 @@ scripts/stop.sh             # 위 스크립트가 띄운 서버 끄기
 - 전체 pytest에 필요한 기본 여유 공간은 20GiB입니다. 공간이 제한된 새 합성 개발 clone에서는 먼저 `tmp_path` 즉시 정리를 쓰는 `PYTEST_ADDOPTS="-o tmp_path_retention_policy=failed" scripts/test-all.sh --onnx`를 실행하고, `python3 scripts/bounded_full_pytest.py`로 전체 시험을 순차 실행합니다(시작 6.5GiB, 1초 간격 6GiB 하한, 자체 임시 폴더 정리·동일 잠금). 기존 증거는 정리하지 않습니다.
 - 전체 시험의 실제 ONNX 글꼴 검증까지 실행하려면 `(cd apps/savings-officer && .venv/bin/python -m engine_v2.tools.fetch_synth_fonts)`와 `(cd apps/youth && .venv/bin/python -m engine_v2.tools.fetch_synth_fonts)`로 고정 SHA/OFL 합성 글꼴을 먼저 받습니다.
 - 담당자 비밀번호: 각 앱의 `.env` `OFFICER_PASSWORD`(setup.sh가 임의 값으로 만든다, 저장소에 올리지 않음).
-- 두배적금 신청 기간을 변경하려면 같은 담당자 로그인 화면에서 `apps/savings-officer/.env`의 `CENTER_ADMIN_PASSWORD`로 로그인한 뒤 목록 상단 **신청 기간 설정**을 엽니다. 새 설치에서는 관리자 비밀번호가 자동 생성됩니다. 기존 설치는 담당자와 다른 임의의 비밀번호로 이 항목을 추가한 뒤 API를 다시 시작합니다. 값이 없거나 담당자와 같으면 조회만 가능합니다.
+- 두배적금 담당자 목록에서 시군·도는 **엑셀 저장**으로 현재 탭의 검색·기간 조건과 정렬을 적용한 심사 현황을 받습니다. 도·청년허브센터의 **☰ 사업 설정 → 보완 설정**은 저장 이후 새 신청에 적용합니다. [담당자 기능과 검수 방법](handoff/29-officer-bundle-b.md)
+- 두배적금 신청 기간을 변경하려면 같은 담당자 로그인 화면에서 `apps/savings-officer/.env`의 `CENTER_ADMIN_PASSWORD`로 로그인한 뒤 목록 상단 접수 상태 옆 **☰ 사업 설정 → 신청 기간 설정**을 엽니다. 새 설치에서는 관리자 비밀번호가 자동 생성됩니다. 기존 설치는 담당자와 다른 임의의 비밀번호로 이 항목을 추가한 뒤 API를 다시 시작합니다. 값이 없거나 담당자와 같으면 조회만 가능합니다.
 - 데모 기본값은 **기간 제한 해제**입니다. 운영 전에는 센터 관리자가 한국 시간 기준 시작일시와 종료일시를 정하고 **기간 제한 사용**을 켜서 저장합니다. 종료 시각부터 신규 신청과 최종 제출이 차단되며 기존 신청 내역은 계속 조회할 수 있습니다. 관리자만 최근 변경 10건을 확인할 수 있습니다.
 - 합성 데이터만 씁니다. 실서류·주민번호·운영 DB를 넣지 않습니다. 외부 전송(전북AI OCR·LLM)은 scripts가 항상 끕니다.
 - 다른 OS: 해시 잠금은 macOS arm64 전용입니다. `ONIT_UNLOCKED=1 scripts/setup.sh`는 잠금 없는 설치입니다. Linux(Ubuntu)의 준비물·설치·확인 범위와 서버로 띄울 때 알아 둘 것은 [handoff/30 Linux에서 설치·실행](handoff/30-linux-install-and-run.md)에, 11-30 Linux 컨테이너 검증은 [최종 평가](handoff/13-final-quality-evaluation.md)에 있습니다.

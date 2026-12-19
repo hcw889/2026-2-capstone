@@ -19,7 +19,6 @@ export default function App() {
             window.history.pushState({ officerIndex: Number(window.history.state?.officerIndex ?? 0) + 1 }, '', mock ? '/officer?mock=1' : '/officer')
             setHomeKey((value) => value + 1)
           }}><img className="shell__logo" src={logo} width={275} height={67} alt="전북특별자치도 2026 전북청년 함께 두배적금" /></button>
-          <span className="shell__role">담당자</span>
           <div className="shell__session" ref={setSessionHost} />
         </div>
       </header>

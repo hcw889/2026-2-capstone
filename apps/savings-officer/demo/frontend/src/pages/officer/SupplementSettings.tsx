@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
+import type { SettingsMenu } from './IntakeControl.tsx'
 import { fetchOfficerCriteria, saveSupplementPolicy, type OfficerCriteria } from '../../api.ts'
 import { HttpError } from '../../lib/http-error.ts'
 
-export default function SupplementSettings() {
+export default function SupplementSettings({ menu }: { menu: SettingsMenu }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [current, setCurrent] = useState<OfficerCriteria | null>(null)
   const [allowed, setAllowed] = useState(false)
@@ -18,6 +20,7 @@ export default function SupplementSettings() {
   }, [notice])
 
   const open = async () => {
+    menu.close()
     const id = ++generation.current
     setCurrent(null)
     setNotice('')
@@ -53,7 +56,7 @@ export default function SupplementSettings() {
   }
   return <>
     {notice && <span role="status">{notice}</span>}
-    <button type="button" className="btn btn--sm" aria-haspopup="dialog" onClick={open}>보완 설정</button>
+    {createPortal(<button type="button" aria-haspopup="dialog" onClick={open}>보완 설정</button>, menu.host)}
     <dialog ref={dialog} className="intake-dialog" aria-labelledby="supplement-settings-title"
       onCancel={event => { if (busy) event.preventDefault() }}>
       <form onSubmit={save}>
