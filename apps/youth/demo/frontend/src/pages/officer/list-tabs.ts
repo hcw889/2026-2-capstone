@@ -6,6 +6,11 @@ import type { JobQueue, OfficerList, OfficerListQuery, OfficerQueue } from '../.
  */
 export type ListTab = OfficerQueue
 export const JOB_TABS: readonly JobQueue[] = ['applied', 'selected', 'supplement', 'rejected']
+export const SUPPLEMENT_FILTERS = [
+  { key: 'open', label: '제출 전' },
+  { key: 'submitted', label: '제출 완료' },
+  { key: 'expired', label: '기한 지남' },
+] as const
 export const JOB_LABEL: Record<JobQueue, string> = {
   applied: '신청', selected: '선정', supplement: '보완요청', rejected: '반려',
 }

@@ -1,10 +1,31 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { documentName, fieldDocumentTarget, jobDocumentGroups } from '../src/pages/officer/job-documents.ts'
+import { changedFieldDocument, documentName, fieldDocumentTarget, jobDocumentGroups } from '../src/pages/officer/job-documents.ts'
 
 const files = (...slots: string[]) => slots.map((slot_key, i) => ({ slot_key, document_id: i + 1, label: '예시 원본' }))
 const line = (item_type: string, index: number, linked_interview_index: number | null = null) =>
   ({ item_type, index, linked_interview_index })
+
+test('보완한 주소와 계좌 및 회차별 비용은 해당 증빙으로 연결한다', () => {
+  const groups = jobDocumentGroups(files('resident_abstract', 'bank_account', 'certificate_2_exam',
+    'certificate_1_receipt', 'certificate_2_receipt', 'photo_1_receipt', 'form:job_application',
+    'suit_1_receipt', 'interview_2_confirmation'), [line('suit', 1, 2), line('interview', 2)])
+  for (const [key, slot] of [['address', 'resident_abstract'], ['accountNo', 'bank_account'],
+    ['email', 'form:job_application'], ['job.certificate.2.cost', 'certificate_2_receipt'],
+    ['job.certificate.2.exam', 'certificate_2_exam'], ['job.photo.paymentDate', 'photo_1_receipt'],
+    ['job.suit.1.detail', 'suit_1_receipt'], ['job.interview.2.company', 'interview_2_confirmation']]) {
+    assert.equal(changedFieldDocument(groups, key)?.doc.slot_key, slot)
+  }
+})
+
+test('보완 항목의 증빙이 없으면 신청서로 연결하고 다른 서류로 대신하지 않는다', () => {
+  const groups = jobDocumentGroups(files('form:job_consent', 'bank_account', 'certificate_1_receipt'), [])
+  assert.equal(changedFieldDocument(groups, 'address'), null)
+  assert.equal(changedFieldDocument(groups, 'job.certificate.2.cost'), null)
+  const form = jobDocumentGroups(files('form:job_application'), [])
+  assert.equal(changedFieldDocument(form, 'address')?.doc.slot_key, 'form:job_application')
+  assert.equal(changedFieldDocument(form, 'unknown'), null)
+})
 
 test('본인확인·계좌와 신청서·동의서를 각각 묶고 입력값에 맞는 원본만 연결한다', () => {
   const grouped = jobDocumentGroups(files('form:job_consent', 'bank_account', 'form:job_application', 'resident_abstract'), [])

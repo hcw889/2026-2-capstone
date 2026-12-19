@@ -26,7 +26,7 @@ import SortToggle from './SortToggle.tsx'
 import RejectionTable from './RejectionTable.tsx'
 import { OfficerDialog } from './OfficerModern.tsx'
 import { YOUTH_PROGRAM } from '../../program-scope.ts'
-import { JOB_TABS, JOB_LABEL, LIST_TABS, nextTab, shownTabOf, tabCount, tabOf, tabQuery, type ListTab } from './list-tabs.ts'
+import { JOB_TABS, JOB_LABEL, LIST_TABS, SUPPLEMENT_FILTERS, nextTab, shownTabOf, tabCount, tabOf, tabQuery, type ListTab } from './list-tabs.ts'
 import './application-list.css'
 
 const QUEUE_COPY: Record<ListTab, { label: string; empty: string }> = {
@@ -39,7 +39,9 @@ const QUEUE_COPY: Record<ListTab, { label: string; empty: string }> = {
   rejected: { label: '반려', empty: '반려한 신청이 없습니다.' },
 }
 
-const HEADERS = ['신청번호', '성명', '시군·읍면동', '접수일시', '처리상태']
+const COMMON_HEADERS = ['신청번호', '성명', '시군·읍면동', '접수일시']
+const HEADERS = [...COMMON_HEADERS, '처리상태']
+const JOB_HEADERS = [...COMMON_HEADERS, '처리 상태', '보완 상태']
 const SEARCH_MAX = 50
 /** 글자를 치다 멈춘 뒤 검색을 보내기까지의 시간. */
 const SEARCH_PAUSE_MS = 300
@@ -53,15 +55,11 @@ type ReasonState =
 const needsCheck = (row: OfficerRow) => queueOf(row) === 'needs_check'
 
 /** 처리상태 표기. 판단한 건은 담당자 판단을, 아닌 건은 자동 판정을 보여준다. */
-function StatusChip({ row }: { row: OfficerRow }) {
+function ProcessingStatus({ row }: { row: OfficerRow }) {
   if (row.job_queue) {
-    const tone = { applied: 'applied', selected: 'approve', supplement: 'supplement', rejected: 'rejected' }[row.job_queue]
     return <>
-      <span className={`alist__chip alist__chip--${tone}`}>{JOB_LABEL[row.job_queue]}</span>
-      {row.job_queue === 'applied' && row.supplement_state === 'submitted' && <small>보완 제출</small>}
-      {row.job_queue === 'applied' && row.decision && <small>{row.decision_label}</small>}
-      {row.supplement_state === 'open' && <small>D-{row.supplement_days_left}</small>}
-      {row.supplement_state === 'expired' && <small>기한 지남</small>}
+      {JOB_LABEL[row.job_queue]}
+      {(row.job_queue === 'applied' || row.job_queue === 'supplement') && row.decision && <small>{row.decision_label}</small>}
     </>
   }
   const ai = automaticStatus(row.ai_status)
@@ -76,11 +74,24 @@ function StatusChip({ row }: { row: OfficerRow }) {
   </>
 }
 
+function JobSupplementStatus({ row }: { row: OfficerRow }) {
+  switch (row.supplement_state) {
+    case 'open':
+      return <>제출 전{row.supplement_days_left != null && ` D-${row.supplement_days_left}`}</>
+    case 'submitted':
+      return <>제출 완료</>
+    case 'expired':
+      return <>기한 지남</>
+    default:
+      return <><span aria-hidden="true">—</span><span className="alist__sr">해당 없음</span></>
+  }
+}
+
 function RejectionNotice({ row }: { row: OfficerRow }) {
   const [open, setOpen] = useState(false)
   return <>
     <button type="button" className="alist__link" aria-haspopup="dialog"
-      aria-label={`${row.application_no} 반려 안내`} onClick={() => setOpen(true)}>반려 안내</button>
+      aria-label={`${row.application_no} 반려 안내`} onClick={() => setOpen(true)}>보기</button>
     {open && <OfficerDialog title={`${row.application_no} 반려 안내`} onClose={() => setOpen(false)}>
       <p>반려일 {row.decided_at ? formatDayTime(row.decided_at) : '-'}</p>
       <p className="rejection-table__full">{row.reject_notice || '신청자에게 보낸 안내가 없습니다.'}</p>
@@ -100,6 +111,7 @@ interface Props {
   onBulk: (decision: DecisionKey) => Promise<void>
   showAllReasons?: boolean
   bulkMemo?: { value: string; onChange: (value: string) => void }
+  switchingRole?: boolean
   busy: boolean
   /** 일괄 처리 결과 한 줄. 없으면 빈 문자열. */
   notice: string
@@ -115,6 +127,7 @@ export default function ApplicationList({
   onBulk,
   showAllReasons = false,
   bulkMemo,
+  switchingRole,
   busy,
   notice,
 }: Props) {
@@ -124,11 +137,17 @@ export default function ApplicationList({
   const queue = query.queue ?? 'needs_check'
   /** 보이는 탭. 반려 탭은 처리 완료 중 반려만 거른 것이다. */
   const tab = tabOf(query)
+  const counts = list.supplement_counts
+  const filterSupplements = tab === 'supplement'
   /** 지금 표에 있는 행이 속한 구분. 탭을 막 옮긴 직후에는 `queue`보다 한 박자 늦다. */
   const shownQueue = (job ? JOB_TABS : OFFICER_QUEUES).find((key) => key === list.filters.applied.queue) ?? queue
-  const canBulk = list.role.can_bulk && !(job && shownQueue === 'selected')
   const rejectedJob = job && shownQueue === 'rejected'
-  const columnCount = HEADERS.length + 2
+  // 읍·면·동과 최종 처리 탭은 행 표시만 허용하고 일괄 처리는 제공하지 않는다.
+  const finalJob = rejectedJob || (job && shownQueue === 'selected')
+  const canSelect = job || list.role.can_bulk
+  const canBulk = list.role.can_bulk && !finalJob
+  const headers = job ? JOB_HEADERS : HEADERS
+  const columnCount = headers.length + 2
 
   // ---- 검색어. 입력 칸의 글자는 여기서 쥐고, 멈췄을 때만 목록 조건으로 올린다.
   const appliedSearch = query.q ?? ''
@@ -141,7 +160,8 @@ export default function ApplicationList({
   }
   const searchTimer = useRef<number | undefined>(undefined)
   const searchInput = useRef<HTMLInputElement>(null)
-  useEffect(() => () => window.clearTimeout(searchTimer.current), [])
+  // 역할 전환 중에는 이전 관할에서 입력한 검색어가 새 목록에 뒤늦게 적용되지 않게 한다.
+  useEffect(() => () => window.clearTimeout(searchTimer.current), [switchingRole])
 
   // ---- 펼친 행. 한 번에 하나만 펼친다.
   const [expanded, setExpanded] = useState<number | null>(null)
@@ -154,11 +174,11 @@ export default function ApplicationList({
   const tabs = useRef<Partial<Record<ListTab, HTMLButtonElement | null>>>({})
   const selectAll = useRef<HTMLInputElement>(null)
 
-  const filtered = Boolean(appliedSearch || text.trim() || query.submitted_from || query.submitted_to)
+  const filtered = Boolean(appliedSearch || text.trim() || query.submitted_from || query.submitted_to || query.supplement_status)
   const pageIds = list.rows.map((row) => row.application_id)
   const allChecked = pageIds.length > 0 && pageIds.every((id) => selected.includes(id))
   const someChecked = pageIds.some((id) => selected.includes(id))
-  const selecting = canBulk && selected.length > 0
+  const selecting = canSelect && selected.length > 0
 
   useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = someChecked && !allChecked
@@ -192,7 +212,7 @@ export default function ApplicationList({
   const resetFilters = () => {
     window.clearTimeout(searchTimer.current)
     setText('')
-    change({ q: undefined, submitted_from: undefined, submitted_to: undefined, page: 1 })
+    change({ q: undefined, submitted_from: undefined, submitted_to: undefined, supplement_status: undefined, page: 1 })
     searchInput.current?.focus()
   }
 
@@ -255,8 +275,8 @@ export default function ApplicationList({
   }
 
   return (
-    <div className="alist">
-      <div className="alist__head">
+    <div className="alist" inert={switchingRole} aria-busy={busy}>
+      <div className={job ? 'alist__head alist__head--job' : 'alist__head'}>
         <div className="alist__tabs" role="tablist" aria-label="신청 구분">
           {order.map((key) => {
             const on = key === tab
@@ -286,7 +306,31 @@ export default function ApplicationList({
           })}
         </div>
 
+        {job && counts && (
+          <div
+            className="alist__supplement-counts"
+            role="group" aria-label={filterSupplements ? '보완 상태 필터' : '보완 현황'}
+          >
+            <span className="alist__supplement-title">보완 현황</span>
+            {filterSupplements ? (
+              <button type="button" className="alist__supplement-item alist__supplement-all"
+                aria-pressed={!query.supplement_status}
+                onClick={() => change({ supplement_status: undefined, page: 1 })}>전체</button>
+            ) : <span className="alist__supplement-all" aria-hidden="true" />}
+            {SUPPLEMENT_FILTERS.map(({ key, label }) => {
+              const text = `${label} ${counts[key].toLocaleString('ko-KR')}건`
+              return filterSupplements ? (
+                <button key={key} type="button" className="alist__supplement-item" aria-pressed={query.supplement_status === key}
+                  onClick={() => change({ supplement_status: key, page: 1 })}>{text}</button>
+              ) : <span key={key} className="alist__supplement-item">{text}</span>
+            })}
+          </div>
+        )}
+
         {/* 관할 선택. 역할이 관할을 요구할 때만 있다. 건수와 표가 모두 이 범위를 따른다. */}
+        {job && !list.scope.region_locked && !list.scope.town_locked && (
+          <div className="alist__scope alist__scope--all">관할 · 전북 전체</div>
+        )}
         {(list.scope.region_locked || list.scope.town_locked) && (
           <div className={job ? 'alist__scope alist__scope--job' : 'alist__scope'}>
             {list.scope.region_locked && (
@@ -352,20 +396,21 @@ export default function ApplicationList({
               onChange={(event) => change({ submitted_to: event.target.value || undefined, page: 1 })}
             />
           </span>
-          {filtered && (
+          {!job && filtered && (
             <button type="button" className="alist__link" onClick={resetFilters}>조건 지우기</button>
           )}
         </form>
 
         {selecting && (
-          <div className="alist__selection" role="group" aria-label="선택한 신청 일괄 처리">
+          <div className="alist__selection" role="group" aria-label={canBulk ? '선택한 신청 일괄 처리' : '선택한 신청'}>
             <strong className="alist__selection-count">{selected.length.toLocaleString('ko-KR')}건 선택</strong>
-            {bulkMemo && (
+            {!canBulk && <span>이 페이지에서만 표시됩니다.</span>}
+            {canBulk && bulkMemo && (
               <input className="alist__bulk-memo" aria-label="일괄 보류·반려 사유" placeholder="일괄 보류·반려 사유"
                 maxLength={2000} value={bulkMemo.value} disabled={busy} onChange={(event) => bulkMemo.onChange(event.target.value)} />
             )}
             {/* 확인 필요 탭에서는 승인을 일괄로 할 수 없다 — 보류·반려만 보인다. */}
-            {bulkActionsFor(shownQueue, list.role.actions).filter(action => !job || action.key === 'reject').map((action) => (
+            {canBulk && bulkActionsFor(shownQueue, list.role.actions).filter(action => !job || action.key === 'reject').map((action) => (
               <button
                 key={action.key}
                 type="button"
@@ -388,6 +433,7 @@ export default function ApplicationList({
 
       <div
         className="alist__panel"
+        inert={job && busy}
         tabIndex={0}
         role="tabpanel"
         id={`${uid}-panel`}
@@ -396,7 +442,7 @@ export default function ApplicationList({
       >
         {!job && shownTabOf(list) === 'rejected' ? <RejectionTable
           rows={list.rows} tableClassName="alist__table" onOpen={(id) => openApplication(id)}
-        /> : <table className="alist__table">
+        /> : <table className={job ? 'alist__table alist__table--job' : 'alist__table'}>
           <colgroup>
             {/* 일괄 처리가 없는 역할도 열을 비워 둔다. 역할을 바꿔도 열 위치가 그대로다. */}
             <col className="alist__col-check" />
@@ -405,11 +451,12 @@ export default function ApplicationList({
             <col className="alist__col-region" />
             <col className="alist__col-time" />
             <col className="alist__col-status" />
+            {job && <col className="alist__col-supplement" />}
             <col className="alist__col-more" />
           </colgroup>
           <thead>
             <tr>
-              {canBulk ? (
+              {canSelect ? (
                 <th scope="col" className="alist__check">
                   <label>
                     <input
@@ -417,21 +464,23 @@ export default function ApplicationList({
                       type="checkbox"
                       aria-label="전체 선택"
                       checked={allChecked}
-                      disabled={busy || rejectedJob || pageIds.length === 0}
+                      disabled={(!job && busy) || pageIds.length === 0}
                       onChange={() => onSelect(allChecked ? [] : pageIds)}
                     />
                   </label>
                 </th>
               ) : <td className="alist__check" aria-hidden="true" />}
-              {HEADERS.map((label) => label === '접수일시' ? (
+              {headers.map((label) => label === '접수일시' ? (
                 <th key={label} scope="col" aria-sort={query.sort === 'latest' ? 'descending' : query.sort === 'submitted' ? 'ascending' : 'none'}>
-                  <button type="button" className="alist__date-sort" disabled={busy}
+                  {job ? label : <button type="button" className="alist__date-sort" disabled={busy}
                     onClick={() => change({ sort: query.sort === 'latest' ? 'submitted' : 'latest', page: 1 })}>
                     {label} <span aria-hidden="true">{query.sort === 'latest' ? '▼' : query.sort === 'submitted' ? '▲' : '↕'}</span>
-                  </button>
+                  </button>}
                 </th>
               ) : <th key={label} scope="col">{label}</th>)}
-              <th scope="col"><span className="alist__sr">{job ? '신청 내역' : '확인 필요 사유'}</span></th>
+              <th scope="col" className={rejectedJob ? 'alist__notice-heading' : undefined}>
+                {rejectedJob ? '반려 안내' : <span className="alist__sr">{job ? '신청 내역' : '확인 필요 사유'}</span>}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -449,14 +498,14 @@ export default function ApplicationList({
               return (
                 <Fragment key={id}>
                   <tr className={rowClass} onClick={() => openApplication(id)}>
-                    {canBulk && !rejectedJob ? (
+                    {canSelect ? (
                       <td className="alist__check" onClick={(event) => event.stopPropagation()}>
                         <label>
                           <input
                             type="checkbox"
                             aria-label={`${row.application_no} 선택`}
                             checked={checked}
-                            disabled={busy}
+                            disabled={!job && busy}
                             onChange={() => toggleRow(id)}
                           />
                         </label>
@@ -466,7 +515,7 @@ export default function ApplicationList({
                       <button
                         type="button"
                         className="alist__open"
-                        disabled={busy}
+                        disabled={!job && busy}
                         aria-label={`${row.application_no} ${row.name} 심사 화면 열기`}
                         onClick={(event) => {
                           event.stopPropagation()
@@ -479,8 +528,11 @@ export default function ApplicationList({
                     <td className="alist__name">{row.name}</td>
                     <td className="alist__region">{row.region || '시군 미확인'} {row.town}</td>
                     <td className="alist__time">{formatDayTime(row.submitted_at)}</td>
-                    <td><div className="alist__statuses"><StatusChip row={row} /></div></td>
-                    <td className="alist__more" onClick={(event) => event.stopPropagation()}>
+                    <td><div className="alist__statuses"><ProcessingStatus row={row} /></div></td>
+                    {job && <td className="alist__supplement-state" data-state={row.supplement_state}>
+                      <JobSupplementStatus row={row} />
+                    </td>}
+                    <td className={rejectedJob ? 'alist__more alist__notice-cell' : 'alist__more'} onClick={(event) => event.stopPropagation()}>
                       {rejectedJob && <RejectionNotice row={row} />}
                       {!job && (showAllReasons || needsCheck(row)) && (
                         <button
@@ -520,7 +572,7 @@ export default function ApplicationList({
               <tr className="alist__empty-row">
                 <td colSpan={columnCount}>
                   <p>{filtered ? '조건에 맞는 신청이 없습니다.' : QUEUE_COPY[shownQueue].empty}</p>
-                  {filtered && (
+                  {!job && filtered && (
                     <button type="button" className="alist__link" onClick={resetFilters}>조건 지우기</button>
                   )}
                 </td>
@@ -651,7 +703,7 @@ export function ApplicationListSkeleton() {
         <SkeletonLine width="260px" className="alist__bar-skeleton" />
         <SkeletonLine width="300px" className="alist__bar-skeleton" />
       </div>
-      <table className="alist__table" aria-hidden="true">
+      <table className="alist__table alist__table--job" aria-hidden="true">
         <colgroup>
           <col className="alist__col-check" />
           <col className="alist__col-no" />
@@ -659,12 +711,13 @@ export function ApplicationListSkeleton() {
           <col className="alist__col-region" />
           <col className="alist__col-time" />
           <col className="alist__col-status" />
+          <col className="alist__col-supplement" />
           <col className="alist__col-more" />
         </colgroup>
         <thead>
           <tr>
             <th />
-            {HEADERS.map((label) => <th key={label}>{label}</th>)}
+            {JOB_HEADERS.map((label) => <th key={label}>{label}</th>)}
             <th />
           </tr>
         </thead>
@@ -677,6 +730,7 @@ export function ApplicationListSkeleton() {
               <td><SkeletonLine width="96px" /></td>
               <td><SkeletonLine width="130px" /></td>
               <td><SkeletonLine width="72px" /></td>
+              <td><SkeletonLine width="64px" /></td>
               <td />
             </tr>
           ))}

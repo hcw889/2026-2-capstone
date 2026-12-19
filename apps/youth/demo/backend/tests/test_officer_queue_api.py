@@ -730,6 +730,11 @@ def test_officer_requested_supplement_round_trip(client):
     assert result.status_code == 200, result.text
     assert upload().status_code == 409
     assert row()["supplement_state"] == status()["state"] == "submitted"
+    assert not detail()["supplement_policy"]["can_withdraw"]
+    for revision in (2, 3):
+        assert client.post(item + "/supplement-request/withdraw", json={
+            "expected_revision": revision, "role": "province", "reason": "가상 취소",
+        }).status_code == 409
     assert row()["decision"] is None and detail()["revision"] == 3
     assert "file_url" not in status()["targets"][0]
     url = detail()["supplement"]["targets"][0]["file_url"]
@@ -748,6 +753,10 @@ def test_officer_requested_supplement_round_trip(client):
     assert detail()["supplement_policy"]["can_request"]
     decide(client, aid, decision="approve", memo="FAKE")
     assert status() is None
+    closed = detail()["closed_supplement_history"]
+    assert len(closed) == 2 and closed[0]["submitted_at"] is None
+    assert closed[1]["submitted_at"] and closed[1]["targets"][0]["file_url"] == url
+    assert client.get(url).content == original
     assert request(expected_revision=stored_review(aid).revision, targets=targets).status_code == 409
     client.cookies.clear()
     assert client.get(url).status_code == 401
@@ -823,5 +832,133 @@ def test_reopen_excludes_other_programs_drafts_and_cancelled(client):
         aid = add_application(number, decision="approve", ai="PASS", **args)
         response = client.post(f"{LIST}/{aid}/reopen", json={
             "role": "province", "reason": "합성 검증", "expected_revision": 1})
+        assert response.status_code == 404
+        assert stored_review(aid).revision == 1
+
+
+def test_closed_requests_remain_visible_only_to_officers_across_reopens(client):
+    from demo.backend.tests.security_support import claim_synthetic_application
+
+    aid = add_application(50, ai="PASS")
+    claim_synthetic_application(client, aid)
+    path = f"{LIST}/{aid}"
+    status_path = f"/api/applications/{aid}/status"
+    original = client.get(status_path).json()["first_come"]["position"]
+    for i, decision in enumerate(("approve", "reject"), 1):
+        message = f"가상 보완 요청 {i}"
+        assert client.post(path + "/supplement-request", json={
+            "message": message, "expected_revision": stored_review(aid).revision,
+        }).status_code == 200
+        active = client.get(path).json()
+        assert active["supplement"]["message"] == message
+        assert len(active["supplement"].get("history", [])) == i - 1
+        assert not active.get("closed_supplement_history")
+        decide(client, aid, decision=decision, memo="가상 내부 메모", notice="가상 안내")
+        final = client.get(path).json()
+        assert final["supplement"] is None
+        assert client.get(status_path).json()["supplement"] is None
+        detail = reopen(client, aid)
+        assert detail["supplement"] is None and detail["job_queue"] == "applied"
+        history = detail["closed_supplement_history"]
+        assert final["closed_supplement_history"] == history
+        assert [r["message"] for r in history] == [f"가상 보완 요청 {n}" for n in range(i, 0, -1)]
+        assert all(r["submitted_at"] is None and not r["targets"] for r in history)
+        applicant = client.get(status_path).json()
+        assert applicant["first_come"]["position"] == original
+        assert applicant["supplement"] is None and "closed_supplement_history" not in applicant
+        assert "가상 보완 요청" not in str(applicant) and "가상 내부 메모" not in str(applicant)
+
+
+def test_closed_history_preserves_submitted_file_and_masks_old_reason(client):
+    from datetime import timedelta
+
+    aid = add_application(51, ai="PASS")
+    now = datetime.now()
+    with models.get_session() as session:
+        review = session.exec(select(models.Review).where(models.Review.application_id == aid)).one()
+        review.supplement_history_json = [{
+            "requested_at": (now - timedelta(days=2)).isoformat(),
+            "submitted_at": (now - timedelta(days=1)).isoformat(),
+            "targets": [{"slot_key": "resident_abstract", "label": "초본", "file_id": "synthetic",
+                         "reason": "가상 900101-1654321 storage/documents/fake.pdf", "document_id": 99}],
+        }]
+        session.add(review)
+        session.commit()
+    row = client.get(f"{LIST}/{aid}").json()["closed_supplement_history"][0]
+    assert row["submitted_at"] == (now - timedelta(days=1)).isoformat()
+    target = row["targets"][0]
+    assert target["file_url"] == f"{LIST}/{aid}/supplement-files/synthetic"
+    assert "document_id" not in target and "file_id" not in target
+    assert "654321" not in str(row) and "fake.pdf" not in str(row)
+    assert "fake.pdf" in stored_review(aid).supplement_history_json[0]["targets"][0]["reason"]
+
+
+@pytest.mark.parametrize("role,expired", [("province", False), ("city", True)])
+def test_withdraw_supplement_preserves_order_and_history(client, role, expired):
+    from datetime import timedelta
+    from demo.backend.tests.security_support import claim_synthetic_application
+
+    aid = add_application(45, ai="PASS")
+    claim_synthetic_application(client, aid)
+    item = f"{LIST}/{aid}"
+    request = item + "/supplement-request"
+    path = f"/api/applications/{aid}"
+    before = client.get(path + "/status").json()
+    result = client.post(request, json={"message": "가상 이전 요청", "role": role, "expected_revision": 1})
+    assert result.status_code == 200
+    if expired:
+        with models.get_session() as session:
+            review = session.exec(select(models.Review).where(models.Review.application_id == aid)).one()
+            review.supplement_deadline = datetime.now() - timedelta(minutes=1)
+            session.add(review)
+            session.commit()
+    detail = client.get(item, params={"role": role}).json()
+    assert detail["supplement_policy"]["can_withdraw"] and detail["job_queue"] == "supplement"
+    counts = listing(client, queue="applied")["supplement_counts"]
+    assert counts == {"open": int(not expired), "submitted": 0, "expired": int(expired)}
+    stamp = detail["supplement"]["requested_at"]
+    other = "city" if role == "province" else "province"
+    assert not client.get(item, params={"role": other}).json()["supplement_policy"]["can_withdraw"]
+    rev = detail["revision"]
+    body = {"role": role, "reason": " 가상 취소 사유 ", "expected_revision": rev}
+    url = request + "/withdraw"
+    for patch, code in [({"role": other}, 403), ({"role": "town"}, 403), ({"reason": " "}, 422),
+                        ({"reason": "가" * 301}, 422), ({"expected_revision": rev - 1}, 409),
+                        ({"expected_revision": None}, 428)]:
+        assert client.post(url, json={**body, **patch}).status_code == code
+    assert client.post(url, json=body).json()["revision"] == rev + 1
+    assert client.post(url, json=body).status_code == 409
+    detail = client.get(item, params={"role": role}).json()
+    assert detail["supplement"] is None and detail["job_queue"] == "applied"
+    assert detail["supplement_policy"]["can_request"] and not detail["supplement_policy"]["can_withdraw"]
+    assert sum(listing(client, queue="applied")["supplement_counts"].values()) == 0
+    record, = detail["closed_supplement_history"]
+    assert record["withdrawn_at"] and record["withdrawn_role"] == role and record["withdraw_reason"] == "가상 취소 사유"
+    assert record["message"] == "가상 이전 요청"
+    after = client.get(path + "/status").json()
+    assert after["supplement"] is None and after["supplement_withdrawn"] is True
+    assert all(before[key] == after[key] for key in ("application_no", "submitted_at", "first_come", "status"))
+    assert "가상 취소 사유" not in str(after) and "가상 이전 요청" not in str(after)
+    stale = {"requested_at": stamp, "changes": '{"bankName":"가상은행"}'}
+    assert client.post(path + "/supplement", data=stale).status_code == 409
+    assert client.post(request, json={"role": role, "message": "새 메시지", "expected_revision": rev + 1}).status_code == 200
+    assert client.post(url, json=body).status_code == 409
+    assert client.post(path + "/supplement", data=stale).status_code == 409
+    current = client.get(path + "/status").json()
+    assert "supplement_withdrawn" not in current and current["supplement"]["message"] == "새 메시지"
+    assert "가상 취소 사유" not in str(current)
+    assert client.get(item).json()["supplement"]["history"] == [record]
+    decide(client, aid, decision="approve", memo="가상")
+    assert client.post(url, json={**body, "expected_revision": stored_review(aid).revision}).status_code == 409
+    client.cookies.clear()
+    assert client.post(url, json=body).status_code == 401
+
+
+def test_withdraw_excludes_cancelled_draft_and_other_programs(client):
+    for number, args in enumerate(({"status": models.STATUS_CANCELLED}, {"status": models.STATUS_DRAFT},
+                                   {"program": DOUBLE_SAVINGS}), 1):
+        aid = add_application(number, ai="PASS", **args)
+        response = client.post(f"{LIST}/{aid}/supplement-request/withdraw", json={
+            "role": "province", "reason": "가상", "expected_revision": 1})
         assert response.status_code == 404
         assert stored_review(aid).revision == 1

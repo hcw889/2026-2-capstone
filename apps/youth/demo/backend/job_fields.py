@@ -74,7 +74,11 @@ def job_fields(app, items, review=None):
                 continue
         else:
             continue
-        add(cost_key(item), {"photo": "사진비용", "certificate": "시험비용", "suit": "대여비용"}[kind], "money")
+        key = cost_key(item)
+        # 작성본에 금액이 빠진 경우에도 변경 전 비용은 해당 회차의 한도 적용 전 금액이다.
+        if not str(values.get(key) or "").strip() and item.receipt_amount:
+            values[key] = f"{item.receipt_amount:,}원"
+        add(key, {"photo": "사진비용", "certificate": "시험비용", "suit": "대여비용"}[kind], "money")
     return result
 
 

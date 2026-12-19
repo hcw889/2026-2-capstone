@@ -414,7 +414,7 @@ th.alist__check label {
   font-variant-numeric: tabular-nums;
 }
 
-/* 상태는 글자와 색을 함께 쓴다. */
+/* 처리 상태와 자동 판정 표시 */
 .alist__chip {
   display: inline-block;
   padding: 0 8px;
@@ -425,19 +425,9 @@ th.alist__check label {
   white-space: nowrap;
 }
 
-.alist__chip--applied {
-  background: #d9f2ff;
-  color: #075985;
-}
-
-.alist__chip--supplement {
-  background: #fff3b0;
-  color: #714d00;
-}
-
-.alist__chip--rejected {
-  background: #ffe4e4;
-  color: #b91c1c;
+.alist__chip--job {
+  color: var(--ui-color-text);
+  border-color: var(--ui-color-border-strong);
 }
 
 .alist__chip--pass,

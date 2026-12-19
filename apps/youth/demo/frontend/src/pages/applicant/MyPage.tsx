@@ -147,6 +147,11 @@ export default function MyPage({ applicationId, onStatus, onRestart }: {
         </Notice>
       )}
 
+      {!cancelled && data.supplement_withdrawn && !data.supplement && (
+        <Notice tone="info" title="담당자가 보완 요청을 취소했습니다." role="status">
+          <p>추가 제출이 필요하지 않습니다. 기존 신청과 접수 순번은 그대로 유지됩니다.</p>
+        </Notice>
+      )}
       {data.supplement && <SupplementPanel key={data.supplement.requested_at + data.supplement.state} request={data.supplement}
         applicationId={applicationId} refresh={() => setAttempt(value => value + 1)} />}
 
@@ -312,6 +317,10 @@ function SupplementPanel({ request, applicationId, refresh }: {
       await submitSupplement(applicationId, request, files, changes)
       refresh()
     } catch (e) {
+      if (e instanceof HttpError && e.status === 409) {
+        refresh()
+        return
+      }
       setError(friendlyError(e, '보완 서류를 제출하지 못했습니다. 신청 현황을 확인해 주세요.'))
       setBusy(false)
     }

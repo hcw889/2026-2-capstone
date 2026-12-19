@@ -42,6 +42,7 @@ class SheetRequest(BaseModel):
     submitted_to: str | None = None
     sort: str | None = None
     queue: str | None = None
+    supplement_status: str | None = None
     q: str | None = None
     page: int = Field(ge=1)
     page_size: int = Field(ge=1, le=200)
@@ -149,7 +150,9 @@ def application_sheet(body: SheetRequest) -> Response:
     if body.all_statuses:
         if not rows or body.job_sheet_version != listing["job_sheet_version"]:
             raise HTTPException(409, STALE)
-        tab_rows = [row for row in rows if row["job_queue"] == body.queue]
+        # 전체 저장에서도 화면 버전은 현재 보완 필터로 좁힌 행과 비교한다.
+        tab_rows = [row for row in rows if row["job_queue"] == body.queue
+                    and (not body.supplement_status or row["supplement_state"] == body.supplement_status)]
     start = (body.page - 1) * body.page_size
     current = tab_rows[start:start + body.page_size]
     if len(tab_rows) != body.total or [(r["application_id"], r["revision"]) for r in current] != [
