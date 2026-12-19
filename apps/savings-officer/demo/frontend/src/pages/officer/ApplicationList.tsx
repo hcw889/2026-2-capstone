@@ -154,6 +154,7 @@ export default function ApplicationList({
         </div>
         <button type="button" className="alist__link" disabled={busy} onClick={() => setSelected([])}>선택 해제</button>
       </div> : <div className="alist__filters">
+        {role?.key === 'province' && <span className="alist__scope-all">관할 · 전북 전체</span>}
         {role?.requires_region && scope && onScope && <label className="alist__scope">
           <span className="sr-only">시군</span>
           <select value={scope.region} onChange={(event) => onScope({ region: event.target.value, town: '' })}>

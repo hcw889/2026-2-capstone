@@ -5,6 +5,50 @@
   gap: var(--ui-space-2);
 }
 .intake { font-size: var(--ui-fs-14, 14px); }
+.program-settings { position: relative; }
+.program-settings__trigger {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-8);
+  color: var(--ui-color-primary);
+  background: transparent;
+  cursor: pointer;
+}
+.program-settings__panel {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 178px;
+  padding: 6px;
+  background: var(--ui-color-surface);
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-12);
+  box-shadow: 0 8px 24px rgb(18 39 71 / 14%);
+}
+.program-settings__panel button {
+  width: 100%;
+  padding: 0 12px;
+  min-height: 44px;
+  text-align: left;
+  border: 0;
+  border-radius: var(--ui-radius-6);
+  background: transparent;
+  font: inherit;
+  font-weight: 500;
+  color: var(--ui-color-text);
+  cursor: pointer;
+}
+.program-settings__trigger:is(:hover, [aria-expanded="true"]),
+.program-settings__panel button:enabled:is(:hover, :focus-visible) {
+  background: var(--ui-color-primary-tint);
+  color: var(--ui-color-primary);
+}
+.program-settings__panel button:disabled { cursor: default; opacity: var(--ui-disabled-opacity); }
 .intake-dialog {
   width: min(580px, 94vw);
   max-height: 90dvh;

@@ -99,8 +99,14 @@ export default function OfficerSession({ children, headerHost }: { children: Rea
   if (view.kind === 'signed-in') {
     const bar = (
       <div className="officer-session-bar">
-        <span className="officer-session-bar__label">담당자 로그인됨</span>
-        <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void logout()}>로그아웃</button>
+        <span className="officer-session-bar__label">담당자님</span>
+        <button type="button" className="officer-session-bar__logout" aria-label="로그아웃" title="로그아웃"
+          disabled={busy} onClick={() => void logout()}>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5" />
+          </svg>
+        </button>
       </div>
     )
     return <><div key="review-session">{children}</div>{headerHost && createPortal(bar, headerHost)}</>
