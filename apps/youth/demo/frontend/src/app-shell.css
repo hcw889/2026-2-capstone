@@ -31,5 +31,5 @@
   :where(.app-shell--officer) .shell__inner { gap: 8px; padding-inline: 12px; }
   :where(.app-shell--officer) .shell__logo { height: 28px; }
   :where(.app-shell--officer) .shell__role { padding-left: 8px; }
-  :where(.app-shell--officer) .officer-session-bar span { display: none; }
+  :where(.app-shell--officer) .officer-session-bar span:not(.officer-session-bar__greeting) { display: none; }
 }

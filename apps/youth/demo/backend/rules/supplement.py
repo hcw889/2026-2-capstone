@@ -4,7 +4,10 @@ import math
 from datetime import datetime
 from typing import Any
 
+from engine_v2.pipeline.privacy import mask_rrn
+
 from ..models import Review
+from ..ocr.base import without_storage_paths
 from .roles import DECISION_APPROVE, DECISION_REJECT, ROLE_CITY, ROLE_PROVINCE
 
 SUPPLEMENT_REQUEST_ROLES = frozenset({ROLE_CITY, ROLE_PROVINCE})
@@ -27,8 +30,8 @@ def supplement_state(review: Review | None, now: datetime) -> str:
     return "expired" if now >= review.supplement_deadline else STATE_OPEN
 
 
-def supplement_summary(review: Review | None) -> dict[str, Any]:
-    now = datetime.now()
+def supplement_summary(review: Review | None, now: datetime | None = None) -> dict[str, Any]:
+    now = now or datetime.now()
     state = supplement_state(review, now)
     deadline = review.supplement_deadline if review and state != "none" else None
     return {
@@ -42,10 +45,11 @@ def supplement_summary(review: Review | None) -> dict[str, Any]:
 def _record(rows, application_id, officer):
     message, changes, targets = "", [], []
     for row in rows:
+        reason = without_storage_paths(mask_rrn(row["reason"]))
         if row["slot_key"] == MESSAGE_SLOT:
-            message, changes = row["reason"], row.get("changes", [])
+            message, changes = reason, row.get("changes", [])
             continue
-        target = {key: row[key] for key in ("slot_key", "label", "reason")}
+        target = {"slot_key": row["slot_key"], "label": row["label"], "reason": reason}
         if officer and row.get("file_id"):
             target["file_url"] = f"/api/officer/applications/{application_id}/supplement-files/{row['file_id']}"
         targets.append(target)
@@ -56,6 +60,31 @@ def _record(rows, application_id, officer):
     return {"targets": targets}
 
 
+def officer_supplement_history(review: Review) -> list[dict[str, Any]]:
+    """결정 회수 전에는 아직 이력으로 이동하지 않은 미제출 요청도 종료 건으로 표시한다."""
+    entries = list(review.supplement_history_json or [])
+    if (review.officer_decision in FINAL_DECISIONS and review.supplement_requested_at
+            and review.supplement_targets_json and not review.supplement_submitted_at):
+        entries.append(history_entry(review))
+    history = []
+    for entry in reversed(entries):
+        record = _record(entry["targets"], review.application_id, True)
+        record.update(requested_at=entry["requested_at"], submitted_at=entry.get("submitted_at"))
+        if entry.get("withdrawn_at"):
+            record.update(withdrawn_at=entry["withdrawn_at"], withdrawn_role=entry["withdrawn_role"],
+                          withdraw_reason=without_storage_paths(mask_rrn(entry["withdraw_reason"])))
+        history.append(record)
+    return history
+
+
+def archive_request(review: Review, **event: str) -> dict[str, Any]:
+    """현재 요청과 종료 정보를 함께 보존하고, 제출 가능한 요청만 비운다."""
+    entry = {**history_entry(review), **event}
+    return dict(supplement_history_json=[*(review.supplement_history_json or []), entry],
+                supplement_requested_at=None, supplement_targets_json=None, supplement_submitted_at=None,
+                supplement_deadline=None, supplement_requested_role=None)
+
+
 def supplement_view(review: Review | None, policy: dict[str, Any], *, officer: bool = False) -> dict[str, Any] | None:
     now = datetime.now()
     state = supplement_state(review, now)
@@ -64,10 +93,7 @@ def supplement_view(review: Review | None, policy: dict[str, Any], *, officer: b
     seconds = (review.supplement_deadline - now).total_seconds()
     record = _record(review.supplement_targets_json, review.application_id, officer)
     if officer and review.supplement_history_json:
-        record["history"] = [
-            {"requested_at": entry["requested_at"], **_record(entry["targets"], review.application_id, True)}
-            for entry in reversed(review.supplement_history_json)
-        ]
+        record["history"] = officer_supplement_history(review)
     notice = {
         STATE_OPEN: "신청자의 보완 서류 제출을 기다리고 있습니다." if officer else
                     "기한 안에 아래 서류를 모두 올린 뒤 보완 제출을 눌러 주세요. 미제출 시 지원 대상에서 제외될 수 있습니다.",

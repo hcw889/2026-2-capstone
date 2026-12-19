@@ -117,23 +117,29 @@ export type SupplementState = 'none' | 'open' | 'expired' | 'submitted'
 export interface SupplementSlot { slot_key: string; label: string; document_id: number | null }
 export interface SupplementPolicy {
   can_request: boolean
+  can_withdraw?: boolean
   days: number
   slots: SupplementSlot[]
 }
-export interface SupplementInfo {
+export interface SupplementRecord {
+  withdrawn_at?: string
+  withdrawn_role?: string
+  withdraw_reason?: string
   message?: string
-  fields?: JobField[]
-  changes?: {label: string; before: string; after: string}[]
-  history?: {message: string; requested_at: string; targets: SupplementInfo['targets']; changes: SupplementInfo['changes']}[]
-  state: Exclude<SupplementState, 'none'>
+  changes?: {key?: string; label: string; before: string; after: string}[]
   requested_at: string
   submitted_at: string | null
+  targets: { slot_key: string; label: string; reason: string; file_url?: string }[]
+}
+export interface SupplementInfo extends SupplementRecord {
+  fields?: JobField[]
+  history?: SupplementRecord[]
+  state: Exclude<SupplementState, 'none'>
   days: number | null
   deadline: string
   days_left: number
   hours_left: number
   expired: boolean
-  targets: { slot_key: string; label: string; reason: string; file_url?: string }[]
   notice: string
 }
 
@@ -316,6 +322,7 @@ export interface SubmitResult {
  * 이 인터페이스에 점수·구간·순위를 추가하면 안 된다.
  */
 export interface ApplicationStatus {
+  supplement_withdrawn?: boolean
   application_no: string
   program_code: string
   program_name: string
@@ -777,6 +784,7 @@ export interface OfficerListQuery {
   page?: number
   page_size?: number
   queue?: OfficerQueue
+  supplement_status?: Exclude<SupplementState, 'none'>
   /** 신청번호 또는 성명에서 찾을 글자. 50자 이하. */
   q?: string
 }
@@ -839,6 +847,7 @@ export interface OfficerList {
    * 세 숫자가 같다.
    */
   queues: Record<OfficerQueue, number>
+  supplement_counts?: Record<Exclude<SupplementState, 'none'>, number>
   /** 처리 완료 가운데 반려한 건수. 목록의 '반려' 탭 숫자다. */
   rejected?: number
   total: number
@@ -937,6 +946,7 @@ export interface FormExport {
 
 export interface ReviewDetailData {
   can_reopen?: boolean
+  closed_supplement_history?: SupplementRecord[]
   decision_history?: {
     revision: number; decision: 'approve' | 'reject'; role: string
     memo: string | null; notice: string | null; decided_at: string | null
@@ -1043,6 +1053,14 @@ export const fetchApplicationReasons = async (applicationId: number, role: strin
 export function reopenReview(id: number, role: string, expectedRevision: number, reason: string) {
   requireReviewRevision(expectedRevision)
   return json(`/api/officer/applications/${id}/reopen`, {
+    method: 'POST', body: JSON.stringify({ role, expected_revision: expectedRevision, reason }),
+    signal: AbortSignal.timeout(15000),
+  })
+}
+
+export function withdrawSupplement(id: number, role: string, expectedRevision: number, reason: string) {
+  requireReviewRevision(expectedRevision)
+  return json(`/api/officer/applications/${id}/supplement-request/withdraw`, {
     method: 'POST', body: JSON.stringify({ role, expected_revision: expectedRevision, reason }),
     signal: AbortSignal.timeout(15000),
   })

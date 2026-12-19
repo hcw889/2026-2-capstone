@@ -5,7 +5,7 @@ export type IconName =
   | 'check' | 'checkCircle' | 'alert' | 'alertCircle' | 'info' | 'close'
   | 'chevronLeft' | 'chevronRight' | 'chevronDown' | 'external'
   | 'upload' | 'file' | 'fileDown' | 'eye' | 'refresh' | 'pencil' | 'trash'
-  | 'clock' | 'phone' | 'printer' | 'lock' | 'user' | 'calendar' | 'minus' | 'plus'
+  | 'clock' | 'phone' | 'printer' | 'lock' | 'user' | 'calendar' | 'minus' | 'plus' | 'logout'
 
 const TRAY = 'M4.5 15v3A1.5 1.5 0 0 0 6 19.5h12a1.5 1.5 0 0 0 1.5-1.5v-3'
 
@@ -35,6 +35,7 @@ const SHAPES: Record<IconName, ReactNode> = {
   calendar: <><rect x="4" y="5.5" width="16" height="15" rx="1.5" /><path d="M4 10h16M8 3.5v4m8-4v4" /></>,
   minus: <path d="M5.5 12h13" />,
   plus: <path d="M12 5.5v13M5.5 12h13" />,
+  logout: <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-4.5-4.5L21 12l-4.5 4.5" />,
 }
 
 export default function Icon({ name, size = 20, className }: {

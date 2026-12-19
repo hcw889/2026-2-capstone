@@ -1,6 +1,7 @@
 import { confirmOfficerLeave } from './review-navigation.ts'
 import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
+import Icon from '../../components/Icon.tsx'
 import { OFFICER_HOME, officerDestinationPath, officerHome, PROGRAMS_TITLE } from '../../officer-session.ts'
 import { createModernNavigationRegistration, OfficerNavigationContext } from './officer-navigation-context.ts'
 import './officer-fonts.css'
@@ -96,8 +97,12 @@ export default function OfficerSession({ children, headerHost = null }: { childr
   </main>
   // 로그인 상태 줄은 머리글 오른쪽 자리가 있으면 그곳에 그린다. 서랍이 있는 화면은 서랍의 로그아웃을 쓴다.
   const sessionBar = <div className="officer-session-bar">
-    <span>담당자 로그인됨</span>
-    <button type="button" className="btn" disabled={busy} onClick={() => void logout()}>로그아웃</button>
+    {jobLogin ? <span className="officer-session-bar__greeting">담당자님</span> : <span>담당자 로그인됨</span>}
+    <button type="button" className={jobLogin ? 'officer-session-bar__logout' : 'btn'}
+      aria-label="로그아웃" title={jobLogin ? '로그아웃' : undefined}
+      disabled={busy} onClick={() => void logout()}>
+      {jobLogin ? <Icon name="logout" size={22} /> : '로그아웃'}
+    </button>
   </div>
   return <OfficerNavigationContext.Provider value={registerModernDrawer}>{!reauthenticate && modernDrawerCount === 0 && (headerHost ? createPortal(sessionBar, headerHost) : sessionBar)}<div hidden={reauthenticate} inert={reauthenticate}>{ready && children}</div>{reauthenticate && loginForm}</OfficerNavigationContext.Provider>
 }

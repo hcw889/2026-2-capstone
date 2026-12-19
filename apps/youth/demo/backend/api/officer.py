@@ -61,7 +61,7 @@ from ..rules.required_docs import upload_slots
 from ..rules.criteria import supplement_for_application
 from ..rules.supplement import (
     FINAL_DECISIONS, MAX_REASON_LENGTH, MAX_TARGETS, STATE_OPEN, SUPPLEMENT_REQUEST_ROLES,
-    history_entry, supplement_summary, supplement_state, supplement_view,
+    archive_request, history_entry, officer_supplement_history, supplement_summary, supplement_state, supplement_view,
 )
 from ..rules.roles import (
     DECISION_APPROVE,
@@ -276,6 +276,7 @@ SORTS = {
 
 
 JOB_QUEUES = {"applied": "신청", "selected": "선정", "supplement": "보완요청", "rejected": "반려"}
+JOB_SUPPLEMENT_STATES = (STATE_OPEN, "submitted", "expired")
 
 
 def _job_final(review: Review | None) -> bool:
@@ -287,7 +288,7 @@ def _job_final(review: Review | None) -> bool:
 def job_queue(entry: Entry, now: datetime) -> str:
     if _job_final(entry.review):
         return "rejected" if entry.decision == DECISION_REJECT else "selected"
-    if supplement_state(entry.review, now) in (STATE_OPEN, "expired"):
+    if supplement_state(entry.review, now) in JOB_SUPPLEMENT_STATES:
         return "supplement"
     return "applied"
 
@@ -511,7 +512,7 @@ def _columns(program: str | None) -> list[dict[str, str]]:
 
 
 def _row(
-    entry: Entry, rank: int | None, documents: list[Document]
+    entry: Entry, rank: int | None, documents: list[Document], now: datetime
 ) -> dict[str, Any]:
     app = entry.app
     # 서류 컬럼은 두배적금 체크리스트를 기준으로 짜여 있다. 사업 필터가 `전체`일 때
@@ -524,7 +525,7 @@ def _row(
         "application_id": app.id,
         "application_no": app.application_no,
         "criteria_version": app.criteria_version,
-        **supplement_summary(entry.review),
+        **supplement_summary(entry.review, now),
         "name": entry.name,
         "region": entry.region,
         "town": entry.town,
@@ -603,10 +604,11 @@ def list_applications(
     sort: str | None = Query(None, description="importance | latest | submitted | score"),
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
-    # 아래 둘은 기본값을 `Query(...)`가 아니라 `None`으로 둔다. 이 함수를 파이썬에서
+    # 아래 인자는 기본값을 `Query(...)`가 아니라 `None`으로 둔다. 이 함수를 파이썬에서
     # 직접 부르는 코드가 새 인자를 안 넘겨도 예전과 똑같이 동작해야 한다.
     queue: str | None = None,
     q: str | None = None,
+    supplement_status: str | None = None,
 ) -> dict[str, Any]:
     """접수 목록 (R4.4).
 
@@ -623,7 +625,7 @@ def list_applications(
     return application_list_data(
         role=role, region=region, town=town, program=program, status=status, ai_status=ai_status,
         submitted_from=submitted_from, submitted_to=submitted_to, sort=sort, queue=queue, q=q,
-        page=page, page_size=page_size,
+        page=page, page_size=page_size, supplement_status=supplement_status,
     )
 
 
@@ -632,6 +634,7 @@ def application_list_data(
     status: str | None, ai_status: str | None, submitted_from: str | None,
     submitted_to: str | None, sort: str | None, queue: str | None, q: str | None,
     page: int, page_size: int | None, all_job_statuses: bool = False,
+    supplement_status: str | None = None,
 ) -> dict[str, Any]:
     """목록과 엑셀의 필터·정렬을 공유한다. 전체 범위(None)는 내부 호출에서만 쓴다."""
     try:
@@ -650,6 +653,10 @@ def application_list_data(
     if status and status != PENDING and status not in DECISIONS:
         raise HTTPException(400, f"알 수 없는 처리상태: {status}")
     job_view = program == JOB_PACKAGE and queue in JOB_QUEUES
+    if supplement_status is not None and (
+        not job_view or queue != "supplement" or supplement_status not in JOB_SUPPLEMENT_STATES
+    ):
+        raise HTTPException(400, "취업패키지 보완요청 탭의 보완 상태를 확인해 주세요.")
     if queue and not job_view and queue not in QUEUES:
         raise HTTPException(400, f"알 수 없는 목록 구분: {queue}")
     needle = _search_text(q)
@@ -676,8 +683,12 @@ def application_list_data(
         return job_queue(entry, now) if job_view else queue_of(entry)
 
     queue_counts = dict.fromkeys(JOB_QUEUES if job_view else QUEUES, 0)
+    supplement_counts = dict.fromkeys(JOB_SUPPLEMENT_STATES, 0)
     for e in rows:
-        queue_counts[group(e)] += 1
+        bucket = group(e)
+        queue_counts[bucket] += 1
+        if job_view and bucket == "supplement":
+            supplement_counts[supplement_state(e.review, now)] += 1
     # 처리 완료 가운데 반려한 건. 목록의 '반려' 탭 건수이며 처리 완료 건수에 이미 들어 있다.
     rejected_count = sum(1 for e in rows if e.decision == DECISION_REJECT)
 
@@ -688,11 +699,14 @@ def application_list_data(
         digest.update(f"{role}|{picked_region}|{picked_town}|".encode())
         for entry in sorted(rows, key=lambda e: e.app.id):
             revision = entry.review.revision if entry.review else None
-            digest.update(f"{entry.app.id}:{revision}:{group(entry)};".encode())
+            state = supplement_state(entry.review, now)
+            digest.update(f"{entry.app.id}:{revision}:{group(entry)}:{state};".encode())
         sheet_version["job_sheet_version"] = digest.hexdigest()
 
     if queue and not (job_view and all_job_statuses):
         rows = [e for e in rows if group(e) == queue]
+        if supplement_status:
+            rows = [e for e in rows if supplement_state(e.review, now) == supplement_status]
     if ai_status:
         rows = [e for e in rows if e.ai_status == ai_status]
     if status == PENDING:
@@ -765,6 +779,7 @@ def application_list_data(
                 "submitted_to": submitted_to,
                 "sort": sort_key,
                 "queue": queue or None,
+                **({"supplement_status": supplement_status} if supplement_status else {}),
                 "q": needle or None,
             },
         },
@@ -772,6 +787,7 @@ def application_list_data(
         "quota": quota,
         "first_come": _first_come_summary(program),
         "queues": queue_counts,
+        **({"supplement_counts": supplement_counts} if job_view else {}),
         **sheet_version,
         "rejected": rejected_count,
         "total": total,
@@ -779,7 +795,7 @@ def application_list_data(
         "page_size": page_size,
         "page_count": max(1, math.ceil(total / page_size)),
         "rows": [
-            {**_row(e, ranks.get(e.app.id or 0), docs_by_app.get(e.app.id or 0, [])),
+            {**_row(e, ranks.get(e.app.id or 0), docs_by_app.get(e.app.id or 0, []), now),
              **({"job_queue": group(e)} if job_view else {}),
              "check_count": counts.get(e.app.id or 0, 0)}
             for e in window
@@ -1104,6 +1120,9 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
                 row.get("code") == source_warning["code"] for row in current_reasons):
             current_reasons.append(source_warning)
     evidence_review = any(row.get("unverified_ocr_source") for row in eligibility + current_reasons)
+    supplement = _supplement_view(app, entry.program, review)
+    policy = (_supplement_policy(app, review, role_config, checklist, originals)
+              if app.program_code == JOB_PACKAGE else None)
 
     return {
         "application_id": app.id,
@@ -1114,6 +1133,8 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
             "can_reopen": bool(app.status == STATUS_DECIDED and _job_final(review)
                                and review.officer_role == role_config.key),
             "decision_history": list(reversed(review.decision_history_json or [])) if review else [],
+            "closed_supplement_history": officer_supplement_history(review)
+            if review and policy and policy["allowed"] and supplement is None else [],
             "job_fields": job_fields(app, subsidy_rows(application_id), review)}
            if app.program_code == JOB_PACKAGE else {}),
         # 본인인증 여부. 연락처 등 원문은 내보내지 않는다.
@@ -1152,9 +1173,8 @@ def review_detail(application_id: int, role: str = Query(ROLE_PROVINCE)) -> dict
         "subsidy": (
             subsidy_estimate(application_id) if entry.program.has_subsidy_items else None
         ),
-        "supplement": _supplement_view(app, entry.program, review),
-        "supplement_policy": _supplement_policy(app, review, role_config, checklist, originals)
-        if app.program_code == JOB_PACKAGE else None,
+        "supplement": supplement,
+        "supplement_policy": policy,
         "documents": documents,
         # 작성 서식(P7, 선택). 업로드 서류와 같은 뷰어에서 나란히 본다 — 여기도
         # 인라인이라 다운로드 0회가 유지된다. 준비가 안 됐으면 빈 목록이다.
@@ -1280,7 +1300,7 @@ def _check_counts(entries: list[Entry]) -> dict[int, int]:
 # ---------------------------------------------------------------- 담당자 판단
 
 
-class ReopenRequest(BaseModel):
+class ReviewChangeRequest(BaseModel):
     model_config = {"extra": "forbid", "str_strip_whitespace": True}
     role: str
     reason: str = Field(min_length=1, max_length=300)
@@ -1289,7 +1309,7 @@ class ReopenRequest(BaseModel):
 
 @router.post("/applications/{application_id}/reopen")
 @transactional_write
-def reopen_job_review(application_id: int, body: ReopenRequest) -> dict[str, Any]:
+def reopen_job_review(application_id: int, body: ReviewChangeRequest) -> dict[str, Any]:
     """같은 역할에서만 최종 결과를 회수한다. 보완 메시지는 별도로 전송한다."""
     try:
         role = get_role(body.role)
@@ -1315,13 +1335,9 @@ def reopen_job_review(application_id: int, body: ReopenRequest) -> dict[str, Any
         }
         values = dict(officer_role=None, officer_decision=None, decided_at=None, reject_notice=None,
                       decision_history_json=[*(review.decision_history_json or []), event])
-        # 최종 처리로 종료된 미제출 보완 요청은 다시 열지 않고 이전 이력에 보관한다.
-        if review.supplement_requested_at and review.supplement_targets_json and not review.supplement_submitted_at:
-            values.update(
-                supplement_history_json=[*(review.supplement_history_json or []), history_entry(review)],
-                supplement_requested_at=None, supplement_targets_json=None,
-                supplement_deadline=None, supplement_requested_role=None,
-            )
+        # 결정 회수 시 완료된 보완도 이력으로 옮겨 신청 탭에서 다시 검토한다.
+        if review.supplement_requested_at and review.supplement_targets_json:
+            values.update(archive_request(review))
         revision = update_review(s, application_id, body.expected_revision, **values)
         app.status = STATUS_REVIEWING
         app.updated_at = now
@@ -1479,6 +1495,11 @@ def decide_bulk(body: BulkDecisionRequest) -> dict[str, Any]:
     return {"processed": len(results), "results": results}
 
 
+def _withdrawable(app: Application, review: Review | None) -> bool:
+    return bool(app.status in SUBMITTED_STATUSES and app.status != STATUS_DECIDED
+                and supplement_state(review, datetime.now()) in (STATE_OPEN, "expired"))
+
+
 def _supplement_policy(app: Application, review: Review | None, role: OfficerRole,
                        checklist, originals: list[Document]) -> dict[str, Any]:
     policy = supplement_for_application(app)
@@ -1490,6 +1511,8 @@ def _supplement_policy(app: Application, review: Review | None, role: OfficerRol
     current = {d.slot_key: d.id for d in originals}
     return {
         "allowed": policy["allowed"], "days": policy["days"], "can_request": can_request,
+        "can_withdraw": bool(policy["allowed"] and _withdrawable(app, review)
+                             and role.key in SUPPLEMENT_REQUEST_ROLES and role.key == review.supplement_requested_role),
         "request_roles": sorted(SUPPLEMENT_REQUEST_ROLES),
         "slots": [
             {"slot_key": req.slot_key, "label": req.label, "document_id": current.get(req.slot_key)}
@@ -1600,3 +1623,26 @@ def request_supplement(application_id: int, body: SupplementRequestBody) -> dict
     if role.key not in SUPPLEMENT_REQUEST_ROLES:
         raise HTTPException(403, f"'{role.name}' 역할에서는 보완을 요청할 수 없습니다.")
     return _apply_supplement_request(application_id, role, body.targets, body.expected_revision, body.message)
+
+
+@router.post("/applications/{application_id}/supplement-request/withdraw")
+@transactional_write
+def withdraw_supplement(application_id: int, body: ReviewChangeRequest) -> dict[str, Any]:
+    """미제출 보완 요청만 취소한다. 신청과 기존 제출 자료는 그대로 유지한다."""
+    if body.role not in SUPPLEMENT_REQUEST_ROLES:
+        raise HTTPException(403, "보완 요청을 취소할 수 없는 역할입니다.")
+    with get_session() as session:
+        app = session.get(Application, application_id)
+        if not app or app.program_code != JOB_PACKAGE:
+            raise HTTPException(404, "취업지원 신청을 찾을 수 없습니다.")
+        require_officer_visible(app)
+        review = session.exec(select(Review).where(Review.application_id == application_id)).first()
+        if not review or not _withdrawable(app, review) or not supplement_for_application(app)["allowed"]:
+            raise _supplement_conflict("SUPPLEMENT_NOT_PENDING", "취소할 수 있는 미제출 보완 요청이 없습니다.")
+        if review.supplement_requested_role != body.role:
+            raise HTTPException(403, "보완을 요청한 역할에서만 취소할 수 있습니다.")
+        values = archive_request(review, withdrawn_at=datetime.now().isoformat(),
+                                 withdrawn_role=body.role, withdraw_reason=body.reason)
+        revision = update_review(session, application_id, body.expected_revision, **values)
+        session.commit()
+    return {"application_id": application_id, "revision": revision, "job_queue": "applied"}

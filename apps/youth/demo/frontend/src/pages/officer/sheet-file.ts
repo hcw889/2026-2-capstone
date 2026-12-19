@@ -16,7 +16,9 @@ type SheetList = Pick<OfficerList, 'page' | 'page_size' | 'total' | 'job_sheet_v
 /** 서버가 실제로 적용한 목록 조건과 현재 쪽의 버전만 보낸다. */
 export function sheetRequest(list: SheetList, allStatuses = false) {
   const { program, status, ai_status, submitted_from, submitted_to, sort, queue, q } = list.filters.applied
+  const { supplement_status } = list.filters.applied
   return {
+    ...(supplement_status ? { supplement_status } : {}),
     ...(allStatuses ? { all_statuses: true, job_sheet_version: list.job_sheet_version } : {}),
     role: list.role.key, region: list.scope.region, town: list.scope.town,
     program, status, ai_status, submitted_from, submitted_to, sort, queue, q,

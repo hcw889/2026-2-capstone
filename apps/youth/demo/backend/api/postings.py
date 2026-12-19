@@ -38,6 +38,7 @@ from ..models import (
     get_session,
 )
 from ..rules.programs import JOB_PACKAGE
+from ..rules.supplement import supplement_state
 from .common import STORAGE
 from .files import DISPOSITION, INLINE_MEDIA_TYPES
 from .officer import QUEUE_NEEDS_CHECK, _load_entries, job_queue, queue_of
@@ -216,7 +217,7 @@ def _officer_dict(
 
 
 def _counts(postings: list[ProgramPosting]) -> dict[str, tuple[int, int, int]]:
-    """규칙 코드별 (전체, 기존 확인 필요, 취업패키지 신청 탭 건수).
+    """규칙 코드별 (전체, 기존 확인 필요, 취업패키지 신규 신청과 보완 제출 검토 대기 건수).
 
     제출된 신청 건만 센다(`_load_entries`가 임시저장을 뺀다). 확인 필요는 담당자
     판단이 아직 없고 AI 판정이 적합이 아닌 건 — 확인필요·부적합·미심사 — 이다.
@@ -235,8 +236,10 @@ def _counts(postings: list[ProgramPosting]) -> dict[str, tuple[int, int, int]]:
         row[0] += 1
         if queue_of(entry) == QUEUE_NEEDS_CHECK:
             row[1] += 1
-        if entry.app.program_code == JOB_PACKAGE and job_queue(entry, now) == "applied":
-            row[2] += 1
+        if entry.app.program_code == JOB_PACKAGE:
+            bucket = job_queue(entry, now)
+            if bucket == "applied" or (bucket == "supplement" and supplement_state(entry.review, now) == "submitted"):
+                row[2] += 1
     return {code: (total, needs, pending) for code, (total, needs, pending) in tally.items()}
 
 

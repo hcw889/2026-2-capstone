@@ -70,7 +70,7 @@ export default function App() {
             <button className="shell__home" type="button" onClick={goHome} aria-label="처음으로">
               <img className="shell__logo" src={logo} alt="전북청년허브센터" />
             </button>
-            <span className="shell__role">{managing ? '사업 관리' : '담당자'}</span>
+            {managing && <span className="shell__role">사업 관리</span>}
             <div className="shell__tools" ref={setToolsHost} />
           </div>
         </header>

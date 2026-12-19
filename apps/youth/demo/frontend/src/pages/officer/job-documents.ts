@@ -33,6 +33,22 @@ export function fieldDocumentTarget(key: JobField['key']): { group: string; slot
   return match ? { group: `${match[1]}_${match[2]}` } : null
 }
 
+/** 보완한 값에 대응하는 증빙 한 장만 고른다. 해당 서류가 없으면 최초 신청서와 대조한다. */
+export function changedFieldDocument<T extends DocumentRef>(groups: DocumentGroup<T>[], key: string) {
+  const target = fieldDocumentTarget(key)
+  if (!target) return null
+  const group = groups.find(item => item.key === target.group)
+  const receipt = key.endsWith('.cost') || key === 'job.photo.paymentDate'
+    || (key.startsWith('job.suit.') && key.endsWith('.detail'))
+  const suffix = receipt ? 'receipt' : key.startsWith('job.certificate.') ? 'exam' : 'confirmation'
+  const doc = key === 'email' ? undefined : group?.documents.find(item => target.slot
+    ? item.slot_key === target.slot : item.slot_key.endsWith(`_${suffix}`))
+  if (doc) return { group: target.group, doc }
+  const form = groups.find(item => item.key === 'forms')?.documents.find(item =>
+    item.slot_key === 'form:job_application' || item.slot_key === 'application_form')
+  return form ? { group: 'forms', doc: form } : null
+}
+
 /** 화면 문구나 파일명 대신 신청서 필드 키와 제출 슬롯의 항목·회차를 맞춘다. */
 export function jobDocumentGroups<T extends DocumentRef>(
   docs: T[], lines: readonly Support[], fields: readonly Pick<JobField, 'key'>[] = [],

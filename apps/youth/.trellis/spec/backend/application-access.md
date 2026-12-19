@@ -1,5 +1,26 @@
 # Application and officer access
 
+## Job package supplement queue
+
+Keep open, expired and submitted requests in the supplement queue until a
+final decision or withdrawal. Count submitted requests as pending review.
+Apply `supplement_status` only on this queue, after scope and counts but
+before pagination. Validate the visible filtered rows for either export
+mode. Export all four queues without this filter for all-status exports.
+
+## Job package supplement withdrawal
+
+Only the requesting city or province role can withdraw an open or expired
+request before submission. Check visibility, program, frozen policy and the
+review revision. Archive the request with the withdrawal reason, role and time
+in the same conditional write that clears the active request. Keep prior
+submissions, signatures and first-come order. A stale applicant submission
+or competing withdrawal must fail with 409. The owner status exposes only
+`supplement_withdrawn: true` for the latest withdrawal and stops showing it
+on a new request. Keep archived messages, reasons and file links officer-only.
+
+## Owner and officer credentials
+
 All application versions require the per-application HttpOnly owner cookie for
 reads, writes, previews, signatures and uploaded originals. New owner cookies use
 the API-wide path; expire the former narrow cookie at creation. Missing legacy

@@ -1007,6 +1007,10 @@ def status(application_id: int) -> dict[str, Any]:
         # 선착순 순번과 보완 기한. 두배적금은 둘 다 None이다(점수제·보완 불가). 취소한 신청은 순번·보완·지급 예정이 없다.
         "first_come": None if rejected or cancelled else _first_come(app, program),
         "supplement": None if rejected or cancelled else _supplement(app, program, review),
+        **({"supplement_withdrawn": True}
+           if program.code == JOB_PACKAGE and app.status in (STATUS_SUBMITTED, STATUS_REVIEWING)
+           and review and not review.supplement_requested_at and review.supplement_history_json
+           and review.supplement_history_json[-1].get("withdrawn_at") else {}),
         "subsidy": (
             subsidy_estimate(application_id)
             if program.has_subsidy_items and not rejected and not cancelled else None

@@ -36,7 +36,7 @@ import useDelayedFlag from '../../hooks/useDelayedFlag.ts'
 import { currentParams, routeUrl } from '../../navigation-url.ts'
 import { OFFICER_HOME } from '../../officer-session.ts'
 import { YOUTH_PROGRAM } from '../../officer-scope.ts'
-import { JOB_TABS } from './list-tabs.ts'
+import { JOB_TABS, SUPPLEMENT_FILTERS } from './list-tabs.ts'
 import './officer.css'
 
 /** 취업패키지는 처음 접수한 순서대로 검토한다. */
@@ -78,6 +78,9 @@ function savedOfficerPage(basePath: string): {
   }
   query.q = query.q?.trim().slice(0, SEARCH_MAX) || undefined
   query.queue = savedQueue(params)
+  if (query.queue === 'supplement') {
+    query.supplement_status = SUPPLEMENT_FILTERS.find(({ key }) => key === params.get('supplement_status'))?.key
+  }
   const sort = params.get('sort') as OfficerSort
   if (sort !== 'importance' && OFFICER_SORTS.some((item) => item.key === sort)) query.sort = sort
   const page = Number(params.get('page') ?? params.get('o_page'))
@@ -110,6 +113,10 @@ export default function OfficerConsole({ initialBase }: { initialBase: string })
   /** 가장 최근에 보낸 목록 요청. 늦게 온 예전 응답이 새 목록을 덮지 않게 한다. */
   const latestRequest = useRef(0)
   const [loadedQuery, setLoadedQuery] = useState<OfficerListQuery | null>(null)
+  // 새 관할 목록이 준비되면 역할, 주소, 표를 함께 바꾼다.
+  const switchingRole = loadedQuery !== null && loadedQuery.role !== query.role
+  const visibleQuery = switchingRole ? loadedQuery : query
+  const updating = loadedQuery !== query
   const [roleError, setRoleError] = useState(false)
   const [roleAttempt, setRoleAttempt] = useState(0)
   const showListSkeleton = useDelayedFlag(!list && !error && open === null)
@@ -166,11 +173,13 @@ export default function OfficerConsole({ initialBase }: { initialBase: string })
   }, [open, busy, selected.length, query.queue, reload])
 
   useEffect(() => {
+    if (switchingRole) return
     const path = open
       ? `${OFFICER_HOME}/${encodeURIComponent(query.role)}/review/${open.id}${open.reject ? '/reject' : ''}`
       : query.role === DEFAULT_QUERY.role ? OFFICER_HOME : `${OFFICER_HOME}/${encodeURIComponent(query.role)}`
     const params: Record<string, string | null> = {
       queue: !query.queue || query.queue === DEFAULT_QUERY.queue ? null : query.queue,
+      supplement_status: query.supplement_status ?? null,
       page: query.page === DEFAULT_QUERY.page ? null : String(query.page ?? 1),
       page_size: query.page_size === DEFAULT_QUERY.page_size ? null : String(query.page_size ?? 20),
       sort: !query.sort || query.sort === DEFAULT_QUERY.sort ? null : String(query.sort),
@@ -180,10 +189,14 @@ export default function OfficerConsole({ initialBase }: { initialBase: string })
     for (const key of QUERY_KEYS) params[key] = query[key] ?? null
     routeUrl(path, params, initialUrlWrite.current)
     initialUrlWrite.current = false
-  }, [query, open])
+  }, [query, open, switchingRole])
 
   const patch = (next: Partial<OfficerListQuery>) => {
-    setQuery((prev) => ({ ...prev, ...next, program: YOUTH_PROGRAM }))
+    setQuery((prev) => {
+      const updated = { ...prev, ...next, program: YOUTH_PROGRAM }
+      if (updated.queue !== 'supplement') delete updated.supplement_status
+      return updated
+    })
     setSelected([])
     setNotice('')
   }
@@ -192,7 +205,6 @@ export default function OfficerConsole({ initialBase }: { initialBase: string })
   const switchRole = (role: string) => {
     if (!confirmOfficerLeave()) return
     setOpen(null)
-    setList(null)
     setQuery({ ...DEFAULT_QUERY, role })
     setSelected([])
     setNotice('')
@@ -219,18 +231,18 @@ export default function OfficerConsole({ initialBase }: { initialBase: string })
       .finally(() => setBusy(false))
   }
 
-  const activeRole = list?.role ?? roles.find((r) => r.key === query.role) ?? null
+  const activeRole = list?.role ?? roles.find((r) => r.key === visibleQuery.role) ?? null
   const openId = open?.id
   const loadSummary = useCallback(() => openId ? fetchReviewDetail(openId, query.role) : Promise.reject(new Error('신청 건이 없습니다.')), [openId, query.role])
 
   return (
-    <div className="officer">
-      <header className="officer__head" hidden={open !== null}>
+    <div className="officer" data-updating={updating && !!list || undefined}>
+      <header className="officer__head officer__head--job" hidden={open !== null}>
         <h2 className="officer__title">청년 취업지원패키지 신청 목록</h2>
         {open === null && (
-          <OfficerRoleBar roles={roles} current={query.role} active={activeRole} onChange={switchRole}>
-            {list && loadedQuery === query && (
-              <SheetExportButton key={JSON.stringify(query)} list={list} disabled={busy || !!error} />
+          <OfficerRoleBar roles={roles} current={visibleQuery.role} active={activeRole} disabled={busy || switchingRole} onChange={switchRole}>
+            {list && (
+              <SheetExportButton key={JSON.stringify(loadedQuery)} list={list} disabled={busy || updating || !!error} />
             )}
           </OfficerRoleBar>
         )}
@@ -276,8 +288,10 @@ export default function OfficerConsole({ initialBase }: { initialBase: string })
         />
       ) : list ? (
         <ApplicationList
+          key={visibleQuery.role}
           list={list}
-          query={query}
+          query={visibleQuery}
+          switchingRole={switchingRole}
           onQuery={patch}
           onOpen={(id, slot) => setOpen({ id, slot: slot ?? null })}
           selected={selected}
@@ -286,7 +300,7 @@ export default function OfficerConsole({ initialBase }: { initialBase: string })
             setNotice('')
           }}
           onBulk={bulk}
-          busy={busy || loadedQuery !== query}
+          busy={busy || updating}
           notice={notice}
         />
       ) : showListSkeleton ? (

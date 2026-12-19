@@ -47,4 +47,12 @@ test('전체 상태는 현재 탭과 조회 조건을 유지하고 서버의 목
   assert.equal(current.queue, 'selected')
   assert.equal(current.submitted_from, '2026-11-01')
   assert.equal(current.submitted_to, '2026-11-05')
+  assert.equal('supplement_status' in current, false)
+  const filtered = { ...list, filters: { applied: { ...list.filters.applied, queue: 'supplement', supplement_status: 'submitted' } } }
+  for (const all of [false, true]) {
+    const request = sheetRequest(filtered, all)
+    assert.equal(request.supplement_status, 'submitted')
+    assert.equal(request.queue, 'supplement')
+    assert.equal(request.q, '가상')
+  }
 })
