@@ -16,9 +16,9 @@
 | 저장소 | 시작 → 정리 후 브랜치 | history 전체 SHA | 당시 상태 |
 |---|---:|---|---|
 | [26-2-capstone](https://github.com/zohijin-k/26-2-capstone) | 29 → 3 | [`82c774d9d3e7678ccb5a648cc6d107bdcd3c6658`](https://github.com/zohijin-k/26-2-capstone/tree/history) | Monorepo 전환 직전 capstone |
-| [26-2-savings-officer](https://github.com/zohijin-k/26-2-savings-officer) | 36 → 2 | [`d539e1523ec08b4fd19dfb7e03396a1ef78d2c96`](https://github.com/zohijin-k/26-2-savings-officer/tree/history) | 최초 최종 동기화 직전 분리 개발 main |
-| [26-2-savings-applicant](https://github.com/zohijin-k/26-2-savings-applicant) | 12 → 2 | [`0f8f548f9bcfa639fe0acf48eeb77a25ccc6be25`](https://github.com/zohijin-k/26-2-savings-applicant/tree/history) | 최초 최종 동기화 직전 분리 개발 main |
-| [26-2-youth](https://github.com/zohijin-k/26-2-youth) | 30 → 2 | [`b9a0b90c46347dff90e8f64121a506fccda91e36`](https://github.com/zohijin-k/26-2-youth/tree/history) | 최초 최종 동기화 직전 분리 개발 main |
+| 26-2-savings-officer (비공개 보관) | 36 → 2 | `d539e1523ec08b4fd19dfb7e03396a1ef78d2c96` | 최초 최종 동기화 직전 분리 개발 main |
+| 26-2-savings-applicant (비공개 보관) | 12 → 2 | `0f8f548f9bcfa639fe0acf48eeb77a25ccc6be25` | 최초 최종 동기화 직전 분리 개발 main |
+| 26-2-youth (비공개 보관) | 30 → 2 | `b9a0b90c46347dff90e8f64121a506fccda91e36` | 최초 최종 동기화 직전 분리 개발 main |
 
 **107 → 9개**입니다. 기존 참조 102개를 삭제하고 history 4개를 생성했습니다. 각 main/history와 capstone의 `feat/monorepo-20261130`만 남깁니다.
 보호 규칙·삭제 권한·열린 PR·팀원 활성 작업·삭제 직전 SHA를 확인했습니다. 팀원은 현재 개발 중인 브랜치가 없다고 확인했고, 과거 로컬 worktree·stash·미커밋 작업은 그대로 두었습니다.
