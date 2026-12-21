@@ -18,9 +18,9 @@
 | 저장소 | 검증된 최신 코드/스냅샷 main SHA | PR·CI | README 외 일치 파일 |
 |---|---|---|---:|
 | `26-2-capstone` | `a3e3ead33d8e53eb216928015c21b3e57f56dd23` (코드 기준; 이 문서 병합 뒤에도 앱 트리 동일) | [#58](https://github.com/zohijin-k/26-2-capstone/pull/58) / [코드 main CI](https://github.com/zohijin-k/26-2-capstone/actions/runs/46681025433) | 전체 앱 소스 |
-| `26-2-savings-officer` | `05bed427b9beb46a23c4c8d77ffb5405c7736157` | [PR #68](https://github.com/zohijin-k/26-2-savings-officer/pull/68) / [main CI](https://github.com/zohijin-k/26-2-savings-officer/actions/runs/46688711900) | 1,203 |
-| `26-2-savings-applicant` | `cfa12e86c2f9b220251754c3445d8f8218fb3bf4` | [PR #31](https://github.com/zohijin-k/26-2-savings-applicant/pull/31) / [main CI](https://github.com/zohijin-k/26-2-savings-applicant/actions/runs/46688731661) | 842 |
-| `26-2-youth` | `f6b971600b82bf6366a37619436a182aeab9c2c0` | [PR #65](https://github.com/zohijin-k/26-2-youth/pull/65) / [main CI](https://github.com/zohijin-k/26-2-youth/actions/runs/46688764068) | 1,510 |
+| `26-2-savings-officer` | `05bed427b9beb46a23c4c8d77ffb5405c7736157` | PR #68 / main CI | 1,203 |
+| `26-2-savings-applicant` | `cfa12e86c2f9b220251754c3445d8f8218fb3bf4` | PR #31 / main CI | 842 |
+| `26-2-youth` | `f6b971600b82bf6366a37619436a182aeab9c2c0` | PR #65 / main CI | 1,510 |
 
 | 앱 | 앱 변경 파일 | 수정 / 추가 / 삭제 | 실행 / 시험 / 문서 / 설정 |
 |---|---:|---|---|

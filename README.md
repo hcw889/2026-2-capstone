@@ -75,15 +75,15 @@ scripts/stop.sh             # 위 스크립트가 띄운 서버 끄기
 
 | 앱 | 원본 저장소 | 통합 당시 원본 SHA | 비고 |
 |---|---|---|---|
-| `apps/savings-officer` | [26-2-savings-officer](https://github.com/zohijin-k/26-2-savings-officer) | `39bdb38ed08f13b35393a18f9a822dc9c84e3ae2` | main after PR #65 (D10 초본 auto-PASS hold) |
-| `apps/savings-applicant` | [26-2-savings-applicant](https://github.com/zohijin-k/26-2-savings-applicant) | `a4fb1c59a9bcd321744e285111f1014e3b01088c` | main after PR #28 (unchanged in this integration) |
-| `apps/youth` | [26-2-youth](https://github.com/zohijin-k/26-2-youth) | `7ddf281a4f5b03443dc1f96ddf5011133a1f956c` | main after PR #62 (D10 초본 auto-PASS hold) |
+| `apps/savings-officer` | 26-2-savings-officer (비공개 보관) | `39bdb38ed08f13b35393a18f9a822dc9c84e3ae2` | main after PR #65 (D10 초본 auto-PASS hold) |
+| `apps/savings-applicant` | 26-2-savings-applicant (비공개 보관) | `a4fb1c59a9bcd321744e285111f1014e3b01088c` | main after PR #28 (unchanged in this integration) |
+| `apps/youth` | 26-2-youth (비공개 보관) | `7ddf281a4f5b03443dc1f96ddf5011133a1f956c` | main after PR #62 (D10 초본 auto-PASS hold) |
 
 2026-12-01에는 세 원본 저장소 main을 당시 검증된 앱 스냅샷으로 동기화했습니다. 그때의 SHA·preserve·PR/CI·파일 동일성은 [최종 안정화 기록](handoff/23-final-review-sync.md)에 있습니다. 공식 개발 기준은 계속 capstone/main이며, 이후 서비스 흐름 감사는 [24번 문서](handoff/24-service-completeness-audit.md)에서 구분합니다.
 
 공통 OCR manifest(`apps/savings-officer` = `apps/youth`) sha256 `c7ce6fc9a75aee7533aff71ba81817ddecd09a49a2b3ff058fb50303e3e2312d`. OCR 모델: det `4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae`, rec `cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b`, 사전 `a88071c68c01707489baa79ebe0405b7beb5cca229f4fc94cc3ef992328802d7`.
 
-원본 저장소(GitHub `zohijin-k/26-2-savings-officer`, `-savings-applicant`, `-youth`)와 그 이력·PR은 그대로 남아 있습니다.
+원본 저장소(GitHub `zohijin-k/26-2-savings-officer`, `-savings-applicant`, `-youth`)는 비공개로 보관하며 팀원만 볼 수 있습니다. 이력과 PR은 그대로 남아 있습니다.
 **현재 통합 capstone main이 공식 개발 기준입니다.** 원본 저장소의 보관(archive) 여부와 기관 관리 계정은 별도 결정 사항입니다([handoff/12](handoff/12-institution-decisions.md)).
 `main`은 최신 검증 소스이며 공식 개발·기술 인수인계 기준입니다. [`history`](https://github.com/zohijin-k/26-2-capstone/tree/history)는 통합 직전 코드·폴더·README(`82c774d`)를 그대로 보존합니다. 그 이전 태그 `archive/*`도 유지합니다.
 

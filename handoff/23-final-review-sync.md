@@ -25,9 +25,9 @@
 | 저장소 | 동기화 전 원격 main | 동기화 후 원격 main | PR·검증 |
 |---|---|---|---|
 | `26-2-capstone` | `4531bc5d45c58366c31ae8e4078f995e87af4b35` | 구현 기준 `3e1e5f8144bc2f8443dd57d0824a42c9e7b4b088` (최종 문서 main은 이 문서를 담은 commit) | [UX #55](https://github.com/zohijin-k/26-2-capstone/pull/55), [fixture #56](https://github.com/zohijin-k/26-2-capstone/pull/56), PR/main CI 모두 통과 |
-| `26-2-savings-officer` | `d539e1523ec08b4fd19dfb7e03396a1ef78d2c96` | `58c4574d442b74fd75beafcf593e84f4f11a60fb` | [PR #67](https://github.com/zohijin-k/26-2-savings-officer/pull/67) · main CI 통과 |
-| `26-2-savings-applicant` | `0f8f548f9bcfa639fe0acf48eeb77a25ccc6be25` | `bf212773e6868ff8e844ce63256e803f345a305e` | [PR #30](https://github.com/zohijin-k/26-2-savings-applicant/pull/30) · main CI 통과 |
-| `26-2-youth` | `b9a0b90c46347dff90e8f64121a506fccda91e36` | `f93d2e4d9516742c08a30760dfc5f653e42cb4c1` | [PR #64](https://github.com/zohijin-k/26-2-youth/pull/64) · main CI 통과 |
+| `26-2-savings-officer` | `d539e1523ec08b4fd19dfb7e03396a1ef78d2c96` | `58c4574d442b74fd75beafcf593e84f4f11a60fb` | PR #67 · main CI 통과 |
+| `26-2-savings-applicant` | `0f8f548f9bcfa639fe0acf48eeb77a25ccc6be25` | `bf212773e6868ff8e844ce63256e803f345a305e` | PR #30 · main CI 통과 |
+| `26-2-youth` | `b9a0b90c46347dff90e8f64121a506fccda91e36` | `f93d2e4d9516742c08a30760dfc5f653e42cb4c1` | PR #64 · main CI 통과 |
 
 세 원본의 동기화 전 main은 각각 원격 `preserve/pre-final-sync-20261201`에 보존하고 SHA를 확인한 뒤 변경했습니다.
 각 main은 원래 이력 위의 일반 commit/merge입니다. force push·이력 재작성·태그 변경은 없습니다.
